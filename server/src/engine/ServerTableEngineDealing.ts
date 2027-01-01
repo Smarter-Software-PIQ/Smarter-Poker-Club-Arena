@@ -247,7 +247,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * retry carries the same operation id and the database joins the original
    * request, so a quarter of a second is enough.
    */
-  protected async waitAtOperatorFloorBoundary(): Promise<void> {
+  protected override async waitAtOperatorFloorBoundary(): Promise<void> {
     if (!this.hourlyCashHeld) {
       this.setLoopPhase('operator_floor_hold');
       await this.sleep(3000);
@@ -722,15 +722,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // adopted BEFORE the sit-out restore, because that restore registers
         // the player and restoreFsmStates never clobbers a live entry. See
         // ServerTableEngineBase.adoptMovedPresence.
-        this.setLoopPhase('apply_arrival_sitout_intents');
+        this.setLoopPhase('adopt_moved_presence');
         if (!(await this.adoptMovedPresence())) {
           if (!this.lifecycleCanMutate()) return;
           deferredRosterBeforeArrival = previousOccupancies;
+          this.setLoopPhase('adopt_moved_presence_backoff');
           await this.sleep(5000);
           continue;
         }
         if (!this.lifecycleCanMutate()) return;
         deferredRosterBeforeArrival = null;
+        this.setLoopPhase('apply_arrival_sitout_intents');
         this.restoreSitOutsFromSeats();
         if (this.arrivalSitOutIntents?.size) {
           await this.applyArrivalSitOutIntents();

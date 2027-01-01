@@ -2188,6 +2188,86 @@ body:has(.club-members-page[data-players-mode='simple']) {
   }
 }
 
+/* Dan, 2026-12-31: on a phone the name was squeezed between the portrait and
+   the action buttons and broke mid-word ("Christoph / er0175"). The name now
+   has the card's top line to itself, from the left rim to the buttons, and the
+   portrait sits beneath it beside the upline and Player ID. Desktop keeps the
+   portrait beside the name. The identity wrapper dissolves so its lines join
+   the card grid; the two flexible rows share whatever the portrait or the two
+   buttons need beyond the text lines, so the lines stay together, centred
+   beside the portrait. */
+@media (max-width: 720px) {
+  .arena-workspace.club-members-page[data-players-mode='simple'][data-player-cards] {
+    & .member-row__open,
+    & .member-row__open:has(.player-message):has(.player-watch) {
+      grid-template-rows: auto minmax(0, 1fr) repeat(4, auto) minmax(0, 1fr) auto auto;
+    }
+    & .member-identity {
+      display: contents;
+    }
+    & .player-name-line {
+      grid-area: 1 / 1 / 2 / 3;
+      margin: 2px var(--watch-space, 0px) 5px 4px;
+    }
+    /* One line, always (Dan, 2026-12-31). PlayerNameLine shrinks the type to
+       the room; the ellipsis is only for a name too long for the smallest
+       size it will use. */
+    & .player-name-line {
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    & .player-name-line > .member-alias {
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      overflow-wrap: normal;
+      text-overflow: ellipsis;
+    }
+    & .player-name-line > .player-card-online {
+      flex: none;
+    }
+    & .member-avatar {
+      grid-area: 2 / 1 / 8 / 2;
+      align-self: start;
+      margin-bottom: 4px;
+    }
+    & .member-identity > :not(.player-name-line) {
+      grid-column: 2;
+      margin: 0 var(--watch-space, 0px) 0 4px;
+    }
+    & .member-role.player-card-role {
+      grid-row: 3;
+    }
+    & .member-upline {
+      grid-row: 4;
+    }
+    & .member-number {
+      grid-row: 5;
+    }
+    & .member-identity .member-seen {
+      grid-row: 6;
+    }
+    & .member-chevron {
+      grid-area: 1 / 3 / 8 / 4;
+    }
+    /* Message and Watch Table are stacked over the top right corner; hold
+       the area above the table strip open for both of them. */
+    & .member-row__open:has(.player-message):has(.player-watch)::after {
+      content: '';
+      grid-area: 1 / 3 / 8 / 4;
+      min-height: 98px;
+      pointer-events: none;
+    }
+    & .member-subline {
+      grid-area: 8 / 1 / 9 / -1;
+    }
+    & .member-simple-balance {
+      grid-area: 9 / 1 / 10 / -1;
+    }
+  }
+}
+
 .arena-workspace.club-members-page[data-player-cards] {
   /* Overlay scrollbars ignore scrollbar-gutter and cover the right-hand rim. */
   & .members-viewport {
@@ -2207,7 +2287,7 @@ body:has(.club-members-page[data-players-mode='simple']) {
     color: #b6c8d6;
     font: 600 13px/1.15 var(--player-body);
   }
-  & .member-row:not(.member-row--seated) .member-subline {
+  & .member-row:not(.member-row--seated, .member-row--located) .member-subline {
     display: none;
   }
 }

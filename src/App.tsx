@@ -130,6 +130,9 @@ const MaintenanceClockSync = lazyWithRetry(
    when no table, unsaved work or cashier step can be lost. Lazy: nothing in
    it is needed for first paint. */
 const NewVersionBanner = lazyWithRetry(() => import('./components/common/NewVersionBanner'));
+const LiveWaitlistWarmupStrip = lazyWithRetry(
+  () => import('./components/common/LiveWaitlistWarmupStrip')
+);
 const PushSubscriptionSync = lazyWithRetry(
   () => import('./components/notifications/PushSubscriptionSync')
 );
@@ -801,6 +804,9 @@ function FullApp() {
         <Suspense fallback={null}>
           <NewVersionBanner />
         </Suspense>
+        <Suspense fallback={null}>
+          <LiveWaitlistWarmupStrip />
+        </Suspense>
         {/* Accessibility: Skip to main content link */}
         <a href="#main-content" className="skip-link">
           Skip To Main Content
@@ -854,8 +860,8 @@ function FullApp() {
                 left: 0,
                 right: 0,
                 zIndex: 9999,
-                background: 'linear-gradient(135deg, #92400e 0%, #78350f 100%)',
-                color: '#fbbf24',
+                background: 'linear-gradient(135deg, #3a0d14 0%, #26070c 100%)',
+                color: '#ff8a93',
                 textAlign: 'center',
                 padding: '6px 16px',
                 fontSize: '0.75rem',

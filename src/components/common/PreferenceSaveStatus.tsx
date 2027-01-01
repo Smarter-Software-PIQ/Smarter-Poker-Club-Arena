@@ -79,7 +79,7 @@ export function PreferenceSaveStatus({ prefixes, floating = false }: Props) {
     state === 'failed' || state === 'signed_out'
       ? '#f87171'
       : state === 'conflict'
-        ? '#fbbf24'
+        ? '#f4f8ff'
         : state === 'saved'
           ? '#4ade80'
           : '#93c5fd';

@@ -21,6 +21,7 @@ import type { HorsePlanAcceptance } from '../HorsePlanEffectReceipt.js';
 
 import { createHash } from 'node:crypto';
 import { HORSE_REVIEW_SIGNAL_KEYS } from '../HorseReviewSignals.js';
+import { keptImmutable } from '../../lib/keptImmutable.js';
 
 import type { HorseDecideOpts, HorseGameStateV2, HorseProfileMods } from '../HorseLogic.js';
 import type { HorseMindDecisionEffect, ReadScope } from '../HorseMind.js';
@@ -107,7 +108,7 @@ function formatDecisionPath(segments: readonly (string | number)[]): string {
 const CANONICAL_HASH_CHUNK_CHARS = 16 * 1024;
 
 interface CanonicalHashWriter {
-  readonly hash: ReturnType<typeof createHash>;
+  readonly hash: { update(text: string | Uint8Array): unknown };
   chunk: string;
 }
 
@@ -131,12 +132,15 @@ function flushCanonicalChunk(writer: CanonicalHashWriter): void {
  * neither allocate intermediate sorted-key object trees nor pay thousands of
  * per-token JS->C++ OpenSSL hash.update crossings per horse decision
  * (incident 1e532243). Byte-identical to
- * `JSON.stringify(canonicalDecisionValue(value))` for every valid input.
+ * `JSON.stringify(canonicalDecisionValue(value))` for every valid input. The
+ * text of a value kept immutable (lib/keptImmutable.ts) is written from what
+ * this same walk produced the first time.
  */
 function streamCanonicalDecisionJson(
   writer: CanonicalHashWriter,
   value: unknown,
-  path: (string | number)[]
+  path: (string | number)[],
+  keptRoot = false
 ): void {
   if (value === null) {
     appendCanonicalChunk(writer, 'null');
@@ -158,6 +162,29 @@ function streamCanonicalDecisionJson(
     }
     appendCanonicalChunk(writer, Object.is(num, -0) ? '0' : String(num));
     return;
+  }
+  if (!keptRoot && type === 'object') {
+    const kept = keptImmutable(value as object);
+    if (kept !== undefined) {
+      if (kept.canonical === null) {
+        // Kept as its UTF-8 bytes, outside the collected heap. A string built by appending stays a chain of every
+        // piece appended until something flattens it, and join('') of one piece hands that same chain back: kept,
+        // it held about 700 KB of small objects per opponent (2026-12-31, 700 MB live on the serving engine).
+        const parts: Uint8Array[] = [];
+        const own: CanonicalHashWriter = {
+          hash: {
+            update: (text) => parts.push(typeof text === 'string' ? Buffer.from(text) : text),
+          },
+          chunk: '',
+        };
+        streamCanonicalDecisionJson(own, value, path, true);
+        flushCanonicalChunk(own);
+        kept.canonical = Buffer.concat(parts);
+      }
+      flushCanonicalChunk(writer);
+      writer.hash.update(kept.canonical);
+      return;
+    }
   }
   if (Array.isArray(value)) {
     appendCanonicalChunk(writer, '[');

@@ -38,20 +38,11 @@ key. Green and red only for a real win, loss, success or error. Never yellow, go
 orange, purple, violet, lavender, pink or magenta in UI ink, borders or fills. Title Case in the
 copy, never `text-transform: uppercase`. No `:hover`.
 
-### Approved final-rebuy notice
+### Final-rebuy notice
 
-Dan's December 14, 2026 approved Cobalt Dashboard design permits one exception:
-`src/components/table/TableTabBar.css`, selector `.table-tab-bar__rebuy-notice`,
-property `color`, exact value `#ffe98a`. It highlights “Last Level For Rebuy” inside
-the action pill only during the final rebuy level while that player is out of a hand.
-It is not a general palette token or an allowance for other selectors, files,
-properties or hues. The uppercase and hover rules still apply.
-
-The source guard checks that exact declaration and keeps `BASELINE` empty. The
-rendered guard permits only the corresponding opaque text ink on the notice and
-its immediate text spans; it still checks their contrast, uppercase, fills,
-borders, shadows and pseudo-elements. Source-file provenance is enforced by the
-source guard, since computed browser styles do not identify the owning file.
+"Last Level For Rebuy" in the action pill is a warning, so it is `--sd-red`. Its amber
+exception (`#ffe98a`, December 14, 2026) ended on December 31, 2026: "change all yellow font
+to another color". No selector, file or property has a yellow exception now.
 
 ## What enforces them
 

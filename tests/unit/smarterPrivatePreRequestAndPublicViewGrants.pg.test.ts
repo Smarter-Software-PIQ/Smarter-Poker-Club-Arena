@@ -20,7 +20,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -29,6 +29,7 @@ import {
   scratchPostgresSocket,
   showServerLogWhenStartFails,
 } from '../helpers/scratchPostgres';
+import { postgresBin } from '../helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '../..');
 const MIG_SQL = readFileSync(
@@ -39,15 +40,7 @@ const MIG_SQL = readFileSync(
   'utf8'
 );
 
-const PG_BIN = [
-  process.env.PG_BIN,
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/opt/homebrew/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-  '/usr/bin',
-].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
+const PG_BIN = postgresBin();
 
 let scratch = '';
 let socketDir = '';

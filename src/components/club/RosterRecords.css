@@ -212,8 +212,8 @@
 .arena-workspace
   .roster-records
   > [aria-label='Export Operation'][data-operation-state='preparing'] {
-  border-left-color: #ffd700;
-  color: #ffe98a;
+  border-left-color: #86daff;
+  color: #86daff;
 }
 
 .arena-workspace .roster-records > [aria-label='Export Operation'][data-operation-state='error'] {

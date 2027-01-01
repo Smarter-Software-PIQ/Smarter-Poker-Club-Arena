@@ -1,6 +1,7 @@
 /**
  * CREATING A CUSTOM AVATAR IS OFF (Dan, 2026-12-31): "just hide the custom avatar
  * creation for now... Hid it everywhere it currently exists so nobody has access to it".
+ * The same day: "NOBODY CAN CREATE A CUSTOM AVATAR ANYWHERE", so Quick Avatar is off too.
  * Portraits already saved stay in Mine and can be worn.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -57,10 +58,9 @@ describe('custom avatar creation is off', () => {
     for (const isMember of [false, true]) {
       vip.isMember = isMember;
       show();
-      expect(screen.getByRole('button', { name: 'Quick Avatar' })).toBeTruthy();
       fireEvent.click(screen.getByRole('tab', { name: /Mine/ }));
       expect(await screen.findByText('No Saved Avatars.')).toBeTruthy();
-      expect(screen.queryByText(/Create|Your Photo Or Idea/)).toBeNull();
+      expect(screen.queryByText(/Create|Quick Avatar|Your Photo Or Idea/)).toBeNull();
       cleanup();
     }
   });
@@ -84,7 +84,9 @@ describe('custom avatar creation is off', () => {
   it('only the gallery can open the creator, and only through the switch', () => {
     const users = (readdirSync('src', { recursive: true }) as string[])
       .filter((file) => file.endsWith('.tsx'))
-      .filter((file) => /<Avatar(?:Creator|Examples)\b/.test(readFileSync(`src/${file}`, 'utf8')));
+      .filter((file) =>
+        /<Avatar(?:Creator|Examples|Customizer)\b/.test(readFileSync(`src/${file}`, 'utf8'))
+      );
     // The creator itself shows the examples to a player it refuses.
     expect(users.map((file) => file.split('/').pop()).sort()).toEqual([
       'AvatarCreator.tsx',
@@ -92,5 +94,8 @@ describe('custom avatar creation is off', () => {
     ]);
     const gallery = readFileSync('src/components/customization/AvatarGallery.tsx', 'utf8');
     expect(gallery).toMatch(/if \(CUSTOM_AVATAR_CREATION_OPEN && creating\)/);
+    expect(gallery).toMatch(
+      /\{CUSTOM_AVATAR_CREATION_OPEN && showQuickAvatar && \(\s*<div className="ag-quick">\s*<AvatarCustomizer/
+    );
   });
 });

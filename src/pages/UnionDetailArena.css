@@ -413,7 +413,7 @@
   color: #ff5b6e;
 }
 .union-detail.arena-workspace :is(.union-detail-badge--pending, .union-detail-badge--unverified) {
-  color: #ffe98a;
+  color: #86daff;
 }
 .union-detail.arena-workspace :is(.union-detail-badge--missing, .union-detail-badge--cancelled) {
   color: #9fbacc;

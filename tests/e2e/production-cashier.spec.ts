@@ -520,11 +520,17 @@ test.describe('Production Cashier Certification', () => {
     await expect(recipientWallet.getByRole('option', { selected: true })).toHaveText(
       /^Player Wallet: /
     );
-    await expect(
-      transferDialog.getByRole('region', { name: 'From Your Agent Wallet' })
-    ).toBeVisible();
-    // Exercise the actual control, without submitting a transfer.
+    /* SEND FROM FOLLOWS THE CHIPS (CLAUDE.md 10.91, #15552). The form opens on
+       a wallet that holds chips, so which wallet it opens on depends on what
+       this account holds today. This check used to demand the Agent Wallet
+       and held every client publish on 2027-01-01 (alert 466841) once the
+       form stopped opening there. It now requires what the ruling requires:
+       exactly one wallet is chosen and that wallet's balance row is printed.
+       A wallet is then picked by hand wherever a named wallet is needed. */
     const choices = transferDialog.getByRole('group', { name: 'Send From' });
+    await expect(choices.getByRole('button', { pressed: true })).toHaveCount(1);
+    await expect(choices.getByRole('region', { name: /^From Your .+ Wallet$/ })).toHaveCount(1);
+    // Exercise the actual control, without submitting a transfer.
     const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
     const agent = choices.getByRole('button', { name: /^From Your Agent Wallet/ });
     expect((await promo.boundingBox())?.height).toBeGreaterThanOrEqual(44);
@@ -569,6 +575,11 @@ test.describe('Production Cashier Certification', () => {
     await individualAmounts.nth(1).fill('0.20');
     await expect(transferDialog).toContainText('Total: 10.20');
     await expect(transferDialog).toContainText('2 Players ·');
+    // Picked by hand: this opening may have settled on another wallet.
+    await transferDialog
+      .getByRole('group', { name: 'Send From' })
+      .getByRole('button', { name: /^From Your Agent Wallet/ })
+      .click();
     await expectBatchVerdictFromFunding(
       transferDialog,
       'From Your Agent Wallet',
@@ -615,6 +626,10 @@ test.describe('Production Cashier Certification', () => {
     await ticketValue.selectOption('40');
     await expect(ticketValue).toHaveValue('40');
     await expect(ticketDialog).toContainText('Total: 80');
+    // Picked by hand: a ticket also opens on a wallet that holds chips.
+    await ticketDialog
+      .getByRole('combobox', { name: 'Send Ticket From', exact: true })
+      .selectOption('player_wallet');
     await expect(
       ticketDialog.getByRole('region', { name: 'From Your Player Wallet' })
     ).toBeVisible();
@@ -1519,6 +1534,44 @@ test.describe('Production Cashier Certification', () => {
     const source = dialog.getByRole('combobox', { name: 'Claim From', exact: true });
     const destination = dialog.getByRole('combobox', { name: 'Claim Back To', exact: true });
     await expect(source).toBeVisible();
+    /* THE CLAIM FOLLOWS THE CHIPS (incident 2026-12-31), read off the live form
+       without moving a chip. Once the member's balances are printed in the
+       picker, the form never rests on an empty chip wallet while the member's
+       other chip wallet holds chips, and no claim asks to be confirmed twice.
+       A member whose balances cannot be read is not judged here: the form's
+       own Balance Unavailable state covers that. */
+    const heldIn = async (wallet: string): Promise<number | null> => {
+      const option = source.locator(`option[value="${wallet}"]`);
+      if ((await option.count()) !== 1) return null;
+      const figure = ((await option.textContent()) ?? '').match(/:\s*([\d,]+(?:\.\d+)?)$/);
+      return figure ? Number(figure[1].replace(/,/g, '')) : null;
+    };
+    await expect
+      .poll(async () => (await heldIn('player_wallet')) !== null, { timeout: 20_000 })
+      .toBe(true)
+      .catch(() => undefined);
+    const chipWallets = ['player_wallet', 'agent_wallet'] as const;
+    const printed = await Promise.all(chipWallets.map((wallet) => heldIn(wallet)));
+    if (printed.every((figure) => figure !== null)) {
+      await expect
+        .poll(
+          async () => {
+            const opened = await source.inputValue();
+            const openedHeld = await heldIn(opened);
+            const others = await Promise.all(
+              chipWallets.filter((wallet) => wallet !== opened).map((wallet) => heldIn(wallet))
+            );
+            const restsOnEmpty =
+              (chipWallets as readonly string[]).includes(opened) &&
+              openedHeld === 0 &&
+              others.some((figure) => (figure ?? 0) > 0);
+            return restsOnEmpty ? `rests on empty ${opened}` : 'follows the chips';
+          },
+          { timeout: 10_000 }
+        )
+        .toBe('follows the chips');
+    }
+    await expect(dialog.getByRole('button', { name: /^Yes, / })).toHaveCount(0);
     await source.selectOption('agent_wallet');
     await expect(destination.locator('option[value="agent_wallet"]')).toHaveCount(1);
     await expect(destination.locator('option[value="club_bank"]')).toHaveCount(1);

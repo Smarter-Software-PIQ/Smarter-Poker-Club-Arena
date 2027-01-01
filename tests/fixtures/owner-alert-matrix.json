@@ -1,0 +1,1053 @@
+{
+  "$comment": "One row per alert name fn_ca_owner_page_kind can send to the owner. by route: tests/unit/anOwnerAlertIsLimitedPerGame.pg.test.ts sends the alert in that state. by rule: tests/monitoring/owner-alert-normal-states.test.yml. by test: the named test of the producer. by platform: the alert reads no game, and why. by gap: nobody has proven it yet; the law pins this list so it can only shrink.",
+  "states": ["finished", "cancelled", "private_waiting", "scheduled_break", "just_restarted"],
+  "alerts": {
+    "alertmanager/DomainRegistrationExpiresWithin21Days": {
+      "kind": "domain_renewal",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "money, names and certificates"
+      }
+    },
+    "alertmanager/DomainRegistrationExpiresWithin7Days": {
+      "kind": "domain_renewal",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "money, names and certificates"
+      }
+    },
+    "alertmanager/EngineDiscoveryStalled": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/EngineDown": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/EngineFleetThroughputCollapsed": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/EngineHandsStopped": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/EngineLivenessDead": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/EngineRestartedOutsideTheBreak": {
+      "kind": "restarts",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "an engine restart with no break running"
+      }
+    },
+    "alertmanager/EngineScrapeDown": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/MttFleetNotDealing": {
+      "kind": "dealing",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "route"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/MttPlayStopped": {
+      "kind": "dealing",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "route"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/PokerSettlementBlocked": {
+      "kind": "settlement_blocked",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/PokerTournamentTableNeverStarted": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/SLOHandsAreNotBeingDealt": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/SLOTableHasStalled": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/SpinPrizeUnpaid": {
+      "kind": "money",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "money, names and certificates"
+      }
+    },
+    "alertmanager/TablesAreReloadingThemselves": {
+      "kind": "restarts",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault on the floor"
+      }
+    },
+    "alertmanager/TlsCertificateExpiresWithin7Days": {
+      "kind": "certificate_expiry",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "money, names and certificates"
+      }
+    },
+    "alertmanager/TournamentBustsNotRecorded": {
+      "kind": "tournament_frozen",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/TournamentCompletedUnpaid": {
+      "kind": "money",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "money, names and certificates"
+      }
+    },
+    "alertmanager/TournamentDatabaseLaneStarved": {
+      "kind": "tournament_frozen",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/TournamentFleetUnserved": {
+      "kind": "dealing",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/TournamentNeverStarted": {
+      "kind": "dealing",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "route"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/TournamentRestartLoop": {
+      "kind": "tournament_frozen",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "a real fault in a tournament"
+      }
+    },
+    "alertmanager/UndeclaredTriggerOnAMoneyTable": {
+      "kind": "money",
+      "finished": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "cancelled": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "private_waiting": {
+        "by": "rule",
+        "says": "a quiet floor: every game finished, cancelled or waiting for friends"
+      },
+      "scheduled_break": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "just_restarted": {
+        "by": "rule",
+        "says": "the scheduled break and the restart inside it"
+      },
+      "real_fault": {
+        "by": "rule",
+        "says": "money, names and certificates"
+      }
+    },
+    "ca-stall-watch/TableStoppedDealing": {
+      "kind": "dealing",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "test",
+        "file": "tests/stall-watch-honors-bounded-synchronized-break-resume.law.test.ts",
+        "says": "proves all 6 behavioral boundaries inside the migration transaction before COMMIT"
+      },
+      "just_restarted": {
+        "by": "test",
+        "file": "tests/stall-watch-honors-v3-thaw-boundary.law.test.ts",
+        "says": "ingest takes GREATEST of break_log and bounded complete v3 thaw release_target_at"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "tests/unit/anOwnerAlertNamesItsGame.pg.test.ts",
+        "says": "TABLE STOPPED DEALING"
+      }
+    },
+    "ca-stall-watch/TournamentDayHeld": {
+      "kind": "stage_held",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "test",
+        "file": "tests/a-held-tournament-day-reaches-the-owner.law.test.ts",
+        "says": "raises one critical TournamentDayHeld from the stage receipt, and the reopen resolves it"
+      },
+      "just_restarted": {
+        "by": "test",
+        "file": "tests/a-held-tournament-day-reaches-the-owner.law.test.ts",
+        "says": "raises one critical TournamentDayHeld from the stage receipt, and the reopen resolves it"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "tests/a-held-tournament-day-reaches-the-owner.law.test.ts",
+        "says": "raises one critical TournamentDayHeld from the stage receipt, and the reopen resolves it"
+      }
+    },
+    "ca-stall-watch/TournamentStopNotSettled": {
+      "kind": "money",
+      "finished": {
+        "by": "gap",
+        "why": "no test of its producer covers this state; it has fired once, on 2026-10-31"
+      },
+      "cancelled": {
+        "by": "gap",
+        "why": "no test of its producer covers this state; it has fired once, on 2026-10-31"
+      },
+      "private_waiting": {
+        "by": "gap",
+        "why": "no test of its producer covers this state; it has fired once, on 2026-10-31"
+      },
+      "scheduled_break": {
+        "by": "gap",
+        "why": "no test of its producer covers this state; it has fired once, on 2026-10-31"
+      },
+      "just_restarted": {
+        "by": "gap",
+        "why": "no test of its producer covers this state; it has fired once, on 2026-10-31"
+      },
+      "real_fault": {
+        "by": "gap",
+        "why": "no test of its producer covers a real fault; the route test pages it"
+      }
+    },
+    "cutover-readiness-watch/CutoverReadinessAtRisk": {
+      "kind": "cutover_readiness",
+      "finished": {
+        "by": "platform",
+        "why": "it reads the release plan and no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it reads the release plan and no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it reads the release plan and no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it reads the release plan and no game"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it reads the release plan and no game"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-the-three-am-cutover-readiness-check.py",
+        "says": "CutoverReadinessAtRisk"
+      }
+    },
+    "daily-window/DailyWindowLobbyCloseKeepsFailing": {
+      "kind": "daily_window",
+      "finished": {
+        "by": "platform",
+        "why": "it reads lobby close failures inside the daily window and no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it reads lobby close failures inside the daily window and no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it reads lobby close failures inside the daily window and no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it reads lobby close failures inside the daily window and no game"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it reads lobby close failures inside the daily window and no game"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-a-missed-engine-cutover-is-paged.py",
+        "says": "fifteen minutes of failures page the owner once, critical"
+      }
+    },
+    "engine-alerts-backfill/ClubArenaEngineKillStorm": {
+      "kind": "restarts",
+      "finished": {
+        "by": "platform",
+        "why": "it counts tables the watchdog killed, and a game at rest has none"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it counts tables the watchdog killed, and a game at rest has none"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it counts tables the watchdog killed, and a game at rest has none"
+      },
+      "scheduled_break": {
+        "by": "test",
+        "file": "server/src/engine/aFrozenRetainedHandWaitsForTheThaw.law.test.ts",
+        "says": "ClubArenaEngineKillStorm"
+      },
+      "just_restarted": {
+        "by": "test",
+        "file": "server/src/services/FleetAlarms.test.ts",
+        "says": "counts only automatic watchdog kills, never drills or other recovery actions"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "server/src/services/FleetAlarms.test.ts",
+        "says": "raises a CRITICAL on the 2026-08-22 signature"
+      }
+    },
+    "engine-cutover-watch/EngineCutoverMissed": {
+      "kind": "releases",
+      "finished": {
+        "by": "platform",
+        "why": "it reads release receipts once a day and no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it reads release receipts once a day and no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it reads release receipts once a day and no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it reads release receipts once a day and no game"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it reads release receipts once a day and no game"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-a-missed-engine-cutover-is-paged.py",
+        "says": "CST: at 04:30 Chicago one critical alert names the serving build"
+      }
+    },
+    "financial-alerts-backfill/fn_ca_bust_backlog_page": {
+      "kind": "tournament_frozen",
+      "finished": {
+        "by": "route"
+      },
+      "cancelled": {
+        "by": "route"
+      },
+      "private_waiting": {
+        "by": "route"
+      },
+      "scheduled_break": {
+        "by": "test",
+        "file": "tests/unit/aKnockoutBacklogPagesWhileHandsAreDealt.pg.test.ts",
+        "says": "still forgives a real break"
+      },
+      "just_restarted": {
+        "by": "test",
+        "file": "tests/a-frozen-engine-minute-is-not-a-stalled-bust.law.test.ts",
+        "says": "checks fn_ca_engine_live_minutes with a 3x / 30-minute wall-clock safety cap"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "tests/unit/aKnockoutBacklogPagesWhileHandsAreDealt.pg.test.ts",
+        "says": "pages four minutes after a knockout waits while hands are dealt"
+      }
+    },
+    "financial-alerts-backfill/fn_ca_hand_gap_watch": {
+      "kind": "hand_delay",
+      "finished": {
+        "by": "platform",
+        "why": "it grades hands that were dealt, and none of these games deals one"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it grades hands that were dealt, and none of these games deals one"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it grades hands that were dealt, and none of these games deals one"
+      },
+      "scheduled_break": {
+        "by": "test",
+        "file": "scripts/ci/test-hand-gap-watch.py",
+        "says": "grade: gaps inside a recorded maintenance break are not graded"
+      },
+      "just_restarted": {
+        "by": "test",
+        "file": "scripts/ci/test-hand-gap-watch.py",
+        "says": "grade: gaps inside a recorded maintenance break are not graded"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-hand-gap-watch.py",
+        "says": "watch: 3rd consecutive breached window (15 min) opens ONE critical alert and notifies owner ONCE"
+      }
+    },
+    "hetzner-network-watch/EngineUnreachableFromOutside": {
+      "kind": "engine_unreachable",
+      "finished": {
+        "by": "platform",
+        "why": "it probes the engine from outside and reads no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it probes the engine from outside and reads no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it probes the engine from outside and reads no game"
+      },
+      "scheduled_break": {
+        "by": "test",
+        "file": "scripts/ci/test-a-hetzner-suspension-is-paged.py",
+        "says": "before Hetzner's flag is read the watch holds (a planned break)"
+      },
+      "just_restarted": {
+        "by": "test",
+        "file": "scripts/ci/test-a-hetzner-suspension-is-paged.py",
+        "says": "before Hetzner's flag is read the watch holds (a planned break)"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-a-hetzner-suspension-is-paged.py",
+        "says": "an outage with nothing blocked pages at 2 minutes outside a quiet window"
+      }
+    },
+    "hetzner-network-watch/HetznerPublicIpBlocked": {
+      "kind": "hetzner_blocked",
+      "finished": {
+        "by": "platform",
+        "why": "it reads the host account and no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it reads the host account and no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it reads the host account and no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it reads the host account and no game"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it reads the host account and no game"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-a-hetzner-suspension-is-paged.py",
+        "says": "the first reading with blocked=true raises ONE critical"
+      }
+    },
+    "migration-install-watch/MergedMigrationNotInstalled": {
+      "kind": "migrations",
+      "finished": {
+        "by": "platform",
+        "why": "it reads merged files and installed versions and no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it reads merged files and installed versions and no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it reads merged files and installed versions and no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it reads merged files and installed versions and no game"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it reads merged files and installed versions and no game"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "scripts/ci/test-a-merged-migration-left-uninstalled-is-paged.py",
+        "says": "pages the owner as 'Merged Migration Not Installed', and only once"
+      }
+    },
+    "owner-operational-notifications/financial_incident:%": {
+      "kind": "money",
+      "finished": {
+        "by": "gap",
+        "why": "a money finding is raised by a database check on the ledger, not by the state of a game; no test puts each of its checks through this state"
+      },
+      "cancelled": {
+        "by": "gap",
+        "why": "a money finding is raised by a database check on the ledger, not by the state of a game; no test puts each of its checks through this state"
+      },
+      "private_waiting": {
+        "by": "gap",
+        "why": "a money finding is raised by a database check on the ledger, not by the state of a game; no test puts each of its checks through this state"
+      },
+      "scheduled_break": {
+        "by": "gap",
+        "why": "a money finding is raised by a database check on the ledger, not by the state of a game; no test puts each of its checks through this state"
+      },
+      "just_restarted": {
+        "by": "gap",
+        "why": "a money finding is raised by a database check on the ledger, not by the state of a game; no test puts each of its checks through this state"
+      },
+      "real_fault": {
+        "by": "gap",
+        "why": "each money check has its own tests; none sends its finding through to the owner except the route test"
+      }
+    },
+    "owner-operational-notifications/guarantee_bank_short:%": {
+      "kind": "money",
+      "finished": {
+        "by": "platform",
+        "why": "it is raised when a tournament with a guarantee is refused its start, and none of these is starting"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it is raised when a tournament with a guarantee is refused its start, and none of these is starting"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it is raised when a tournament with a guarantee is refused its start, and none of these is starting"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it is raised when a tournament with a guarantee is refused its start, and none of these is starting"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it is raised when a tournament with a guarantee is refused its start, and none of these is starting"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "server/src/services/GuaranteeBankNotify.test.ts",
+        "says": "the scheduled spawn failure path calls fn_notify_guarantee_bank_short on the guard signature"
+      }
+    }
+  }
+}

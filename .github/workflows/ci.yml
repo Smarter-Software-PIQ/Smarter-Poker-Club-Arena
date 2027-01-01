@@ -209,6 +209,11 @@ jobs:
       # native fixture stays out of a draft run, and no required check excuses that: each one that was due reads a
       # skipped suite as "did not execute" and is red until the complete run reports.
       draft: ${{ steps.head.outputs.draft }}
+      # 'true' only for a finished pull request while main has a merge queue (pull-request-run-mode.mjs).
+      # The jobs a draft holds back are held back, and each required check that was due says so and is
+      # green: the merge-group run of the same change runs them. Empty, as it is while the queue is off
+      # and on every other event, changes nothing anywhere in this file.
+      light: ${{ steps.mode.outputs.light }}
       # heavy-slots.mjs: in a burst, the turn each heavy shard waits for. Empty: nobody waits.
       heavy_slots: ${{ steps.slots.outputs.heavy_slots }}
     steps:
@@ -351,6 +356,33 @@ jobs:
             echo "superseded: this run is $CI_HEAD_SHA, the pull request head is now $current"
             echo "head_current=false" >> "$GITHUB_OUTPUT"
           fi
+      # ── LIGHT PULL REQUESTS, HEAVY MERGE GROUPS (2026-12-31) ─────────────
+      #
+      # With a merge queue the heavy matrix runs on the merge-group commit, the exact
+      # commit that lands. Running it on every push as well would double it, so while
+      # main has a queue a finished pull request runs what a draft runs and its
+      # required checks say the rest runs in the queue.
+      #
+      # THE SWITCH is the repository variable MAIN_MERGE_QUEUE ('on' or 'off'), written
+      # by the ruleset writer alone. While it is not exactly 'on' this step does not
+      # start, `light` is empty and every condition below reads as it did before the
+      # step existed. When it is 'on' the script still asks GitHub whether main really
+      # has a merge queue rule, and any answer but a fully read yes is a complete run:
+      # the switch cannot make a run light for a queue that is not there.
+      # docs/MERGE-QUEUE-READINESS.md section 6; the law is
+      # tests/a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts.
+      - id: mode
+        if: github.event_name == 'pull_request' && vars.MAIN_MERGE_QUEUE == 'on'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SWITCH_VALUE: ${{ vars.MAIN_MERGE_QUEUE }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_DRAFT: ${{ steps.head.outputs.draft }}
+          CI_HEAD_CURRENT: ${{ steps.head.outputs.head_current }}
+        run: node scripts/ci/pull-request-run-mode.mjs
 
   # Keep always() failure-reporting gates intact. Normal cancellation can
   # leave their old jobs queued; this one event retires only proven older
@@ -785,6 +817,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PROMO_PATHS: |
             supabase/migrations/**
+            scripts/ci/newest_function_text.py
+            scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+            scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
             supabase/migrations/*_promo_play_through_*.sql
             supabase/migrations/*_signup_promo_*.sql
             supabase/migrations/*_promo_winnings_retain_*.sql
@@ -929,6 +964,13 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-promo-tournament-earning-generation.py --output artifacts/promo-tournament-earning-generation
+      # 2026-12-31: both run the newest text of each function, whichever migration writes it.
+      - name: An event's add-on batches sell side by side and a finished event takes nothing
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-an-events-add-on-batches-sell-side-by-side-postgres.py
+      - name: A purchase proves its promo balance once
+        if: steps.relevant.outputs.run == 'true'
+        run: python3 scripts/ci/test-a-promo-balance-is-proven-once-a-purchase-postgres.py
       - name: Promo principal follows wallet and table custody
         if: steps.relevant.outputs.run == 'true'
         env:
@@ -1544,6 +1586,8 @@ jobs:
           NATIVE_VERIFIED: ${{ needs.fixture_native.outputs.native_verified }}
           NATIVE_SOURCE_SHA: ${{ needs.fixture_native.outputs.source_sha }}
           SOURCE_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: node scripts/ci/fixture-native-gate.mjs
 
   typecheck_compile:
@@ -1743,6 +1787,13 @@ jobs:
       # after the positive immutable presentation proof succeeds.
       - name: Every source pin is bounded by a structure
         run: npx vitest run tests/unit/noFixedSizeSourceWindows.test.ts
+
+      # A STANDALONE CLUB IS A 1:1 CLONE OF A UNION CLUB (owner, 2026-12-31).
+      # Here because a screen, a migration or an engine change can each give it
+      # less, and no other job runs for all three. See
+      # docs/laws.d/a-standalone-club-does-whatever-a-union-club-does.md.
+      - name: A standalone club does whatever a union club does
+        run: node scripts/ci/standalone-parity.mjs
 
       # ── NO ASSET SHIPS A WHITE MATTE (2026-09-11) ─────────────────────────
       # Four painted shells reached production with their glow exported as a
@@ -2674,7 +2725,7 @@ jobs:
     needs: changes
     # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Chip journal)
@@ -2790,7 +2841,7 @@ jobs:
     needs: changes
     # The engine's own runtime. Only the exact word simple excuses it (change-tier.mjs).
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.tier != 'simple'
     name: TypeScript runtime probe (Fleet throughput)
@@ -2946,7 +2997,7 @@ jobs:
     # green" pass, and change detection is meaningless there because there is
     # no diff to detect - the question is about the whole branch.
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -3134,6 +3185,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Every shard passed
+        env:
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           RESULT="${{ needs.unit_shards.result }}"
           echo "## Client Unit Tests" >> $GITHUB_STEP_SUMMARY
@@ -3147,6 +3201,11 @@ jobs:
                 if [ "${{ needs.changes.result }}" != success ] ||
                    [ "${{ needs.changes.outputs.src }}" != false ] ||
                    [ "${{ needs.changes.outputs.tests }}" != false ]; then
+                  if [ "$LIGHT_DEFERRED" = true ]; then
+                    echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The client unit tests did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+                    echo "Not run here: the client unit tests run on the merge-group commit." >> $GITHUB_STEP_SUMMARY
+                    exit 0
+                  fi
                   echo '::error::Required unit coverage did not execute; missing/empty matrix is not passing.'
                   exit 1
                 fi
@@ -3170,7 +3229,7 @@ jobs:
   accounting_postgres:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -5779,7 +5838,7 @@ jobs:
     #
     # `schedule` runs it unconditionally - see the note on the unit job.
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'schedule' ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -6007,7 +6066,7 @@ jobs:
     needs: changes
     # Fails closed like the shards: an undetermined diff runs the shards instead.
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
@@ -6144,7 +6203,7 @@ jobs:
   server_listed_client_tests:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       needs.changes.result == 'success' &&
@@ -6214,7 +6273,7 @@ jobs:
   native_qualification_image:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
@@ -6267,7 +6326,7 @@ jobs:
   server_dockerfile_smoke:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' ||
@@ -6358,6 +6417,8 @@ jobs:
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
           ACCOUNTING_CAN_NOTICE: ${{ needs.changes.outputs.accounting }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           # A client file a server test reads, and nothing else server-bound:
           # the tests that read it stand in for the shards AND for accounting,
@@ -6376,7 +6437,12 @@ jobs:
                 echo "Only client files that server tests read changed; exactly those tests ran and passed."
                 echo "Accounting, the shards and the repository readers were not needed: no client file is their input."
                 exit 0 ;;
-              skipped) echo "::error::The engine tests that read the changed client file were unexpectedly skipped."; exit 1 ;;
+              skipped)
+                if [ "$LIGHT_DEFERRED" = true ]; then
+                  echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The engine tests that read the changed client file did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+                  exit 0
+                fi
+                echo "::error::The engine tests that read the changed client file were unexpectedly skipped."; exit 1 ;;
               *) echo "::error::The engine tests that read the changed client file did not pass ($LISTED_RESULT)."; exit 1 ;;
             esac
           fi
@@ -6392,8 +6458,12 @@ jobs:
           if [ "$MATRIX_RESULT" = skipped ] && [ "$DIFF_RESULT" = success ] &&
             [ "$SERVER_CHANGED" = true ] && [ "$ENGINE_CHANGED" = false ] && [ "$HEAD_CURRENT" != false ]; then
             MATRIX_RESULT="$READERS_RESULT"
-            [ "$MATRIX_RESULT" != skipped ] || { echo "::error::The engine tests that read this diff were unexpectedly skipped."; exit 1; }
-            echo "Nothing under server/ changed; the engine tests that read the repository answered: $MATRIX_RESULT."
+            if [ "$LIGHT_DEFERRED" = true ] && [ "$MATRIX_RESULT" = skipped ]; then
+              echo "Nothing under server/ changed; the engine tests that read the repository run in the merge queue."
+            else
+              [ "$MATRIX_RESULT" != skipped ] || { echo "::error::The engine tests that read this diff were unexpectedly skipped."; exit 1; }
+              echo "Nothing under server/ changed; the engine tests that read the repository answered: $MATRIX_RESULT."
+            fi
           fi
           for dependency in "server:$MATRIX_RESULT" "accounting:$ACCOUNTING_RESULT"; do
             suite="${dependency%%:*}"
@@ -6412,6 +6482,8 @@ jobs:
                   # because a skip that explains nothing is what this whole
                   # block exists to refuse.
                   echo "::notice title=SUPERSEDED::$suite checks skipped: this sha is no longer the pull request head, so the heavy matrix ran for the head that replaced it."
+                elif [ "$LIGHT_DEFERRED" = true ]; then
+                  echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The $suite checks did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
                 else
                   echo "::error::Required $suite checks were unexpectedly skipped."
                   exit 1
@@ -6426,6 +6498,8 @@ jobs:
           IMAGE_CHANGED: ${{ needs.changes.outputs.native_image }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           case "$IMAGE_RESULT" in
             success) echo "The native qualification image built and passed its fixture." ;;
@@ -6436,6 +6510,8 @@ jobs:
                 echo "Native image check skipped: the checked diff does not change an input of the image."
               elif [ "$HEAD_CURRENT" = false ]; then
                 echo "::notice title=SUPERSEDED::native image check skipped: this sha is no longer the pull request head."
+              elif [ "$LIGHT_DEFERRED" = true ]; then
+                echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The native qualification image was not built for this commit. Main has a merge queue, so it is built once, on the merge-group commit."
               else
                 echo "::error::The native qualification image check was unexpectedly skipped."
                 exit 1
@@ -6451,6 +6527,8 @@ jobs:
           ENGINE_CHANGED: ${{ needs.changes.outputs.engine }}
           HEAD_CURRENT: ${{ needs.changes.outputs.head_current }}
           CI_EVENT_NAME: ${{ github.event_name }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           case "$DOCKER_SMOKE_RESULT" in
             success) echo "Server Dockerfile built and passed offline hist215 native smoke." ;;
@@ -6463,6 +6541,8 @@ jobs:
                 echo "Server Dockerfile smoke check skipped: only client files that server tests read changed, and the image holds no client file."
               elif [ "$HEAD_CURRENT" = false ]; then
                 echo "::notice title=SUPERSEDED::server Dockerfile smoke check skipped: this sha is no longer the pull request head."
+              elif [ "$LIGHT_DEFERRED" = true ]; then
+                echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The server Dockerfile smoke check did not run for this commit. Main has a merge queue, so it runs once, on the merge-group commit."
               else
                 echo "::error::Server Dockerfile smoke check was unexpectedly skipped."
                 exit 1
@@ -6537,6 +6617,7 @@ jobs:
           CHANGES='${{ needs.changes.result }}'
           HEAD_CURRENT='${{ needs.changes.outputs.head_current }}'
           DRAFT='${{ needs.changes.outputs.draft }}'
+          LIGHT_DEFERRED='${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}'
 
           {
             echo "## What this run verified"
@@ -6567,6 +6648,8 @@ jobs:
             echo "::notice title=DRAFT: NOT TESTED YET::This pull request is a draft, so only the quick checks ran. A required check that is red here was not tested. Marking the pull request ready starts the complete run."
           elif [ "$UNIT" = "failure" ] || [ "$SERVER" = "failure" ] || [ "$TYPECHECK" = "failure" ]; then
             echo "::notice title=NOT VERIFIED::A required suite did not pass. When a required job fails the rest of the run is cancelled, so a suite shown as failed here may only have been stopped: the jobs marked failed, not those marked cancelled, are the cause."
+          elif [ "$LIGHT_DEFERRED" = true ]; then
+            echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::Main has a merge queue, so this pull request run is the quick part. A required check that is green here has not run its heavy suites: they run once, on the merge-group commit. To run everything on this commit first, add the line 'CI: full' to the pull request description and re-run this run."
           elif [ "$UNIT" = "skipped" ] && [ "$SERVER" = "skipped" ]; then
             echo "::warning title=NO TESTS RAN::This run executed neither test suite. It is green because nothing was checked, not because everything passed. On a push to main that is expected - every job here is gated on pull_request - and it is exactly why the daily scheduled run against main exists."
             {
@@ -6616,7 +6699,7 @@ jobs:
     # required name and `always()` moved to `build_gate` below, which reads
     # this job's result and is red when it was cancelled or skipped.
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')
@@ -6873,10 +6956,16 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           SRC_CHANGED: ${{ needs.changes.outputs.src }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           echo "Client build, bundle and performance checks: $BUILD_RESULT"
           if [ "$BUILD_RESULT" = skipped ] && [ "$CHANGES_RESULT" = success ] && [ "$SRC_CHANGED" = false ]; then
             echo "Intentionally omitted by complete component classification (src=false)."
+            exit 0
+          fi
+          if [ "$LIGHT_DEFERRED" = true ] && [ "$BUILD_RESULT" = skipped ]; then
+            echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The client build did not run for this commit. Main has a merge queue, so it runs once, on the merge-group commit. To run it here first, add the line 'CI: full' to the pull request description and re-run this run."
             exit 0
           fi
           if [ "$BUILD_RESULT" != success ]; then
@@ -7397,7 +7486,7 @@ jobs:
     # main has no changes output, so it never builds here: the beats build
     # their own bundle, as they always do without a server change.
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -7601,7 +7690,7 @@ jobs:
     # Until 2026-12-17 main never ran them: a WebKit case that timed out on
     # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -8092,7 +8181,7 @@ jobs:
   css-beats-components:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -8324,11 +8413,15 @@ jobs:
         # uppercase transform, AA contrast. Self-contained in this gate's sense:
         # no login, no deployed site, no network. It runs in Chromium and in
         # WebKit (webkit-footer), the Safari proxy.
+        #
+        # css/a-private-match-waits-on-its-own-page.spec.ts (2026-12-31) mounts
+        # the real TablePage offline and closes, leaves and refunds a private
+        # match through it: two exits used to take the result page away.
         run: |
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/css/the-chips-hold-still-on-the-felt.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/roster-return-position.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts tests/e2e/css/an-action-caption-covers-no-seat.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/css/note-markers-fit-their-rows.spec.ts tests/e2e/css/the-chips-hold-still-on-the-felt.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/live-hand-and-high-dpi-hardening.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/roster-return-position.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/header-portrait-frame.spec.ts tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts tests/e2e/css/an-action-caption-covers-no-seat.spec.ts tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.
@@ -8368,7 +8461,7 @@ jobs:
     # Until 2026-12-17 main never ran them: a WebKit case that timed out on
     # main surfaced only on unrelated pull requests. tests/the-css-beat-runs-on-main-daily.law.test.ts
     if: >-
-      !cancelled() && needs.changes.outputs.draft != 'true' &&
+      !cancelled() && needs.changes.outputs.draft != 'true' && needs.changes.outputs.light != 'true' &&
       ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
         needs.changes.outputs.head_current != 'false' &&
@@ -8533,11 +8626,21 @@ jobs:
           BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.browser_tier != 'simple' }}
           COMPONENTS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}
           PLAYFIELD_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}
+          # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
+          LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           echo "CSS Beat suites: $BEATS_RESULT"
           echo "CSS Beat components: $COMPONENTS_RESULT"
           echo "Diamond playfield: $PLAYFIELD_RESULT"
           passed() { [ "$1" = success ] || { [ "$2" = false ] && [ "$1" = skipped ]; }; }
+          if [ "$LIGHT_DEFERRED" = true ]; then
+            # Held back is "skipped" and nothing else: a part that failed or was cancelled is judged below.
+            held_back() { [ "$1" = success ] || [ "$1" = skipped ]; }
+            if held_back "$BEATS_RESULT" && held_back "$COMPONENTS_RESULT" && held_back "$PLAYFIELD_RESULT"; then
+              echo "::notice title=FULL SUITES RUN IN THE MERGE QUEUE::The browser suites did not run for this commit. Main has a merge queue, so they run once, on the merge-group commit. To run them here first, add the line 'CI: full' to the pull request description and re-run this run."
+              exit 0
+            fi
+          fi
           if ! passed "$BEATS_RESULT" "$BEATS_DUE" || ! passed "$COMPONENTS_RESULT" "$COMPONENTS_DUE" || ! passed "$PLAYFIELD_RESULT" "$PLAYFIELD_DUE"; then
             echo "::error title=CSS Beat E2E::every part must pass (CSS Beat suites: $BEATS_RESULT, components: $COMPONENTS_RESULT, Diamond playfield: $PLAYFIELD_RESULT)"
             exit 1

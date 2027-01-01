@@ -1,0 +1,9 @@
+{
+  "path": "src/components/common/SlugEnforcer.tsx",
+  "why": "Writes a union address as the name of the union.",
+  "standaloneGets": "Its address is written as the name of the club.",
+  "asks": {
+    "clubRes.data.union_id": 1,
+    "unionId": 1
+  }
+}

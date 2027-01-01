@@ -35,7 +35,9 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261221125043_cpu_wave2_messenger_unread_and_push_fk_indexes.sql',
                            '20261222002612_cpu_wave3_push_outbox_fillfactor.sql',
                            '20261224042900_primetime_phase7_push_outbox_indexes.sql',
-                           '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql']
+                           '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql',
+                           '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
+                           '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -55,6 +57,8 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261224204212_hand_sent_signup_chips_count_once_and_a_break_never_eats_the.sql',
     '20261228150743_paid_vip_chips_independent_of_phone_welcome.sql',
     '20261229173000_free_signup_bonus_zero_human_auto_deny.sql',
+    # 2026-12-31: a Facebook signup with no confirmed email proves it before the free 25.
+    '20261231234220_facebook_signups_prove_their_email_before_free_chips.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -79,6 +83,10 @@ REVIEWED_CALLERS = {
     # The app open asks fn_ca_signup_bonus again after an engine break; executed by
     # scripts/ci/test-signup-chips-survive-a-freeze.py.
     '20261224141647_signup_chips_survive_a_freeze_and_referral_funnel_hardening.sql',
+    # Reconciles phone-verified signup bonuses via fn_ca_signup_bonus without changing
+    # its body or any join-notification function; proven by
+    # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
+    '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
@@ -135,10 +143,10 @@ def check(name, ok, detail=''):
     print(f'PASS: {name}')
 
 
-def body(file, name):
+def body(file, name, schema='public'):
     """The CREATE FUNCTION statement for `name` exactly as the migration holds it."""
     sql = (MIG / file).read_text()
-    start = re.search(r'CREATE OR REPLACE FUNCTION public\.' + name + r'\(', sql)
+    start = re.search(r'CREATE OR REPLACE FUNCTION ' + schema + r'\.' + name + r'\(', sql)
     if not start:
         raise SystemExit(f'{file} no longer defines {name}')
     tag = re.compile(r'AS (\$\w*\$)').search(sql, start.start())
@@ -1487,6 +1495,13 @@ try:
             CREATE OR REPLACE FUNCTION public.fn_get_or_create_conversation(uuid, uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('conversation_id', gen_random_uuid())$$;
             CREATE OR REPLACE FUNCTION public.fn_send_message_once(uuid, uuid, uuid, text, text, jsonb) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"ok":true}'::jsonb$$;
             """)
+        if successor == '20261231234220_facebook_signups_prove_their_email_before_free_chips.sql':
+            # It replaces the owed list 20261231183500 left behind; that file is
+            # otherwise outside this chain.
+            q("CREATE TABLE IF NOT EXISTS smarter_private.sp_real_humans(id uuid PRIMARY KEY); "
+              "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_verified boolean; "
+              "CREATE TABLE IF NOT EXISTS public.low_chip_notices(user_id uuid, stage text);")
+            q(body('20261231183500_owed_signup_chips_excludes_ticket35_and_signup_reliability.sql', 'owed_signup_chips', 'smarter_private'))
         q((MIG / successor).read_text())
 
     def awarded(u):
@@ -1525,6 +1540,18 @@ try:
           and not dec_alt_res.get('success')
           and dec_alt_res.get('status') == 'review_denied'
           and awarded(dec_alt) == '0', (alt_reason, dec_alt_res))
+    # 2026-12-31 (Dan): a Facebook signup that skipped its email proves phone AND email first.
+    fb = player('dec-facebook-no-email', AGENT, verified=True)
+    q(f"UPDATE profiles SET created_at='2026-12-31 18:00:00+00', email_verified=false WHERE id='{fb}'; "
+      f"UPDATE auth.users SET email=NULL, email_confirmed_at=NULL, raw_app_meta_data='{{\"provider\":\"facebook\"}}' WHERE id='{fb}'; "
+      f"INSERT INTO public.anti_cheat_device_sightings(user_id, device_id, ip) VALUES ('{fb}', '22222222-2222-4222-8222-222222222222', '203.0.113.20')")
+    held = json.loads(q(f"SELECT fn_ca_signup_bonus('{fb}')"))
+    check('a Facebook signup with a verified phone and no confirmed email is not paid the free 25',
+          not held.get('success') and held.get('status') == 'email_not_verified' and awarded(fb) == '0', held)
+    q(f"UPDATE auth.users SET email='fb-proven@x.test', email_confirmed_at=now() WHERE id='{fb}'; "
+      f"UPDATE profiles SET email_verified=true WHERE id='{fb}'")
+    proven = json.loads(q(f"SELECT fn_ca_signup_bonus('{fb}')"))
+    check('the same Facebook signup is paid once its email is confirmed', proven.get('success') and awarded(fb) == '1', proven)
     dec_vip = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{dec_p}','sub_decvip1','in_decvip1',100,now())"))
     check('a Dec 23-31 signup who also buys 1 USD VIP receives another 25 chips',
           dec_vip.get('status') == 'qualified' and dec_vip.get('chips_status') == 'granted'
