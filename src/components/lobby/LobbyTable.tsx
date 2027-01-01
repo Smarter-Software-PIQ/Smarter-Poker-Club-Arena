@@ -1911,7 +1911,7 @@ const COL_ACTIONS: ColumnDef = {
                   <span
                     className="lt-waitlist-spawn-hint"
                     data-testid="lobby-waitlist-spawn-callout"
-                    style={{ fontSize: '0.68rem', color: '#fbbf24', fontWeight: 700 }}
+                    style={{ fontSize: '0.68rem', color: '#86daff', fontWeight: 700 }}
                   >
                     {formatWaitlistTableSpawnCallout(e.waitingCount)}
                   </span>

@@ -266,9 +266,9 @@
   transform: translateX(-50%);
   padding: 2px 8px;
   border-radius: 4px;
-  border: 1px solid rgba(214, 173, 82, 0.78);
+  border: 1px solid rgba(134, 218, 255, 0.78);
   background: rgba(6, 10, 16, 0.92);
-  color: #f6d57a;
+  color: #86daff;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -291,9 +291,9 @@
   max-width: 210px;
   padding: 3px 10px;
   border-radius: 4px;
-  border: 1px solid rgba(214, 173, 82, 0.65);
+  border: 1px solid rgba(134, 218, 255, 0.65);
   background: rgba(6, 10, 16, 0.92);
-  color: #f6d57a;
+  color: #86daff;
   font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
   font-size: 13px;
   font-weight: 700;

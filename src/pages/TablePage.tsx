@@ -38050,7 +38050,7 @@ function LiveTablePage({
               zIndex: 45,
               pointerEvents: 'none',
               background: 'rgba(12, 18, 28, 0.88)',
-              border: '1px solid rgba(250, 204, 21, 0.55)',
+              border: '1px solid rgba(134, 218, 255, 0.55)',
               borderRadius: '999px',
               padding: '8px 18px',
               textAlign: 'center',
@@ -38063,7 +38063,7 @@ function LiveTablePage({
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: '#facc15',
+                color: '#86daff',
                 letterSpacing: '0.02em',
               }}
             >
