@@ -38,6 +38,13 @@ export const SIX_SEAT_PHONE_BUST_SCALE = 2.1;
  * Measured 2026-11-18: 2.3 passes every guard; 2.4 reaches the dealer button. */
 export const SIX_SEAT_SPECTATOR_PHONE_BUST_SCALE = 2.3;
 
+/** The bottom chair of a six-max phone table, as a share of its side chairs.
+ * Dan 2026-12-30, with a live screenshot: "the hero avatar is too large and too
+ * high on the table". The approved reference draws him at three quarters.
+ * SeatSlot.css carries the same number as `--hero-art-ratio`. His floor below
+ * is this share of the ring's own, and only his. */
+export const SIX_SEAT_PHONE_HERO_RATIO = 0.75;
+
 /** The nine-seat phone rail bust every chair takes (the `--sp-seat-rail-bust`
  * fallback in SeatSlot.css). Only a portrait whose own art is too wide for the
  * rail beside the board goes below it, on its own chair, while it is seated. */
@@ -82,5 +89,4 @@ export const PHONE_AVATAR_MIN_HEIGHT_PX = {
   nineSeatOpponent: 140,
   /** Only below NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX. Measured, never guessed. */
   nineSeatOpponentHeightBound: 132,
-  nineSeatHero: 187,
 } as const;

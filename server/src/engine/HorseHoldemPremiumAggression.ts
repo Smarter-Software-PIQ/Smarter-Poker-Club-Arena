@@ -168,6 +168,10 @@ export const PREMIUM_CASH_LIMP_TRAPPER_MAX_PFR = 0.1;
 export const PREMIUM_CASH_LIMP_TRAPPER_MIN_VPIP = 0.28;
 /** Minimum cash effective stack (`>= 100 bb`) withholding `AKo` / `QQ` 4-bet overrides into limp-reraise traps. */
 export const PREMIUM_CASH_LIMP_RERAISE_NO_OVERRIDE_MIN_EFF_BB = 100;
+/** Maximum NLH cash effective stack ceiling (`105 bb`) for forced `AKo` 5-bet shove call-offs and unbacked 4-bet overrides (#63661988). */
+export const PREMIUM_CASH_AKO_FIVE_BET_CALL_CAP_BB = 105;
+/** Maximum river OOP SPR (`<= 1.2`) above which postflop `check -> bet` premium overrides yield to the reference check. */
+export const PREMIUM_POSTFLOP_RIVER_OOP_MAX_SPR = 1.2;
 
 /** The option that owns the two behaviours #12873 added under the one-size option (default OFF, ungraded). */
 export const HOLDEM_JAM_OVER_THREE_BET_OPTION = 'holdemJamOverThreeBetIsPricedOneSize' as const;
@@ -312,6 +316,11 @@ export interface HoldemPremiumInput {
    * priced check instead of flipping it back into a bet. Default false.
    */
   slowplayPricedCheck?: boolean;
+  /**
+   * True when the reference postflop decision deliberately chose `o.strong_danger_check`
+   * (or its dangered check twin) on a dangered runout. Rule 3 yields and keeps `check`.
+   */
+  strongDangerCheck?: boolean;
 }
 
 export interface HoldemPremiumVerdict<D extends HoldemPremiumDecision = HoldemPremiumDecision> {
@@ -366,6 +375,11 @@ function isQqPlusOrAksShape(h: HoleShape): boolean {
 /** QQ or AKo (non-top-premium holdings vulnerable to deep 140bb+ 4-bet/5-bet wars and <= 4.5% tight 3-bettors). */
 function isQqOrAko(h: HoleShape): boolean {
   return (h.pair && h.hi === 12) || (!h.suited && h.hi === 14 && h.lo === 13);
+}
+
+/** Offsuit Ace-King (`AKo`). */
+function isAkoShape(h: HoleShape): boolean {
+  return !h.pair && !h.suited && h.hi === 14 && h.lo === 13;
 }
 
 /** Strong broadway hands (AQo, AJo, KQo, AQs+, AJs, KQs) protected on priced IP calls vs verified >= 11% wide 3-bettors. */
@@ -510,13 +524,13 @@ function shouldSuppressPostflopPremiumDonk(
     }
   }
 
-  // (b) An active opponent raised Hero on a previous postflop street: never force check -> bet donk-lead into them.
+  // (b) An active opponent raised on ANY postflop street (`flop` or `turn`): never force `check -> bet/all_in` into a postflop raiser (#b1f8b889, #98cacedd).
   const stage = String(i.stage);
-  const priorStreets =
-    stage === 'river' ? ['flop', 'turn'] : stage === 'turn' ? ['flop'] : ([] as string[]);
-  for (const st of priorStreets) {
-    let heroWageredOnStreet = false;
+  const postflopStreetsToInspect =
+    stage === 'river' ? ['flop', 'turn', 'river'] : stage === 'turn' ? ['flop', 'turn'] : ['flop'];
+  for (const st of postflopStreetsToInspect) {
     let streetLevel = 0;
+    let streetWagers = 0;
     for (const a of i.actionHistory ?? []) {
       if (String(a.stage) !== st) continue;
       const act = String(a.action);
@@ -526,22 +540,111 @@ function shouldSuppressPostflopPremiumDonk(
         act === 'raise' ||
         (act === 'all_in' && (amt > streetLevel + 0.005 || a.isFullRaise !== false));
       if (!isWager) continue;
-      if (a.seat === i.hero.seat) {
-        heroWageredOnStreet = true;
-        if (amt > streetLevel) streetLevel = amt;
-      } else if (heroWageredOnStreet && activeOppSeats.has(a.seat)) {
-        const raisedHero =
-          act === 'raise' ||
-          (act === 'all_in' && (amt > streetLevel + 0.005 || a.isFullRaise === true));
-        if (raisedHero) return true;
-        if (amt > streetLevel) streetLevel = amt;
-      } else if (amt > streetLevel) {
-        streetLevel = amt;
+      streetWagers++;
+      const isPostflopRaise =
+        act === 'raise' ||
+        (streetWagers >= 2 &&
+          act === 'all_in' &&
+          (amt > streetLevel + 0.005 || a.isFullRaise === true));
+      if (isPostflopRaise && a.seat !== i.hero.seat && activeOppSeats.has(a.seat)) {
+        return true;
+      }
+      if (amt > streetLevel) streetLevel = amt;
+    }
+  }
+
+  // (c) Board has `maxBoardSuit >= 3` (monotone/3-flush), 4-straight, or paired turn/river and Hero only holds
+  //     1-pair (`cat <= 2` or `cat === 3 && pairedBoard` without two own hole pairs) without nut/2nd-nut flush draw (#54154c1b, #63947769).
+  const board = i.board;
+  if (board.length >= 3) {
+    const suitCounts = new Map<string, number>();
+    const rankCounts = new Map<number, number>();
+    const rankSet = new Set<number>();
+    for (const c of board) {
+      suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
+      const r = rv(c);
+      if (r > 0) {
+        rankCounts.set(r, (rankCounts.get(r) ?? 0) + 1);
+        rankSet.add(r);
+        if (r === 14) rankSet.add(1);
+      }
+    }
+    let maxBoardSuit = 0;
+    let flushSuit: string | null = null;
+    for (const [s, cnt] of suitCounts) {
+      if (cnt > maxBoardSuit) {
+        maxBoardSuit = cnt;
+        flushSuit = s;
+      }
+    }
+    let pairedBoard = false;
+    for (const cnt of rankCounts.values()) {
+      if (cnt >= 2) {
+        pairedBoard = true;
+        break;
+      }
+    }
+    let fourStraight = false;
+    for (let low = 1; low <= 10; low++) {
+      let spanCnt = 0;
+      for (let r = low; r < low + 5; r++) if (rankSet.has(r)) spanCnt++;
+      if (spanCnt >= 4) {
+        fourStraight = true;
+        break;
+      }
+    }
+    const dangerTexture =
+      maxBoardSuit >= 3 || fourStraight || ((stage === 'turn' || stage === 'river') && pairedBoard);
+    if (dangerTexture) {
+      const made = nlhNutStatus(cards, board, false);
+      const c0 = rv(cards[0]);
+      const c1 = rv(cards[1]);
+      const hitsTwoDistinctBoardRanks =
+        c0 !== c1 && (rankCounts.get(c0) ?? 0) >= 1 && (rankCounts.get(c1) ?? 0) >= 1;
+      const isBareOnePairOnly =
+        made.cat <= 2 || (made.cat === 3 && pairedBoard && !hitsTwoDistinctBoardRanks);
+      if (isBareOnePairOnly) {
+        let hasNutOrSecondNutFlushDraw = false;
+        if (board.length < 5 && maxBoardSuit === 3 && flushSuit !== null) {
+          let heroBestFlushRank = 0;
+          for (const hc of cards) {
+            if (hc.suit === flushSuit) {
+              const hr = rv(hc);
+              if (hr > heroBestFlushRank) heroBestFlushRank = hr;
+            }
+          }
+          if (heroBestFlushRank > 0) {
+            const boardFlushRanks = new Set<number>();
+            for (const bc of board) {
+              if (bc.suit === flushSuit) boardFlushRanks.add(rv(bc));
+            }
+            let higherUnseen = 0;
+            for (let r = heroBestFlushRank + 1; r <= 14; r++) {
+              if (!boardFlushRanks.has(r)) higherUnseen++;
+            }
+            hasNutOrSecondNutFlushDraw = higherUnseen <= 1;
+          }
+        }
+        if (!hasNutOrSecondNutFlushDraw) {
+          return true;
+        }
       }
     }
   }
 
-  // (c) Effective stacks >= 150 bb and Hero has only bare 1-pair (cat === 2) OOP in a 3-bet/4-bet+ pot.
+  // (d) OOP on river at `SPR > 1.2`: preserve reference check rather than forcing an unbacked OOP river lead.
+  if (stage === 'river' && isHeroOutOfPositionPostflop(i, liveOpponents)) {
+    const potNow = Math.max(0, finite(i.pot));
+    if (potNow > 0) {
+      const maxOppStack = Math.max(0, ...liveOpponents.map((p) => finite(p.stack)));
+      const effRemaining = Math.min(finite(i.hero.stack), maxOppStack);
+      if (effRemaining / potNow > PREMIUM_POSTFLOP_RIVER_OOP_MAX_SPR) {
+        return true;
+      }
+    }
+  }
+
+  // (e) Effective stacks >= 150 bb and Hero has only bare 1-pair (cat === 2) OOP in a 3-bet/4-bet+ pot.
   if (pfRaises >= 2 && bb > 0) {
     const streetEffBB = effectiveBB(i, null);
     const pot = Math.max(0, finite(i.pot));
@@ -1020,9 +1123,16 @@ function preflopVerdict(
 
   // 4b. A horse whose 4-bet was re-raised never folds: it calls, and AA/KK
   // continue into rule 2 below and put the rest in.
-  // Under shared discipline, never force AKo / QQ into an unpriced 150bb+ 5-bet stack-off or vs a <= 4.5% tight 4-bettor/5-bettor,
+  // Under shared discipline, never force AKo / QQ into an unpriced 150bb+ 5-bet stack-off (or > 105bb for cash AKo, #63661988)
+  // or vs a <= 4.5% tight 4-bettor/5-bettor,
   // and never re-promote a folded JJ/TT/AQ/AKo at 135bb+ or a folded QQ/AKs at 165bb+ vs a verified tight 5-bettor.
+  const suppressCashAkoAbove105bb =
+    cashSharedActive &&
+    isAkoShape(h) &&
+    !isVerifiedCashFiveBetManiac &&
+    raiserEffBB > PREMIUM_CASH_AKO_FIVE_BET_CALL_CAP_BB + 1e-6;
   const suppressDeepOrTightFiveBetStackOff =
+    suppressCashAkoAbove105bb ||
     (sharedActive &&
       isQqOrAko(h) &&
       (raiserEffBB >= PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB - 1e-6 ||
@@ -1152,9 +1262,10 @@ function preflopVerdict(
     if (
       read.raises === 2 &&
       read.heroRaiseLevel < 3 &&
-      ((isCashLimpReraiseTrap &&
-        isQqOrAko(h) &&
-        raiserEffBB >= PREMIUM_CASH_LIMP_RERAISE_NO_OVERRIDE_MIN_EFF_BB - 1e-6) ||
+      (suppressCashAkoAbove105bb ||
+        (isCashLimpReraiseTrap &&
+          isQqOrAko(h) &&
+          raiserEffBB >= PREMIUM_CASH_LIMP_RERAISE_NO_OVERRIDE_MIN_EFF_BB - 1e-6) ||
         (cashSharedActive &&
           !isVerifiedCashFiveBetManiac &&
           ((raiserEffBB >= PREMIUM_CASH_DEEP_5BET_MIN_EFF_BB - 1e-6 && !isQqPlusOrAksShape(h)) ||
@@ -1221,6 +1332,17 @@ function premiumRaise(
     return null;
   }
   if (!isTopPremium(h) && read.raises >= 3) return null;
+  if (
+    isSharedPremiumDisciplineActive(i) &&
+    decision.action === 'call' &&
+    read.raises >= 1 &&
+    finite(i.hero.stack) > toCallOf(i) + 0.005 &&
+    !i.players.some(
+      (p) => p.seat !== i.hero.seat && !p.is_folded && !p.is_all_in && finite(p.stack) > 0.005
+    )
+  ) {
+    return null;
+  }
   if (decision.action === 'call' && read.raises >= 2 && isSharedPremiumDisciplineActive(i)) {
     const effBB = effectiveBB(i, read.lastRaiserSeat);
     if (
@@ -1244,7 +1366,15 @@ function premiumRaise(
         threeBetRead !== null &&
         threeBetRead.tier !== 'prior' &&
         threeBetRead.p <= PREMIUM_TIGHT_THREE_BET_MAX_RATE;
-      if (effBB >= PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB - 1e-6 || tightThreeBettor) {
+      const cashAkoOverCap =
+        i.tournament !== true &&
+        isAkoShape(h) &&
+        effBB > PREMIUM_CASH_AKO_FIVE_BET_CALL_CAP_BB + 1e-6;
+      if (
+        cashAkoOverCap ||
+        effBB >= PREMIUM_DEEP_FLAT_THREE_BET_MIN_EFF_BB - 1e-6 ||
+        tightThreeBettor
+      ) {
         return null;
       }
     }
@@ -1280,6 +1410,7 @@ function postflopVerdict(
 ): HoldemPremiumVerdict | null {
   if (decision.action !== 'check') return null;
   if (i.slowplayPricedCheck === true) return null;
+  if (isSharedPremiumDisciplineActive(i) && i.strongDangerCheck === true) return null;
   if (toCallOf(i) > 0.005) return null;
   const cards = i.hero.cards;
   if (!isPremiumMadeHand(cards, i.board)) return null;

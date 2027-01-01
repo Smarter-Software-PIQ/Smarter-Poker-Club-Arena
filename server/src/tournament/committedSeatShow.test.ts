@@ -14,6 +14,9 @@ function engine(needs: (rows: ReadonlyArray<CommittedSeatRow>) => boolean) {
   return {
     asked: [] as CommittedSeatRow[][],
     shows: 0,
+    tournamentSeatsAreShown(rows: ReadonlyArray<CommittedSeatRow>) {
+      return !this.tournamentSeatsNeedShowing(rows);
+    },
     tournamentSeatsNeedShowing(rows: ReadonlyArray<CommittedSeatRow>) {
       this.asked.push([...rows]);
       return needs(rows);

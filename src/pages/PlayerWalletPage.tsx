@@ -82,6 +82,7 @@ import { mediaUrl } from '../utils/mediaBase';
 import { reportError } from '../utils/errorReporter';
 import { useRealtimeFinancials } from '../hooks/useRealtimeFinancials';
 import { useDiamondLedger, type DiamondLedgerRow } from '../hooks/useDiamondLedger';
+import { FriendSearchField } from '../components/wallet/FriendSearchField';
 /* The paged tail both diamond panes render. `DIAMOND_LEDGER_PAGE` moved in
    there with the end line that reads it, so this page no longer imports it. */
 import { DiamondLedgerMore } from '../components/wallet/DiamondLedgerMore';
@@ -755,6 +756,9 @@ function PlayerWalletAccount({
   // ── Send diamonds ──
   const [friends, setFriends] = useState<FriendOption[] | null>(null);
   const [friendsError, setFriendsError] = useState(false);
+  const friendsLoadingRef = useRef(false);
+  const [giftNames, setGiftNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const giftNamesAskedRef = useRef(new Set<string>());
   const [recipientId, setRecipientId] = useState('');
   const [sendAmount, setSendAmount] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -921,9 +925,10 @@ function PlayerWalletAccount({
    * type a stranger's id, press Send, and be refused with a 403 they could
    * not act on. Both directions of `friendships` count as a friendship.
    */
-  const loadFriends = useCallback(async () => {
-    if (!user?.id) return;
-    try {
+  const readFriends = useCallback(
+    /** Every accepted friend, or only those among `only`. */
+    async (only?: string[]): Promise<FriendOption[]> => {
+      if (!user?.id) return [];
       /* EVERY FRIEND, NOT THE FIRST 500 (2026-10-17). Each direction was read
          with .limit(500), and the profile names with one .in() over every id,
          which PostgREST also caps at 1,000 rows: a player with 1,118 accepted
@@ -931,28 +936,23 @@ function PlayerWalletAccount({
          its end on the unique id, and the names are read in chunks. */
       const FRIEND_PAGE = 500;
       const readSide = async (side: 'out' | 'in'): Promise<string[]> => {
+        const mine = side === 'out' ? 'user_id' : 'friend_id';
+        const theirs = side === 'out' ? 'friend_id' : 'user_id';
         const found: string[] = [];
         for (let from = 0; from < 50_000; from += FRIEND_PAGE) {
-          const page =
-            side === 'out'
-              ? await supabase
-                  .from('friendships')
-                  .select('id, friend_id')
-                  .eq('user_id', user.id)
-                  .eq('status', 'accepted')
-                  .order('id', { ascending: true })
-                  .range(from, from + FRIEND_PAGE - 1)
-              : await supabase
-                  .from('friendships')
-                  .select('id, user_id')
-                  .eq('friend_id', user.id)
-                  .eq('status', 'accepted')
-                  .order('id', { ascending: true })
-                  .range(from, from + FRIEND_PAGE - 1);
+          let query = supabase
+            .from('friendships')
+            .select('id, user_id, friend_id')
+            .eq(mine, user.id)
+            .eq('status', 'accepted');
+          if (only) query = query.in(theirs, only);
+          const page = await query
+            .order('id', { ascending: true })
+            .range(from, from + FRIEND_PAGE - 1);
           if (page.error) throw page.error;
           const rows = (page.data || []) as Array<{ friend_id?: string; user_id?: string }>;
           for (const row of rows) {
-            const id = side === 'out' ? row.friend_id : row.user_id;
+            const id = row[theirs];
             if (id) found.push(id);
           }
           if (rows.length < FRIEND_PAGE) break;
@@ -961,24 +961,21 @@ function PlayerWalletAccount({
       };
       const [out, inn] = await Promise.all([readSide('out'), readSide('in')]);
       const ids = Array.from(new Set([...out, ...inn])).filter((id) => id && id !== user.id);
-      if (ids.length === 0) {
-        if (ownsAccount()) {
-          setFriends([]);
-          setFriendsError(false);
-        }
-        return;
-      }
       const NAME_CHUNK = 200;
-      const profiles: unknown[] = [];
-      for (let i = 0; i < ids.length; i += NAME_CHUNK) {
-        const { data, error: e3 } = await supabase
-          .from('profiles')
-          .select(`id, ${PLAYER_NAME_COLUMNS}, player_number`)
-          .in('id', ids.slice(i, i + NAME_CHUNK));
-        if (e3) throw e3;
-        profiles.push(...(data || []));
-      }
-      const options: FriendOption[] = profiles
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += NAME_CHUNK) chunks.push(ids.slice(i, i + NAME_CHUNK));
+      const pages = await Promise.all(
+        chunks.map(async (chunk) => {
+          const { data, error } = await supabase
+            .from('profiles')
+            .select(`id, ${PLAYER_NAME_COLUMNS}, player_number`)
+            .in('id', chunk);
+          if (error) throw error;
+          return (data || []) as unknown[];
+        })
+      );
+      return pages
+        .flat()
         .map((p) => {
           const row = p as unknown as Record<string, unknown> & {
             id: string;
@@ -991,41 +988,60 @@ function PlayerWalletAccount({
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
-      if (ownsAccount()) {
-        setFriends(options);
-        setFriendsError(false);
-      }
+    },
+    [user?.id]
+  );
+
+  /* NOTHING IS READ UNTIL SOMETHING IS TYPED (Dan, 2027-01-01): "diamond
+     wallet should not load all friends to start the page off". The search
+     field calls this on the first letter; opening a pane never does. */
+  const loadFriends = async () => {
+    if (!user?.id || friendsLoadingRef.current) return;
+    friendsLoadingRef.current = true;
+    setFriendsError(false);
+    try {
+      const options = await readFriends();
+      if (ownsAccount()) setFriends(options);
     } catch (err) {
       reportError(err, 'PlayerWalletPage.loadFriends');
-      if (ownsAccount()) {
-        setFriends([]);
-        setFriendsError(true);
-      }
+      if (ownsAccount()) setFriendsError(true);
+    } finally {
+      friendsLoadingRef.current = false;
     }
-  }, [user?.id, isMounted]);
-
-  useEffect(() => {
-    // The Receive pane needs the list too: it names who each gift came from.
-    if ((activeTab === 'send' || activeTab === 'receive') && friends === null) void loadFriends();
-  }, [activeTab, friends, loadFriends]);
+  };
 
   /* WHO THE GIFT WAS WITH. `send_wallet_diamond_transfer` writes a generic
      description ("Diamonds Sent To A Friend") and puts the other player's id
-     in metadata; the hook surfaces that id and this page, which already holds
-     the friend list, turns it into a name. A friend since unfriended, or a
-     row with no counterparty, keeps the ledger's own line. */
-  const friendNameById = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const f of friends || []) m.set(f.id, f.name);
-    return m;
-  }, [friends]);
+     in metadata; the hook surfaces that id and this page reads the names of
+     the friends on the rows it is showing, never the whole list. A friend
+     since unfriended, or a row with no counterparty, keeps the ledger's own
+     line. */
+  const giftRows = activeTab === 'send' ? sent : activeTab === 'receive' ? incoming : null;
+  useEffect(() => {
+    const asked = giftNamesAskedRef.current;
+    const ids = Array.from(
+      new Set((giftRows ?? []).map((row) => row.counterpartyId).filter((id) => id !== null))
+    ).filter((id) => !asked.has(id));
+    if (ids.length === 0) return;
+    ids.forEach((id) => asked.add(id));
+    readFriends(ids).then(
+      (named) => {
+        if (!isMounted.current) return;
+        setGiftNames((prev) => new Map([...prev, ...named.map((f) => [f.id, f.name] as const)]));
+      },
+      (err) => {
+        ids.forEach((id) => asked.delete(id));
+        reportError(err, 'PlayerWalletPage.giftNames');
+      }
+    );
+  }, [giftRows, readFriends, isMounted]);
   const describeRow = useCallback(
     (row: DiamondLedgerRow, verb: 'Sent To' | 'Received From') => {
-      const name = row.counterpartyId ? friendNameById.get(row.counterpartyId) : undefined;
+      const name = row.counterpartyId ? giftNames.get(row.counterpartyId) : undefined;
       // Phase 6: the ledger's own player line, never the raw description.
       return name ? `${verb} ${name}` : formatPopupText(row.line || row.label);
     },
-    [friendNameById]
+    [giftNames]
   );
 
   const handleSendDiamonds = async () => {
@@ -1567,30 +1583,17 @@ function PlayerWalletAccount({
                 </h3>
                 <p className="vault-panel__sub">Gifts Cannot Be Reversed.</p>
                 <div className="vault-form">
-                  <label className="vault-field">
-                    <span className="vault-field__label">Recipient</span>
-                    <select
-                      className="vault-select arena-ops-well"
-                      value={recipientId}
-                      onChange={(e) => setRecipientId(e.target.value)}
-                      disabled={friends === null || friends.length === 0}
-                    >
-                      <option value="">
-                        {friends === null
-                          ? 'Loading Friends...'
-                          : friends.length === 0
-                            ? friendsError
-                              ? 'Could Not Load Friends'
-                              : 'No Accepted Friends Yet'
-                            : 'Choose A Friend'}
-                      </option>
-                      {(friends || []).map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <FriendSearchField
+                    label="Recipient"
+                    friends={friends}
+                    value={recipientId}
+                    onChange={setRecipientId}
+                    onSearch={() => {
+                      if (friends === null && !friendsError) void loadFriends();
+                    }}
+                    failed={friendsError}
+                    placeholder="Type 2 Letters To Find A Friend"
+                  />
                   <label className="vault-field">
                     <span className="vault-field__label">Amount (Diamonds)</span>
                     <input
@@ -1623,7 +1626,7 @@ function PlayerWalletAccount({
                       {isSending ? 'Sending...' : 'Send Diamonds'}
                     </button>
                   </div>
-                  {friends !== null && friends.length === 0 && !friendsError && (
+                  {friends !== null && friends.length === 0 && (
                     <p className="vault-form__hint">
                       Add Friends From The{' '}
                       <button

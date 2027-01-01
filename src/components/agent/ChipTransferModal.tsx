@@ -783,9 +783,10 @@ function TransferForm({
       reportError(err, 'ChipTransferModal.Transfer_error');
       const msg = err instanceof Error ? err.message : err?.message || String(err);
       if (isMounted.current) setError(msg);
+    } finally {
+      transferInFlightRef.current = false;
+      if (isMounted.current) setIsLoading(false);
     }
-    setIsLoading(false);
-    transferInFlightRef.current = false;
   };
 
   const locked = isLoading || !!success;

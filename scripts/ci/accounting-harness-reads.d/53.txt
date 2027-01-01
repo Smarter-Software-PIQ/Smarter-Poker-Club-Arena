@@ -2,3 +2,4 @@ scripts/ci/fixtures/nov3-zero-guarantee/funding-owners.json
 scripts/dev/test-player-throwable-favorites-postgres.sh
 supabase/migrations/20261007021522_two_additional_retained_tournament_originals_keep_their_paid.sql
 supabase/migrations/20261018163053_player_stats_follow_the_funded_club.sql
+supabase/migrations/20261231085204_an_abandoned_club_closes_itself_after_seven_days.sql

@@ -32,7 +32,7 @@ import { PromoStatusEntry } from '../components/wallet/PromoStatusEntry';
  *
  * NO GREEN AND NO PURPLE, per the same instruction that rebuilt the Players tab
  * today. Arena cyan for features, the three VIP tiers in bronze, club blue and
- * gold, and diamonds in cyan throughout. Every user-visible string is Title
+ * white, and diamonds in cyan throughout. Every user-visible string is Title
  * Case, and every message to the user goes through the Toast layer.
  *
  * NOTHING IS WRITTEN FROM HERE. The three vault tables grant SELECT to clients
@@ -126,12 +126,12 @@ const ITEM_GLYPH: Record<string, string> = {
   'vip-gold': '▣',
 };
 
-/** Chrome silver, club blue and gold: the smarter.poker inks only (no brown,
+/** Chrome silver, club blue and white: the smarter.poker inks only (no yellow,
  *  no green, no purple). */
 const TIER_COLOR: Record<string, string> = {
   bronze: '#9fbacc',
   sapphire: '#45adff',
-  gold: '#ffd700',
+  gold: '#f4f8ff',
 };
 
 function itemColor(item: VaultItem): string {

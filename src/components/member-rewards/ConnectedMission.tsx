@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { useState } from 'react';
 import { publicOrigin } from '../../lib/appBase';
 import '../ops/ArenaOps.css';
@@ -6,6 +7,7 @@ import {
   categories,
   dailyDrills,
   missionTarget,
+  pickedDrill,
   trivia,
   type ConnectedTask,
 } from './missionDrills';
@@ -44,8 +46,13 @@ export function ConnectedMission({
   const games = dailyDrills(member, date, focus);
   const score = (id: string) => evidence[id]?.score ?? 0;
   const ready = allDrills.find(({ id }) => score(id) === missionTarget(id));
+  // A measured weakness leads the daily mix. A player's own focus or choice always wins.
+  const picked = focus === 'mix' ? pickedDrill(task.focus) : null;
   const active =
-    games.find(({ id }) => id === selected) ?? games.find(({ id }) => score(id) > 0) ?? games[0];
+    games.find(({ id }) => id === selected) ??
+    games.find(({ id }) => score(id) > 0) ??
+    picked?.drill ??
+    games[0];
   if (!active) return null;
   const path = active === trivia ? '/hub/trivia' : '/hub/training/play/' + active.id;
   const completed = score(active.id) === missionTarget(active.id) ? active : ready;
@@ -113,6 +120,11 @@ export function ConnectedMission({
         </select>
       </label>
       <p>{active.focus}</p>
+      {picked && active.id === picked.drill.id && (
+        <p>
+          <b>Picked For You.</b> {picked.reason}
+        </p>
+      )}
       {active !== trivia && (
         <p>Choose Level 1 And Play 3 Scored Hands In One Campaign Today. Any Score Counts.</p>
       )}

@@ -271,6 +271,14 @@ jobs:
           ref: ${{ inputs.target_sha }}
           fetch-depth: 1
           persist-credentials: false
+          # Four things, not the whole tree: that took 29 of the undo's 55 seconds
+          # while players were locked out (rehearsal 51885235081).
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/client-undo-origin.sh
+            /scripts/ci/
+            /server/package.json
+            /server/package-lock.json
 
       # A download that hangs or drops gets one fresh try (2026-12-25: one held the
       # production lock for its whole 25 minutes). A second failure stops the job.
@@ -283,6 +291,12 @@ jobs:
           ref: ${{ inputs.target_sha }}
           fetch-depth: 1
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/client-undo-origin.sh
+            /scripts/ci/
+            /server/package.json
+            /server/package-lock.json
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:

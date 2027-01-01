@@ -32,9 +32,10 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { postgresBin } from './helpers/postgresBin';
 
 const ROOT = resolve(__dirname, '..');
 const DIR = resolve(ROOT, 'supabase/migrations');
@@ -56,19 +57,6 @@ const NEW_EMIT =
   "IF v_moves > 0 THEN v_actions := v_actions || jsonb_build_object('moves_planned', v_moves, 'source_table_ids', to_jsonb(v_move_sources)); END IF;";
 
 const count = (hay: string, needle: string) => hay.split(needle).length - 1;
-
-function findPgBin(): string | null {
-  if (typeof process.getuid === 'function' && process.getuid() === 0) return null;
-  for (const dir of [
-    '/opt/homebrew/bin',
-    '/usr/lib/postgresql/17/bin',
-    '/usr/lib/postgresql/16/bin',
-    '/usr/lib/postgresql/15/bin',
-  ]) {
-    if (existsSync(resolve(dir, 'initdb')) && existsSync(resolve(dir, 'pg_ctl'))) return dir;
-  }
-  return null;
-}
 
 describe('the cluster tick names the tables it planned moves from', () => {
   it('is one anchored edit of the sole cluster tick, guarded on every side', () => {
@@ -148,7 +136,7 @@ describe('the cluster tick names the tables it planned moves from', () => {
     expect(proof).toContain('[[ "$before" == "source_table_ids_missing" ]]');
     expect(proof).toContain('[[ "$after" == "ok:3" ]]');
     expect(proof).toContain('[[ "$removed" == "1" && "$added" == "3" ]]');
-    const pgBin = findPgBin();
+    const pgBin = postgresBin({ asRoot: false });
     if (pgBin) {
       const out = execFileSync('bash', [PROOF], {
         cwd: ROOT,

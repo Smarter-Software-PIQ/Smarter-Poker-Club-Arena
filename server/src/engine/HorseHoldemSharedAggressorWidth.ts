@@ -10,9 +10,9 @@
  *    into `[0.68, 1.0)` against verified tight/selective NLH bettors (and `[0.68, 0.85]` when a
  *    low-`bigBetShare` / low-PFR nut-peddler fires a `>= 65%` pot turn/river bet), and expands
  *    into `(1.0, 1.85]` against verified wide NLH aggressors while requiring corroborating postflop
- *    aggression (`betWhenCheckedTo` or `bigBetShare`) on the river and capping medium `33%–62%` pot,
- *    multi-barrel, and completed 3-flush / 4-straight river bets at `<= 1.0` unless facing an extreme
- *    postflop barrel maniac.
+ *    aggression (`betWhenCheckedTo` or `bigBetShare`) on the river and capping medium `33%–62%` pot
+ *    (when not a checked-through delayed river probe), multi-barrel, and completed 3-flush /
+ *    4-straight river bets at `<= 1.0` unless facing an extreme postflop barrel maniac.
  *  - `holdemSharedDefenderFoldMultiplier`: returns `1.0` at baseline or `'prior'` tier, incorporates
  *    `foldToBigBet` on large (`>= 0.70` pot) bluff sizes, scales turn/river bluff fold expectation
  *    down into `[0.55, 1.0)` against verified sticky NLH calling stations, scales modestly up into
@@ -89,6 +89,7 @@ export interface HoldemAggressorSpotContext {
   readonly street?: 'preflop' | 'flop' | 'turn' | 'river';
   readonly betToPot?: number | null;
   readonly isMultiBarrel?: boolean;
+  readonly priorStreetCheckedThrough?: boolean;
   readonly isCompletedDrawBoard?: boolean;
   readonly board?: readonly Card[] | null;
   readonly tableSize?: HoldemTableSizeBucket;
@@ -487,7 +488,10 @@ export function holdemSharedAggressorExpansionOf(
 
     if (spot?.street === 'river' && clamped > 1.0) {
       const isMediumValueSizing =
-        fin(spot.betToPot) && spot.betToPot >= 0.33 && spot.betToPot <= 0.62;
+        fin(spot.betToPot) &&
+        spot.betToPot >= 0.33 &&
+        spot.betToPot <= 0.62 &&
+        spot.priorStreetCheckedThrough !== true;
       const isMultiBarrel = spot.isMultiBarrel === true;
       const isCompletedDraw =
         spot.isCompletedDrawBoard === true || isCompletedFlushOrFourStraightBoard(spot.board);

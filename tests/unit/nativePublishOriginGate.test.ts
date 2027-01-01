@@ -149,6 +149,7 @@ describe('native publishing requires the exact origin verification', () => {
     expect(preparation.jobs.production.concurrency).toEqual({
       group: 'publish-club-arena-production',
       'cancel-in-progress': false,
+      queue: 'max',
     });
   });
 

@@ -8,6 +8,11 @@ import { buildSeatScene } from './buildScene.mjs';
 import type { SeatScene } from './scene';
 import { settle } from './sceneCases';
 
+/** A real phone's table: laid out 600px wide and scaled by the browser
+ * (PHONE_TABLE_LAYOUT_WIDTH_PX). This is the shortest one, an iPhone SE with
+ * its browser bars showing. */
+export const PHONE = { width: 600, height: 885 };
+
 const ORIGIN = 'http://seat-scene.fixture';
 
 /** Returns the page's uncaught errors, filled in as they happen. */

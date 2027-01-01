@@ -6,6 +6,7 @@ import {
   NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
   NINE_SEAT_PHONE_RAIL_BUST,
   PHONE_AVATAR_MIN_HEIGHT_PX,
+  SIX_SEAT_PHONE_HERO_RATIO,
   SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
 } from '../../../src/components/table/mobileAvatarSize';
 import { expect, type Page, type TestInfo } from '@playwright/test';
@@ -62,13 +63,10 @@ export async function waitForMobileAvatarGrowth(page: Page) {
               for (const avatar of painted) {
                 const image = avatar.querySelector<HTMLElement>('.seat__avatar-img');
                 if (!image) continue;
-                const hero = Boolean(avatar.closest('.seat--hero'));
                 const floor = nine
-                  ? hero
-                    ? floors.nineSeatHero
-                    : nineHeightBound
-                      ? floors.nineSeatOpponentHeightBound
-                      : floors.nineSeatOpponent
+                  ? nineHeightBound
+                    ? floors.nineSeatOpponentHeightBound
+                    : floors.nineSeatOpponent
                   : watching
                     ? floors.sixSeatSpectator
                     : floors.sixSeat;
@@ -80,7 +78,13 @@ export async function waitForMobileAvatarGrowth(page: Page) {
                     .closest<HTMLElement>('.seat-wrapper')
                     ?.style.getPropertyValue('--sp-seat-rail-bust') ?? ''
                 );
-                const allowance = nine && ownRail > 0 ? ownRail / floors.nineSeatRailBust : 1;
+                const allowance = nine
+                  ? ownRail > 0
+                    ? ownRail / floors.nineSeatRailBust
+                    : 1
+                  : avatar.closest('.seat-wrapper--hero')
+                    ? floors.sixSeatHeroRatio
+                    : 1;
                 const height = image.getBoundingClientRect().height / ratio;
                 if (height + 0.5 < floor * allowance)
                   short.push(
@@ -92,6 +96,7 @@ export async function waitForMobileAvatarGrowth(page: Page) {
             {
               ...PHONE_AVATAR_MIN_HEIGHT_PX,
               nineSeatRailBust: NINE_SEAT_PHONE_RAIL_BUST,
+              sixSeatHeroRatio: SIX_SEAT_PHONE_HERO_RATIO,
               nineSeatMinLayoutHeight: NINE_SEAT_PHONE_MIN_LAYOUT_HEIGHT_PX,
               spectatorMinLayoutHeight: SPECTATOR_PHONE_MIN_LAYOUT_HEIGHT_PX,
             }
@@ -766,7 +771,7 @@ export function readMobileTableLayout(input: Crowns | [Crowns, PortraitSource]) 
   // layout and retain their existing containment/board/card checks.
   if (
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches &&
-    ['6', '9'].includes(table.dataset.seats || '')
+    ['2', '6', '9'].includes(table.dataset.seats || '')
   ) {
     for (const action of table.querySelectorAll('.seat > .seat__action')) {
       if (!visible(action)) continue;

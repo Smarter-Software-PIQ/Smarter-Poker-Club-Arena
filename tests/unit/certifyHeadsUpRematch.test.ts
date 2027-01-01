@@ -7,6 +7,7 @@ import {
   inSitAndGoWindow,
   verdict,
   HEADS_UP_CERT_CLUB_NAME_PREFIX,
+  openSignedInTable,
 } from '../../scripts/ci/certify-heads-up-rematch.mjs';
 
 import { settleRabbitHuntClub } from '../../scripts/ci/certify-rabbit-hunt.mjs';
@@ -134,10 +135,61 @@ describe('heads-up rematch live certification', () => {
     expect(verdict({ gate: { run: true }, steps: [], cleanup: [] }).conclusion).toBe('fail');
   });
 
-  it('is started by hand only and uses the reserved certification route', () => {
+  it('opens the table first, already signed in, and leaves no other page half started (alert 467116)', async () => {
+    const calls: string[] = [];
+    let options: Record<string, any> = {};
+    const page = { goto: async (to: string) => void calls.push(`goto ${to}`) };
+    const browser = {
+      newContext: async (given: Record<string, any>) => {
+        options = given;
+        calls.push('context');
+        return { newPage: async () => page };
+      },
+    };
+    const origin = 'https://app.example';
+    const url = `${origin}/hub/club-arena/table/t1`;
+    const opened = await openSignedInTable(browser, {
+      profile: { isMobile: true },
+      player: { token: 'access', refresh: 'refresh', user: { id: 'u1' } },
+      browserId: 'device-1',
+      origin,
+      url,
+      onContext: () => calls.push('listen'),
+      onPage: () => calls.push('page'),
+    });
+    expect(opened).toBe(page);
+    // The listeners are on before anything loads, and the table is the only page opened.
+    expect(calls).toEqual(['context', 'listen', 'page', `goto ${url}`]);
+    expect(options.isMobile).toBe(true);
+    expect(options.storageState.origins).toHaveLength(1);
+    expect(options.storageState.origins[0].origin).toBe(origin);
+    const stored = Object.fromEntries(
+      options.storageState.origins[0].localStorage.map((x: { name: string; value: string }) => [
+        x.name,
+        x.value,
+      ])
+    );
+    expect(stored.ca_device_id).toBe('device-1');
+    expect(stored.club_arena_welcome_accepted).toBe('true');
+    expect(JSON.parse(stored['smarter-poker-auth'])).toMatchObject({
+      access_token: 'access',
+      refresh_token: 'refresh',
+      token_type: 'bearer',
+      user: { id: 'u1' },
+    });
+
+    // Both players enter through that door, and nothing signs in from an open page again.
+    const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
+    expect(script.match(/await openSignedInTable\(browser/g)).toHaveLength(1);
+    expect(script).toContain("Promise.all([openSeat(P.a, 'a'), openSeat(P.b, 'b')])");
+    expect(script.match(/\.newContext\(/g)).toHaveLength(1);
+    expect(script).not.toContain('localStorage.setItem(');
+  });
+
+  it('runs on no timer and uses the reserved certification route', () => {
     const workflow = readFileSync('.github/workflows/heads-up-rematch-certification.yml', 'utf8');
     expect(workflow).toContain('workflow_dispatch:');
-    expect(workflow).not.toMatch(/^\s*schedule:/m);
+    expect(workflow).not.toMatch(/^\s*(?:schedule|workflow_run):/m);
     const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
     expect(script).toContain('createProductionE2EAccount');
     expect(script).toContain('settleRabbitHuntClub');
@@ -196,6 +248,110 @@ describe('heads-up rematch live certification', () => {
     expect(writes).toEqual([]);
   });
 
+  /** A dead run's club: one private match still waiting, answered the way the database answers. */
+  function strandedPrivateMatch({
+    creator = 'player',
+    answers = [{ ok: true }] as Record<string, unknown>[],
+    reserved = true,
+  } = {}) {
+    const calls: string[] = [];
+    let open = true;
+    const fetchImpl = (async (
+      url: string,
+      init?: { method?: string; headers?: Record<string, string>; body?: string }
+    ) => {
+      const path = url.replace('https://db.example', '');
+      let body: unknown = [];
+      if (path.startsWith('/auth/v1/admin/users/')) {
+        const id = path.split('/').pop();
+        body = {
+          email: reserved || id === 'owner' ? `${id}@example.invalid` : 'person@real.example',
+        };
+      } else if (path === '/auth/v1/admin/generate_link')
+        body = { hashed_token: JSON.parse(init!.body!).email };
+      else if (path === '/auth/v1/verify') {
+        const id = JSON.parse(init!.body!).token_hash.split('@')[0];
+        body = { access_token: `as-${id}`, user: { id } };
+      } else if (path.startsWith('/rest/v1/rpc/')) {
+        const name = path.slice('/rest/v1/rpc/'.length);
+        calls.push(`${name} ${init!.headers!.Authorization.replace('Bearer ', '')}`);
+        body = { success: true };
+        if (name === 'fn_close_private_seat_first_match') {
+          const answer = answers.length > 1 ? answers.shift()! : answers[0];
+          body = answer;
+          if (answer.ok) open = false;
+        }
+      } else if (path.startsWith('/rest/v1/clubs?'))
+        body = [
+          { id: 'club', name: 'Cert HU 12345678', owner_id: 'owner', lifecycle_status: 'active' },
+        ];
+      else if (path.startsWith('/rest/v1/tournaments?'))
+        body = [{ id: 'match', status: open ? 'REGISTERING' : 'CANCELLED', started_at: null }];
+      else if (path.startsWith('/rest/v1/tournament_players?')) body = [{ user_id: 'player' }];
+      else if (path.startsWith('/rest/v1/private_seat_first_matches?'))
+        body = open ? [{ tournament_id: 'match', creator_user_id: creator }] : [];
+      else if (path.startsWith('/rest/v1/table_seats?')) body = open ? [{ table_id: 'table' }] : [];
+      else if (path.startsWith('/rest/v1/club_members?'))
+        body = path.includes('user_id=neq.')
+          ? [{ user_id: 'player', chip_balance: 8 }]
+          : [
+              { user_id: 'owner', role: 'owner' },
+              { user_id: 'player', role: 'player' },
+            ];
+      return {
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      };
+    }) as unknown as typeof fetch;
+    const settle = () =>
+      settleStrandedHeadsUpClub({
+        environment: {
+          SUPABASE_URL: 'https://db.example',
+          SUPABASE_SERVICE_ROLE_KEY: 'service',
+          VITE_SUPABASE_ANON_KEY: 'a',
+        },
+        clubId: 'club',
+        ownerId: 'owner',
+        isReserved: (email: string) => email.endsWith('@example.invalid'),
+        log: () => {},
+        pause: async () => {},
+        fetchImpl,
+      });
+    return { calls, settle };
+  }
+
+  it('a dead run that left a private match waiting is closed as its creator, then settled', async () => {
+    const { calls, settle } = strandedPrivateMatch();
+    await expect(settle()).resolves.toMatchObject({ clubId: 'club', members: ['owner', 'player'] });
+    expect(calls).toEqual([
+      'fn_close_private_seat_first_match as-player',
+      'fn_club_wallet_claim_back as-owner',
+      'fn_ca_retire_heads_up_fixture service',
+    ]);
+  });
+
+  it('a waiting private match is never closed for a person, and a refusal settles nothing', async () => {
+    const person = strandedPrivateMatch({ reserved: false });
+    await expect(person.settle()).rejects.toThrow('not a reserved certification identity');
+    const stranger = strandedPrivateMatch({ creator: 'somebody' });
+    await expect(stranger.settle()).rejects.toThrow('was not opened by a reserved member');
+    expect([...person.calls, ...stranger.calls]).toEqual([]);
+    const refused = strandedPrivateMatch({
+      answers: [{ ok: false, reason: 'game_already_started' }],
+    });
+    await expect(refused.settle()).rejects.toThrow('private match match did not close');
+    expect(refused.calls).toEqual(['fn_close_private_seat_first_match as-player']);
+  });
+
+  it('a maintenance break is waited out before the private match is closed', async () => {
+    const frozen = { ok: false, reason: 'platform_frozen' };
+    const { calls, settle } = strandedPrivateMatch({ answers: [frozen, frozen, { ok: true }] });
+    await expect(settle()).resolves.toMatchObject({ clubId: 'club' });
+    expect(calls.filter((call) => call.startsWith('fn_close_private'))).toHaveLength(3);
+  });
+
   it('creates nothing while its club could not be retired afterwards', async () => {
     const mod = await import('../../scripts/ci/certify-heads-up-rematch.mjs');
     expect(await mod.certificationClubCanRetire(async () => ({ available: true }))).toBe(true);
@@ -217,5 +373,29 @@ describe('heads-up rematch live certification', () => {
     );
     expect(script).toContain('ws.onerror = () => retry(');
     expect(script).toContain('ws.onclose = (e) => retry(');
+  });
+
+  it('proves live that a missed result comes back once, and that a waiting player can cancel', () => {
+    const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
+    const at = (text: string) => {
+      expect(script.split(text), text).toHaveLength(2);
+      return script.indexOf(text);
+    };
+    // The app is closed while the rematch is still being played: the card can only come from the server.
+    expect(at('Promise.all([a.page.close(), b.page.close()])')).toBeLessThan(
+      at("until('the rematch to finish'")
+    );
+    expect(at("step('the waiting player can cancel'")).toBeLessThan(at('const yes = await rpc('));
+    expect(at("step('the card shown and the Play Again tap were both counted'")).toBeGreaterThan(0);
+    const back = at("step('a result missed with the app closed comes back when it opens'");
+    expect(at("until('the closed card to be recorded'")).toBeGreaterThan(back);
+    expect(at("step('a result the player closed never comes back'")).toBeGreaterThan(back);
+    // The labels it looks for are the ones the card really has.
+    expect(readFileSync('src/components/session/ChipStackReport.tsx', 'utf8')).toContain(
+      'aria-label="Close Session Results"'
+    );
+    expect(readFileSync('src/services/headsUpRematchView.ts', 'utf8')).toContain(
+      "secondaryLabel: 'Cancel'"
+    );
   });
 });

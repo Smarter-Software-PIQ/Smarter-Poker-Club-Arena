@@ -946,7 +946,7 @@ export function LeaderboardPrizeWizard({
                   <strong>Starts Next Period</strong>
                   <span>
                     Current Standings Keep Their Published Rules. This Becomes Program Version{' '}
-                    {setup.program_version + 1} At The Next Weekly And Monthly UTC Boundaries.
+                    {setup.program_version + 1} When The Next Week And Month Start.
                   </span>
                 </div>
                 <div className="lb-prize-safety-note" role="note">

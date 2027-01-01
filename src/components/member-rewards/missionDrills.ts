@@ -1,3 +1,5 @@
+import { LEAK_RULES } from '../../services/playerHud/leaks/detectLeaks';
+
 // Numbered campaigns from World Hub src/data/TRAINING_LIBRARY.js.
 // Keep this list explicit. A database identifier must never become an arbitrary external link.
 export const campaigns = [
@@ -115,7 +117,32 @@ export const categories = [
 export type ConnectedTask = {
   connected?: Record<string, { score: number }>;
   linked?: string | null;
+  /** The drill the server matched to a measured weakness, with the numbers behind it. */
+  focus?: {
+    leak: string;
+    game: string;
+    value: number;
+    typical: number;
+    against?: number;
+    sample: number;
+  } | null;
 };
+
+/** The plain reason a drill was picked, in the Smarter HUD's own words. Null when nothing was measured. */
+export function pickedDrill(focus: ConnectedTask['focus']) {
+  const drill = campaigns.find(({ id }) => id === focus?.game);
+  const rule = LEAK_RULES.find(({ id }) => id === focus?.leak);
+  if (!focus || !drill || !rule) return null;
+  const rate = (n: number) => n.toFixed(1) + '%';
+  return {
+    drill,
+    reason: rule.describe({
+      value: rate(focus.value),
+      typical: rate(focus.typical),
+      against: focus.against === undefined ? null : rate(focus.against),
+    }),
+  };
+}
 
 export const trivia = {
   id: 'trivia',

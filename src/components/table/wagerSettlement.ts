@@ -102,8 +102,12 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   // all-in marker inside it, including moves made to spare the dealer.
   const observer =
     phone && !!scaler.closest('.table-page--tournament[data-seats="9"][data-hero="false"]');
+  // Owner 2026-12-30: side chips go inside the red line, never on it. Six-max
+  // draws that line along the felt's edge, so its whole stack keeps clear too.
+  const sixRail =
+    phone && !!scaler.closest('.table-page:not(.table-page--tournament)[data-seats="6"]');
   const felt =
-    (observer || wideSixShowdown) &&
+    (observer || wideSixShowdown || sixRail) &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
       ? scaler.querySelector('.table-surface')?.getBoundingClientRect()
       : null;
@@ -187,8 +191,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
     const staysInside =
-      felt?.width && (observer || puck)
-        ? (candidate: CardBox) => insideWagerRail(candidate, canvas, felt, observer ? 8 : 1, gold)
+      felt?.width && (observer || sixRail || puck)
+        ? (candidate: CardBox) =>
+            insideWagerRail(candidate, canvas, felt, observer || sixRail ? 8 : 1, gold)
         : puck
           ? onCompactFelt
           : undefined;

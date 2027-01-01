@@ -68,7 +68,7 @@ describe('the tournament dock does not rotate the table', () => {
     }
   });
 
-  it('only the expanded seated six-seat phone tournament opts into those side lanes', () => {
+  it('only a seated six-seat phone tournament with the dock open or a short felt opts into those side lanes', () => {
     const expanded = {
       tournament: true,
       seated: true,
@@ -76,6 +76,7 @@ describe('the tournament dock does not rotate the table', () => {
       seats: 6,
       viewportWidth: 600,
       portraitViewport: true,
+      canvas: { w: 528, h: 832 },
     };
     expect(tournamentPortraitSideLanes(expanded)).toBe(true);
     for (const other of [
@@ -88,6 +89,19 @@ describe('the tournament dock does not rotate the table', () => {
       { portraitViewport: false },
     ])
       expect(tournamentPortraitSideLanes({ ...expanded, ...other })).toBe(false);
+    // 2026-12-31: a short phone page compresses the felt as an open dock does,
+    // so closing the dock there keeps the chairs in the lanes they already hold.
+    const short = { ...expanded, expanded: false, canvas: { w: 528, h: 605 } };
+    expect(tournamentPortraitSideLanes(short)).toBe(true);
+    for (const other of [
+      { tournament: false },
+      { seated: false },
+      { seats: 9 },
+      { viewportWidth: 641 },
+      { canvas: { w: 528, h: 657 } },
+      { canvas: { w: 0, h: 0 } },
+    ])
+      expect(tournamentPortraitSideLanes({ ...short, ...other })).toBe(false);
     const canvas = { w: 528, h: 496.53125, portraitViewport: true };
     for (const seat of seatLayoutFor(6)) {
       const pod = seatPodPx(600, seat.y === 100, canvas.w, { seats: 6, canvasHeightPx: canvas.h });

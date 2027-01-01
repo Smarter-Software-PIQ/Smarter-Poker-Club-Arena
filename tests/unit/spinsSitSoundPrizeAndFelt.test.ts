@@ -112,8 +112,8 @@ describe('the wheel is anchored to the instant the engine chose', () => {
 });
 
 /* ─────────────────────────────────────────────────────────────────────────
-   3. Keep the prize in the Spin HUD. All tournament felts show only the
-      event title and current hand (owner 2026-12-30).
+   3. Keep the prize in the Spin HUD. All tournament felts show only
+      Smarter.Poker, the event title and current hand (owner 2026-12-30).
    ───────────────────────────────────────────────────────────────────────── */
 describe('tournament felt and Spin prize state', () => {
   it('the live SPIN_REVEAL path writes the multiplier into table state', () => {
@@ -132,7 +132,8 @@ describe('tournament felt and Spin prize state', () => {
       TABLE_PAGE.indexOf('className="table-brand"'),
       TABLE_PAGE.indexOf('// Cash tables keep the two-line masthead.')
     );
-    expect(brand).toMatch(/!tableState\.isTournament && \(\s*<img/);
+    expect(brand).toContain('className="table-brand__logo"');
+    expect(brand).not.toMatch(/&& \(\s*<img/);
     const event = brand.slice(brand.indexOf('if (tableState.isTournament)'));
     expect(event).toContain('{tournamentEventName}</span>');
     expect(event).toContain('(tableState.handNumber ?? 0) > 0');

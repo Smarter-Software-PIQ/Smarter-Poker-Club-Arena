@@ -1,0 +1,9 @@
+{
+  "path": "src/services/LeaderboardService.ts",
+  "why": "A member club board counts play at the union shared tables.",
+  "standaloneGets": "The same board, counting play in its own club.",
+  "asks": {
+    "batch.funding_union_id": 1,
+    "membership?.union_id": 1
+  }
+}

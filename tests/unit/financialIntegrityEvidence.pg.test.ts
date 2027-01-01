@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PromoStory } from '../helpers/promoStory';
 
@@ -107,6 +109,66 @@ describe('Financial integrity evidence', () => {
       );
       expect(read().overdue_criticals).toBe(1);
       expect(gate().pass).toBe(false);
+
+      // Proven false alarms are shown apart, and the gate still fails on them.
+      const dir = join(__dirname, '../../supabase/migrations');
+      const file = readdirSync(dir).find((f) =>
+        f.endsWith('_a_promo_recount_rule_gap_is_not_a_money_loss.sql')
+      )!;
+      const sql = readFileSync(join(dir, file), 'utf8');
+      const start = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_midway_burnin_gate(');
+      s.play(sql.slice(start, sql.indexOf('$function$;', start) + '$function$;'.length));
+      s.play(`truncate ca_drift_incidents;
+        alter table ca_drift_incidents add source text, add closure_basis text, add auto_repair_status text,
+          add root_cause text, add correction_ref text;
+        create schema supabase_migrations;
+        create table supabase_migrations.schema_migrations(version text, statements text[]);
+        insert into supabase_migrations.schema_migrations values
+          ('20261230064342', array['CREATE OR REPLACE FUNCTION public.fn_ca_promo_recount_unlocks(p int)']),
+          ('20261230064343', array['CREATE OR REPLACE FUNCTION public.fn_ca_promo_recount_unlocks(p int)',
+                                   'CREATE OR REPLACE FUNCTION public.fn_ca_promo_fee_events(p int)']),
+          ('20261230064344', array['CREATE OR REPLACE FUNCTION public.fn_something_else(p int)']);`);
+      const criticals = () => gate().checks.no_new_criticals_in_window;
+      const alarm = (over: Record<string, string> = {}) => {
+        const row = {
+          status: 'resolved',
+          source: 'promo_job:unlock_recount',
+          closure_basis: 'verified_remeasured',
+          auto_repair_status: 'not_applicable',
+          root_cause: 'The recount left out a fee',
+          correction_ref: 'migration 20261230064342 the recount counts it',
+          ...over,
+        };
+        s.play(`insert into ca_drift_incidents(severity,detected_at,${Object.keys(row).join(',')})
+          values('critical',now(),${Object.values(row)
+            .map((v) => (v === '' ? 'null' : `'${v}'`))
+            .join(',')});`);
+      };
+      expect(gate().pass).toBe(true);
+      expect(criticals()).toEqual({ pass: true, value: 0, proven_false: 0 });
+      alarm();
+      expect(criticals()).toEqual({ pass: false, value: 1, proven_false: 1 });
+      expect(gate().pass).toBe(false);
+      // Each of these is only a claim, so none of them is proven.
+      const unproven: Record<string, string>[] = [
+        { status: 'open' },
+        { source: 'ledger_invariant.refused' },
+        { closure_basis: 'operator' },
+        { closure_basis: 'aged_out_unverified' },
+        { closure_basis: '' },
+        { auto_repair_status: 'manual_needed' },
+        { root_cause: '' },
+        { correction_ref: 'verified: false alarm' },
+        { correction_ref: 'migration 20261230999999 never installed' },
+        { correction_ref: 'migration 20261230064343 changed the unlock code too' },
+        { correction_ref: 'migration 20261230064344 never touched the recount' },
+      ];
+      for (const over of unproven) alarm(over);
+      expect(criticals()).toEqual({
+        pass: false,
+        value: 1 + unproven.length,
+        proven_false: 1,
+      });
     } finally {
       s.stop();
     }

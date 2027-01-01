@@ -39,7 +39,13 @@ function recent(value: unknown, asOf: number) {
   return age >= 0 && age <= 120 * 60_000;
 }
 export type Status = 'Fail' | 'Unverified' | 'Pending' | 'Pass';
-export type Row = { label: string; status: Status; value: number | null; capped?: boolean };
+export type Row = {
+  label: string;
+  status: Status;
+  value: number | null;
+  capped?: boolean;
+  provenFalse?: number;
+};
 function row(label: string, value: unknown, valid: boolean, pending = false): Row {
   if (!valid || typeof value !== 'number' || !Number.isFinite(value))
     return { label, status: pending ? 'Pending' : 'Unverified', value: null };
@@ -71,6 +77,15 @@ export function integrityRows(panel: GatePanelData): Row[] {
     }
     const reading = row(label, value, valid, gate === null);
     if (valid && item.pass === false) reading.status = 'Fail';
+    // The database proves these from its own records. They are named, never subtracted.
+    if (
+      key === 'no_new_criticals_in_window' &&
+      reading.value &&
+      count(item.proven_false) &&
+      item.proven_false > 0 &&
+      item.proven_false <= reading.value
+    )
+      reading.provenFalse = item.proven_false;
     return reading;
   });
   if (

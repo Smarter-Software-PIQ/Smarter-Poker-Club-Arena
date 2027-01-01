@@ -1,4 +1,4 @@
-import { scrollToEleventhPlayer } from './support/rosterScroll';
+import { playerAtTop, scrollToEleventhPlayer } from './support/rosterScroll';
 import AxeBuilder from '@axe-core/playwright';
 import { redactedConsoleFailure } from './support/redactedConsoleFailure';
 import {
@@ -479,6 +479,128 @@ test.describe('Production Kings Club Players', () => {
     await expect(sort).toBeEnabled();
   });
 
+  /* The cash strip and the location strip (2026-12-31, read only). A seated
+     cash member's card prints four figures; an online member's card prints
+     where they are. Three outcomes, never two (CLAUDE.md 10.86): the strips
+     are right, they are wrong, or no seated cash member was listed to this
+     account on a loaded card at run time, which is reported as COULD NOT TELL
+     (a skipped case with the reason), never as a pass. */
+  test('a seated cash card prints its cash strip and the location strip keeps its class', async ({
+    page,
+  }, testInfo) => {
+    const liveAnswers: { status: number; cashSeatUsers: string[] | null }[] = [];
+    page.on('response', (response) => {
+      if (!/\/rest\/v1\/rpc\/ca_club_roster_live(?:\?|$)/.test(response.url())) return;
+      const entry: { status: number; cashSeatUsers: string[] | null } = {
+        status: response.status(),
+        cashSeatUsers: null,
+      };
+      liveAnswers.push(entry);
+      if (response.status() !== 200) return;
+      void response
+        .json()
+        .then((body: { seats?: { user_id?: string; tournament_id?: string | null }[] }) => {
+          entry.cashSeatUsers = (Array.isArray(body?.seats) ? body.seats : [])
+            .filter((seat) => !seat.tournament_id && typeof seat.user_id === 'string')
+            .map((seat) => seat.user_id as string);
+        })
+        .catch(() => undefined);
+    });
+    const probe = observeMembersPath(page);
+    await openMembers(page, probe);
+
+    // The location strip is styled by its class; a renamed class prints an
+    // unstyled line, so the shipped stylesheet must still carry the rule.
+    const locationRule = () =>
+      page.evaluate(() => {
+        for (const sheet of Array.from(document.styleSheets)) {
+          let rules: CSSRuleList;
+          try {
+            rules = sheet.cssRules;
+          } catch {
+            continue;
+          }
+          for (const rule of Array.from(rules))
+            if (rule instanceof CSSStyleRule && rule.selectorText.includes('.member-location'))
+              return true;
+        }
+        return false;
+      });
+    await expect
+      .poll(locationRule, {
+        message: 'the shipped Player Management stylesheet has no .member-location rule',
+        timeout: 20_000,
+      })
+      .toBe(true);
+    // An idle member's small label reads "Idle 4m"; a member watching a
+    // named table reads "Watching <Table>" (2026-12-31). An online member
+    // with no page on record reads "Page Not Reported Yet" (2027-01-01).
+    for (const strip of await page.locator('[data-player-card] .member-location').all()) {
+      await expect(strip.locator('small')).toHaveText(
+        /^(Currently Viewing|Idle \d+m|Idle [\d,]+h \d{2}m)$/
+      );
+      await expect(strip.locator('strong')).toHaveText(
+        /^Watching \S|\S+ \u00b7 \S+|^Page Not Reported Yet$/
+      );
+    }
+
+    // The one live answer must have been read, successfully, before judging.
+    await expect
+      .poll(
+        () => liveAnswers.some((answer) => answer.cashSeatUsers !== null || answer.status !== 200),
+        {
+          message: 'the live roster answer (ca_club_roster_live) was never read',
+          timeout: 45_000,
+        }
+      )
+      .toBe(true);
+    // 404 is PostgREST's "no such function": this client is published before
+    // its migration is installed, and until then it reads the older doors.
+    if (liveAnswers.every((answer) => answer.status === 404)) {
+      const why = 'the database does not have ca_club_roster_live yet (migration not installed)';
+      testInfo.annotations.push({ type: 'could-not-tell', description: why });
+      test.skip(true, `COULD NOT TELL: ${why}. The cash strip was not judged.`);
+    }
+    const failed = liveAnswers.filter((answer) => answer.status !== 200 && answer.status !== 404);
+    expect(failed, 'the live roster answer was refused').toEqual([]);
+    const listedCashUsers = new Set(liveAnswers.flatMap((answer) => answer.cashSeatUsers ?? []));
+
+    const cashStrips = page.locator(
+      '[data-player-card] button.member-seated--table[data-table-scene="cash"]'
+    );
+    await expect
+      .poll(async () => (listedCashUsers.size === 0 ? -1 : await cashStrips.count()), {
+        timeout: 15_000,
+      })
+      .not.toBe(0)
+      .catch(() => undefined);
+    const shown = await cashStrips.count();
+    await testInfo.attach('cash-strip-proof.json', {
+      body: JSON.stringify({ listedCashSeatUsers: listedCashUsers.size, cashStripsShown: shown }),
+      contentType: 'application/json',
+    });
+    if (shown === 0) {
+      const why =
+        listedCashUsers.size === 0
+          ? 'no seated cash member was listed to this account at run time'
+          : 'seated cash members were listed but none is on a loaded card';
+      testInfo.annotations.push({ type: 'could-not-tell', description: why });
+      test.skip(true, `COULD NOT TELL: ${why}. The cash strip was not judged.`);
+    }
+    for (const strip of (await cashStrips.all()).slice(0, 5)) {
+      const cells = strip.locator('.player-field > b');
+      await expect(cells, 'a seated cash card has no cash strip cells').toHaveCount(4);
+      await expect(cells.locator('small')).toHaveText([
+        'Stack',
+        'In For',
+        'Session W/L',
+        'Time Seated',
+      ]);
+      // The stack is the seat's own row: a cash seat always has one.
+      await expect(cells.first()).toHaveText(/Stack\s*[\d,]+\.\d{2}/);
+    }
+  });
+
   test('loads the real roster once and completes search, filter, sort, and player navigation', async ({
     page,
   }, testInfo) => {
@@ -790,6 +912,8 @@ test.describe('Production Kings Club Players', () => {
       .getByRole('button', { name: /^Open / })
       .evaluate((node) => node.focus({ preventScroll: true }));
     await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(448);
+    const leftAt = await viewport.evaluate(playerAtTop);
+    expect(leftAt?.alias).toBeTruthy();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible();
     await expect(page.locator('#mm-player-name')).toContainText(alias);
@@ -802,9 +926,19 @@ test.describe('Production Kings Club Players', () => {
     await returnToDirectory(page, probe, directoryButton(page));
 
     await expect(sort).toHaveValue('name');
+    // The same player at the same height, not the same pixel: a card above may
+    // honestly change height when its player comes online or sits down.
     await expect
-      .poll(() => viewport.evaluate((node) => node.scrollTop), { timeout: 30_000 })
-      .toBe(448);
+      .poll(
+        async () => {
+          const now = await viewport.evaluate(playerAtTop);
+          return now?.alias === leftAt?.alias && Math.abs(now!.past - leftAt!.past) <= 1
+            ? 'same player'
+            : now;
+        },
+        { timeout: 30_000 }
+      )
+      .toBe('same player');
     await page
       .locator('.members-columns summary')
       .filter({ hasText: /^Columns$/ })

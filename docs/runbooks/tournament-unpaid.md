@@ -9,7 +9,7 @@ served anything.
 ## What it means
 
 ```
-poker_tournaments_unpaid_completed > 0   for: 15m   severity: critical
+(poker_tournaments_unpaid_completed > 0) and on(instance) (poker_tournament_metrics_stale_seconds < 600)   for: 15m   severity: critical
 ```
 
 A tournament finished in the last six hours with a non-zero prize pool and

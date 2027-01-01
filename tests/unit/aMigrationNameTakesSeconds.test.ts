@@ -65,7 +65,10 @@ describe('a migration name takes seconds', () => {
     // The fetched branch was read: its name is taken, so this one ends in its time of day.
     expect(run.stdout).toMatch(/_chips_hold_still_\d{6}\.sql/);
     const calls = execFileSync('cat', [log], { encoding: 'utf8' });
-    expect(calls).toContain('origin/fetched supabase/migrations');
+    // One process reads every branch (2026-12-31): 1,560 of them took over six minutes one at a time.
+    expect(calls.match(/^cat-file --batch-check/gm)).toHaveLength(1);
+    expect(calls.match(/^diff-tree --stdin/gm)).toHaveLength(1);
+    expect(calls).not.toMatch(/^ls-tree .*origin\/(?!main )/m);
     expect(calls).not.toContain('later-');
   });
 });

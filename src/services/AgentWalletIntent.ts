@@ -88,6 +88,8 @@ export interface AgentWalletIntent {
   destination?: AgentWalletDestination;
   // For claims, destination denotes the member's wallet in the legacy scope.
   claimInto?: ClaimDestination;
+  /** The send an agent is taking back: two sends of one amount are two claims. */
+  undoes?: string;
   note?: string;
 }
 
@@ -95,9 +97,12 @@ export interface AgentWalletIntent {
 // return from sharing the old agent -> bank identity. Match Hub's clubBankIntent.
 function claimScope(intent: AgentWalletIntent): string[] {
   const priorReturn = intent.destination === 'promo_wallet' ? 'club_promo_wallet' : 'club_bank';
-  return intent.kind === 'club_bank_claim' && intent.claimInto && intent.claimInto !== priorReturn
-    ? ['claim_into', intent.claimInto]
-    : [];
+  return [
+    ...(intent.kind === 'club_bank_claim' && intent.claimInto && intent.claimInto !== priorReturn
+      ? ['claim_into', intent.claimInto]
+      : []),
+    ...(intent.kind === 'club_bank_claim' && intent.undoes ? ['undoes', intent.undoes] : []),
+  ];
 }
 
 export interface AgentWalletOperation {

@@ -1,0 +1,3 @@
+# server/src/engine/aNlhFacingAllInIsoJamAndOversizeOpenDiscipline.law.test.ts
+
+Pins Wave-7 W7A 2-card No-Limit Hold'em preflop discipline facing all-in iso-jams and >= 5.5x bb oversize opens across tournaments and cash: suppresses all seven fold-equity reshove wedges and bluff 3-bet/squeeze branches, blocks raising over an all-in when no live opponent with chips remains behind, calibrates isolation-value 3-bet and call bars by jam depth and multiway entries, contracts tournament all-in call iso-jam ranges over prior limpers, vetoes negative-EV covering reshoves in holdemAllInCallReference, preserves premium value isolation (JJ+, AK) and closing-action calls, and maintains 100% flag-off byte-identity and receipt validity.

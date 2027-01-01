@@ -67,18 +67,13 @@ import { reportError } from '../../utils/errorReporter';
 
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { titleCase } from '../../utils/titleCase';
-import { optimizeClubLogo } from '../../utils/clubLogoImage';
+import { clubNameProblem, isGeneratedClubName } from '../../utils/clubName';
 import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { ClubEntryTrustService } from '../../services/ClubEntryTrustService';
 import { uuid } from '../../utils/uuid';
-import { completeDefaultClubOpening } from '../../services/ClubQuickStartService';
 import { copyToClipboard } from '../../lib/copyToClipboard';
-import {
-  buildClubArenaInviteUrl,
-  buildWorldHubRescueReturnUrl,
-  type CreateClubRescueDefaults,
-  type CreatedRescueClubReceipt,
-} from '../../utils/rainoutRescue';
+import type { CreateClubRescueDefaults, CreatedRescueClubReceipt } from '../../utils/rainoutRescue';
+import { CreateClubRescuePresetStrip, CreateClubRescueReceiptBody } from './CreateClubRescuePanels';
 import type { Club } from '../../types/club.types';
 
 const CREATE_DRAFT_KEY = 'club-arena:create-draft:v1';
@@ -229,6 +224,7 @@ export default function CreateClubModal({
   const [createdRescueReceipt, setCreatedRescueReceipt] = useState<CreatedRescueClubReceipt | null>(
     null
   );
+  const [rescueInviteAutoCopied, setRescueInviteAutoCopied] = useState(false);
   const trapRef = useFocusTrap(isOpen);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -242,8 +238,9 @@ export default function CreateClubModal({
   if (accountRef.current.id !== (user?.id ?? null)) {
     accountRef.current = { id: user?.id ?? null, generation: accountRef.current.generation + 1 };
   }
-  const defaultName = `Poker Club ${creationRequestIdRef.current.slice(0, 8)}`;
-  const effectiveName = clubName.trim() || defaultName;
+  /* The owner names the club. Nothing is filled in for a blank name. */
+  const effectiveName = clubName.trim();
+  const nameProblem = clubNameProblem(clubName);
   const eligibilitySequenceRef = useRef(0);
   const availabilitySequenceRef = useRef(0);
   const logoSequenceRef = useRef(0);
@@ -307,6 +304,7 @@ export default function CreateClubModal({
     if (!isOpen) {
       setCloseConfirmOpen(false);
       setCreatedRescueReceipt(null);
+      setRescueInviteAutoCopied(false);
       manuallyEditedNameRef.current = false;
       manuallyEditedDescriptionRef.current = false;
     }
@@ -365,7 +363,9 @@ export default function CreateClubModal({
         // Browser storage is untrusted. Preserve a valid operation identity
         // without admitting malformed display values into controlled inputs.
         const draft = {
-          name: typeof fields.name === 'string' ? fields.name : '',
+          // An older version saved the name it had made up. That is not the owner's.
+          name:
+            typeof fields.name === 'string' && !isGeneratedClubName(fields.name) ? fields.name : '',
           description: typeof fields.description === 'string' ? fields.description : '',
           isPublic: typeof fields.isPublic === 'boolean' ? fields.isPublic : true,
           requiresApproval:
@@ -489,13 +489,14 @@ export default function CreateClubModal({
 
   useEffect(() => {
     const sequence = ++availabilitySequenceRef.current;
-    if (!isOpen || !user?.id || effectiveName.length < 3) {
+    if (!isOpen || !user?.id || nameProblem) {
       setNameStatus('idle');
       return;
     }
     const checkedName = effectiveName;
     setNameStatus('checking');
     const timer = window.setTimeout(async () => {
+      if (sequence !== availabilitySequenceRef.current) return;
       try {
         const available = await ClubsService.checkNameAvailability(checkedName);
         if (isMounted.current && sequence === availabilitySequenceRef.current)
@@ -506,7 +507,7 @@ export default function CreateClubModal({
       }
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [effectiveName, isOpen, user?.id, isMounted]);
+  }, [effectiveName, nameProblem, isOpen, user?.id, isMounted]);
 
   useEffect(() => {
     if (!isOpen || !user?.id) return;
@@ -546,6 +547,7 @@ export default function CreateClubModal({
     setLogoError(null);
     setIsOptimizingLogo(true);
     try {
+      const { optimizeClubLogo } = await import('../../utils/clubLogoImage');
       const preview = await optimizeClubLogo(file);
       if (!isMounted.current || sequence !== logoSequenceRef.current) return;
       setLogoPreview(preview);
@@ -571,8 +573,12 @@ export default function CreateClubModal({
     toast.success(`${logo.name} Selected`);
   };
 
-  const handleCreate = async () => {
-    if (!hasAgreed) {
+  const handleCreate = async (options?: {
+    acceptTerms?: boolean;
+    resolvePreflightOnDemand?: boolean;
+  }) => {
+    const agreed = Boolean(options?.acceptTerms || hasAgreed);
+    if (!agreed) {
       toast.error('Please accept the terms to continue');
       return;
     }
@@ -584,6 +590,10 @@ export default function CreateClubModal({
     }
 
     if (isCreating || creatingRef.current) return;
+    if (receiptStatus === 'error') {
+      toast.error('Retry Club Creation Status Before Creating Another Club.');
+      return;
+    }
     const ownerId = user.id;
     const requestId = creationRequestIdRef.current;
     const generation = accountRef.current.generation;
@@ -596,41 +606,89 @@ export default function CreateClubModal({
     activeCreationRef.current = operation;
     creatingRef.current = true;
     setIsCreating(true);
+    setRescueInviteAutoCopied(false);
     const startedAt = performance.now();
     ClubEntryTrustService.track('create', 'submitted', { outcome: 'started' });
 
     try {
       // A committed request belongs to this account even when its name/last
       // membership slot is now occupied. An unreadable receipt is not absence.
+      const matchedRecovered =
+        recoveredCreation?.ownerId === ownerId && recoveredCreation?.requestId === requestId
+          ? recoveredCreation.club
+          : null;
       const existing = pendingRequestRef.current
-        ? await ClubsService.resolveCreationRequest(requestId, ownerId)
-        : null;
+        ? ((await ClubsService.resolveCreationRequest(requestId, ownerId)) ?? matchedRecovered)
+        : matchedRecovered;
       if (!isCurrent()) return;
       if (!existing) {
-        if (effectiveName.length < 3) {
-          toast.error('Club name must be at least 3 characters');
+        if (nameProblem) {
+          toast.error(nameProblem);
           return;
         }
         if (!logoPreview) {
           toast.error('Please Select Or Upload A Club Logo');
           return;
         }
-        if (nameStatus !== 'available') {
+        let resolvedNameStatus = nameStatus;
+        if (
+          resolvedNameStatus !== 'available' &&
+          resolvedNameStatus !== 'taken' &&
+          options?.resolvePreflightOnDemand
+        ) {
+          const seq = ++availabilitySequenceRef.current;
+          setNameStatus('checking');
+          try {
+            const available = await ClubsService.checkNameAvailability(effectiveName);
+            if (!isCurrent()) return;
+            resolvedNameStatus = available ? 'available' : 'taken';
+            if (seq === availabilitySequenceRef.current) {
+              setNameStatus(resolvedNameStatus);
+            }
+          } catch {
+            if (!isCurrent()) return;
+            resolvedNameStatus = 'error';
+            if (seq === availabilitySequenceRef.current) {
+              setNameStatus('error');
+            }
+          }
+        }
+        if (resolvedNameStatus !== 'available') {
           toast.error(
-            nameStatus === 'taken'
+            resolvedNameStatus === 'taken'
               ? 'That club name is already taken'
               : 'Wait for the name availability check'
           );
           return;
         }
-        if (!allowance?.canCreate) {
+        let resolvedAllowance = allowance;
+        if (!resolvedAllowance && options?.resolvePreflightOnDemand) {
+          const seq = ++eligibilitySequenceRef.current;
+          setAllowanceError(false);
+          try {
+            const fetchedAllowance = await ClubsService.getCreationEligibility();
+            if (!isCurrent()) return;
+            resolvedAllowance = fetchedAllowance;
+            if (seq === eligibilitySequenceRef.current) {
+              setAllowance(fetchedAllowance);
+            }
+          } catch (eligibilityErr) {
+            reportError(eligibilityErr, 'CreateClubModal.CreationEligibility');
+            if (!isCurrent()) return;
+            if (seq === eligibilitySequenceRef.current) {
+              setAllowance(null);
+              setAllowanceError(true);
+            }
+          }
+        }
+        if (!resolvedAllowance?.canCreate) {
           toast.error(
-            (allowance && allowanceLine(allowance).refusal) ||
+            (resolvedAllowance && allowanceLine(resolvedAllowance).refusal) ||
               'Your Club Allowance Is Not Verified Yet. Please Try Again.'
           );
           return;
         }
-        // Persist before the first write, including untouched defaults.
+        // Persist before the first write.
         try {
           window.localStorage.setItem(
             createDraftKeyFor(ownerId),
@@ -669,6 +727,7 @@ export default function CreateClubModal({
       // Creation has committed. A setup failure must never send this owner
       // back through Create and accidentally open another club.
       try {
+        const { completeDefaultClubOpening } = await import('../../services/ClubQuickStartService');
         await completeDefaultClubOpening(clubData.id, requestId);
       } catch (setupError) {
         reportError(setupError, 'CreateClubModal.DefaultOpening');
@@ -697,11 +756,17 @@ export default function CreateClubModal({
       const inviteTarget = hasNumericClubCode
         ? rawNumericCode
         : `/hub/club-arena/invite/${encodeURIComponent(slugOrId)}`;
-      const inviteUrl = joinIdentifier ? buildClubArenaInviteUrl(inviteTarget) : null;
-      const broadcastUrl =
-        rescueTableCode && inviteUrl
-          ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
-          : null;
+      let inviteUrl: string | null = null;
+      let broadcastUrl: string | null = null;
+      if (isRescueActive && joinIdentifier) {
+        const { buildClubArenaInviteUrl, buildWorldHubRescueReturnUrl } =
+          await import('../../utils/rainoutRescue');
+        inviteUrl = buildClubArenaInviteUrl(inviteTarget);
+        broadcastUrl =
+          rescueTableCode && inviteUrl
+            ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
+            : null;
+      }
       const finalClubName = createdName || effectiveName;
 
       setClubName('');
@@ -728,6 +793,13 @@ export default function CreateClubModal({
       });
 
       if (isRescueActive && inviteUrl) {
+        let autoCopied = false;
+        try {
+          autoCopied = await copyToClipboard(inviteUrl);
+        } catch {
+          autoCopied = false;
+        }
+        if (!isCurrent()) return;
         const receipt: CreatedRescueClubReceipt = {
           id: clubData.id,
           clubCode: joinIdentifier,
@@ -737,6 +809,7 @@ export default function CreateClubModal({
           broadcastUrl,
           ...(rescueDefaults?.mode === 'warmup' ? { mode: 'warmup' as const } : {}),
         };
+        setRescueInviteAutoCopied(autoCopied);
         setCreatedRescueReceipt(receipt);
         onRescueClubCreated?.(receipt);
       } else {
@@ -766,6 +839,12 @@ export default function CreateClubModal({
     }
   };
 
+  const handleInstantRescueLaunch = () => {
+    haptic.medium();
+    setHasAgreed(true);
+    void handleCreate({ acceptTerms: true, resolvePreflightOnDemand: true });
+  };
+
   const handleCopyRescueInvite = useCallback(
     async (inviteUrl: string) => {
       const copied = await copyToClipboard(inviteUrl);
@@ -785,6 +864,7 @@ export default function CreateClubModal({
     if (isCreating) return;
     if (createdRescueReceipt) {
       setCreatedRescueReceipt(null);
+      setRescueInviteAutoCopied(false);
       onClose();
       return;
     }
@@ -824,7 +904,7 @@ export default function CreateClubModal({
     !isOptimizingLogo &&
     hasAgreed &&
     (hasRecoveredCreation ||
-      (effectiveName.length >= 3 &&
+      (!nameProblem &&
         !!logoPreview &&
         nameStatus === 'available' &&
         allowance?.canCreate === true));
@@ -869,6 +949,7 @@ export default function CreateClubModal({
                       onClick: () => {
                         haptic.light();
                         setCreatedRescueReceipt(null);
+                        setRescueInviteAutoCopied(false);
                         onClose();
                       },
                     }
@@ -890,6 +971,7 @@ export default function CreateClubModal({
                         haptic.medium();
                         const createdId = createdRescueReceipt.id;
                         setCreatedRescueReceipt(null);
+                        setRescueInviteAutoCopied(false);
                         onClose();
                         onSuccess?.(createdId);
                       },
@@ -901,7 +983,7 @@ export default function CreateClubModal({
                       disabled: !canCreate,
                       onClick: () => {
                         haptic.medium();
-                        handleCreate();
+                        void handleCreate();
                       },
                     },
               }}
@@ -909,103 +991,59 @@ export default function CreateClubModal({
               {/* The console's own body is the scroll region: the head above it
                 and the painted plates below it never move. */}
               {createdRescueReceipt ? (
-                <div className={styles.scrollBody}>
-                  <section
-                    className={styles.rescueBroadcastPanel}
-                    aria-label="Broadcast Online Club"
-                  >
-                    <span
-                      className={`sc-label sc-ink--green ${styles.sectionLabel}`}
-                      data-testid="rainout-rescue-receipt-heading"
-                    >
-                      {isWarmupPreset
-                        ? 'Online Warmup Club Ready - Share With Your Players'
-                        : createdRescueReceipt.tableCode
-                          ? `Club Ready - Broadcast To Table ${createdRescueReceipt.tableCode}`
-                          : 'Club Ready - Share Your Rescue Invite Link'}
-                    </span>
-                    <p className={`sc-copy ${styles.copy}`}>
-                      {isWarmupPreset
-                        ? createdRescueReceipt.tableCode
-                          ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live For Year-Round Warmups And Off-Night Play. Broadcast Your Online Club Link To Table ${createdRescueReceipt.tableCode} Players Or Copy Your Invite Link Below.`
-                          : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live For Year-Round Warmups And Off-Night Play. Copy Your Online Club Invite Link And Share It With Your Players.`
-                        : createdRescueReceipt.tableCode
-                          ? `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Broadcast Your Online Club Link Back To Checked-In Players At Table ${createdRescueReceipt.tableCode} In One Tap.`
-                          : `${createdRescueReceipt.name} (Club Code ${createdRescueReceipt.clubCode}) Is Live. Copy Your Online Club Invite Link And Share It With Your Players.`}
-                    </p>
-                    <div className={styles.rescueBroadcastActions}>
-                      {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
-                        <a
-                          href={createdRescueReceipt.broadcastUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={styles.rescueBroadcastLink}
-                          data-testid="rainout-rescue-broadcast-return"
-                        >
-                          {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        className={`${styles.word} sc-ink--blue`}
-                        data-testid="rainout-rescue-copy-invite"
-                        onClick={() => {
-                          haptic.selection();
-                          void handleCopyRescueInvite(createdRescueReceipt.inviteUrl);
-                        }}
-                      >
-                        Copy Club Invite Link
-                      </button>
-                    </div>
-                  </section>
-                </div>
+                <CreateClubRescueReceiptBody
+                  styles={styles}
+                  receipt={createdRescueReceipt}
+                  isWarmupPreset={isWarmupPreset}
+                  rescueInviteAutoCopied={rescueInviteAutoCopied}
+                  onCopyInvite={(url) => {
+                    haptic.selection();
+                    void handleCopyRescueInvite(url);
+                  }}
+                />
               ) : (
                 <div className={styles.scrollBody}>
                   {isRescueActive && rescueDefaults && (
-                    <section
-                      className={styles.rescuePresetStrip}
-                      data-testid="rainout-rescue-modal-preset"
-                      data-arrival-mode={rescueDefaults.mode ?? 'rescue'}
-                      aria-label={
-                        isWarmupPreset
-                          ? 'Online Warmup Club Preset Applied'
-                          : 'Rainout Rescue Preset Applied'
-                      }
-                    >
-                      <div className={styles.rescuePresetHeader}>
-                        <span className={`sc-label sc-ink--blue ${styles.sectionLabel}`}>
-                          {isWarmupPreset
-                            ? 'Online Warmup Club Preset Applied'
-                            : 'Rainout Rescue Preset Applied'}
-                        </span>
-                        {rescueDefaults.tableCode && (
-                          <span className="sc-label sc-ink--silver">
-                            {`Table ${rescueDefaults.tableCode}`}
-                          </span>
-                        )}
-                      </div>
-                      <div className={styles.rescuePresetSpecs}>
-                        <span className={styles.rescuePresetChip}>
-                          {`Format: ${rescueDefaults.gameFormat}`}
-                        </span>
-                        <span className={styles.rescuePresetChip}>
-                          {`Seats: ${rescueDefaults.playerCount}-Max`}
-                        </span>
-                        {rescueDefaults.fillWithHorses && (
-                          <span
-                            className={`${styles.rescuePresetChip} ${styles.rescuePresetChipHorses}`}
-                          >
-                            AI Horses Ready
-                          </span>
-                        )}
-                      </div>
-                    </section>
+                    <CreateClubRescuePresetStrip
+                      styles={styles}
+                      rescueDefaults={rescueDefaults}
+                      isWarmupPreset={isWarmupPreset}
+                      disabled={isCreating || isOptimizingLogo || receiptStatus === 'error'}
+                      isCreating={isCreating}
+                      onInstantLaunch={handleInstantRescueLaunch}
+                    />
                   )}
 
                   <p className={`sc-copy sc-copy--center ${styles.copy}`}>
-                    Your Club Starts With Ready-Made Defaults. Create It, Send Your Link, And Invite
-                    Friends.
+                    Name Your Club, Create It, Send Your Link, And Invite Friends. Everything Else
+                    Starts With Ready-Made Defaults.
                   </p>
+
+                  {/* ── The name, in a groove cut into the glass. It is the one thing
+                   only the owner can supply, so it is never behind Customize. ── */}
+                  <div className={styles.field} style={revealStyle(0)}>
+                    <label className="sc-label sc-ink--blue" htmlFor="new-club-name">
+                      Club Name
+                    </label>
+                    <input
+                      id="new-club-name"
+                      type="text"
+                      className={styles.input}
+                      placeholder="Name Your Club"
+                      aria-describedby="new-club-name-help"
+                      aria-required="true"
+                      value={clubName}
+                      onChange={(e) => {
+                        manuallyEditedNameRef.current = true;
+                        setClubName(e.target.value);
+                      }}
+                      maxLength={30}
+                      autoComplete="off"
+                    />
+                    <p id="new-club-name-help" className={`sc-copy ${styles.copy}`}>
+                      Players Find Your Club By This Name. You Can Change It Later.
+                    </p>
+                  </div>
 
                   <section
                     className={styles.welcomeSummary}
@@ -1025,9 +1063,6 @@ export default function CreateClubModal({
                     </p>
                   </section>
 
-                  <p id="new-club-default-name" className={`sc-copy ${styles.copy}`}>
-                    Your Default Name Is {titleCase(defaultName)}. Rename It Under Customize Club.
-                  </p>
                   <button
                     type="button"
                     className={`${styles.word} sc-ink--blue`}
@@ -1038,27 +1073,6 @@ export default function CreateClubModal({
                     {customizing ? 'Hide Customization' : 'Customize Club (Optional)'}
                   </button>
                   <div id="new-club-customization" hidden={!customizing}>
-                    {/* ── The name, in a groove cut into the glass ─────────────── */}
-                    <div className={styles.field} style={revealStyle(0)}>
-                      <label className="sc-label sc-ink--blue" htmlFor="new-club-name">
-                        Club Name
-                      </label>
-                      <input
-                        id="new-club-name"
-                        type="text"
-                        className={styles.input}
-                        placeholder="Name Your Club"
-                        aria-describedby="new-club-default-name"
-                        value={clubName}
-                        onChange={(e) => {
-                          manuallyEditedNameRef.current = true;
-                          setClubName(e.target.value);
-                        }}
-                        maxLength={30}
-                        autoComplete="off"
-                      />
-                    </div>
-
                     <div className={styles.field} style={revealStyle(1)}>
                       <label className="sc-label sc-ink--blue" htmlFor="new-club-description">
                         Description (Optional)
@@ -1288,7 +1302,10 @@ export default function CreateClubModal({
                   Retry Club Creation Status
                 </button>
               )}
-              {!hasRecoveredCreation && nameStatus !== 'idle' && (
+              {!hasRecoveredCreation && !createdRescueReceipt && nameProblem && (
+                <span className="sc-ink--silver">{nameProblem}</span>
+              )}
+              {!hasRecoveredCreation && !nameProblem && nameStatus !== 'idle' && (
                 <span className={NAME_STATUS_INK[nameStatus]}>{NAME_STATUS_TEXT[nameStatus]}</span>
               )}
             </p>

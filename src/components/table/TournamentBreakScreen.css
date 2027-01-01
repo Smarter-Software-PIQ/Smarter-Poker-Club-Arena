@@ -180,7 +180,7 @@
 .break-screen__blind-value {
   color: var(--cobalt-text, #f4f7fb);
   font:
-    800 clamp(23px, 7.2cqw, 40px)/1.15 'Roboto Condensed',
+    800 min(clamp(23px, 7.2cqw, 40px), calc(93cqw / var(--figure-chars, 1)))/1.15 'Roboto Condensed',
     Inter,
     sans-serif;
   white-space: nowrap;
@@ -215,17 +215,21 @@
 .break-screen__stat-value {
   color: var(--cobalt-text, #f4f7fb);
   font:
-    800 clamp(25px, 8cqw, 44px)/1.1 'Roboto Condensed',
+    800 min(clamp(25px, 8cqw, 44px), calc(56cqw / var(--figure-chars, 1)))/1.1 'Roboto Condensed',
     Inter,
     sans-serif;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  /* A number is never stacked (Dan, 2026-12-30). The row is sized by its
+     longest figure (--figure-chars) so it always fits on one line. */
+  white-space: nowrap;
 }
 .break-screen__stats--addon {
   border-bottom: 1px solid var(--cobalt-silver, #8eabbf);
 }
 .break-screen__stats--addon .break-screen__stat-value {
-  font-size: clamp(21px, 6.6cqw, 37px);
+  font-size: min(clamp(21px, 6.6cqw, 37px), calc(56cqw / var(--figure-chars, 1)));
+  /* "1,000 Diamonds" may put the word below; the number itself cannot break. */
+  white-space: normal;
 }
 .break-screen__cost-unit {
   font-size: 0.86em;
@@ -415,7 +419,7 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
   padding-right: 2cqw;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .break-screen__leaders-empty {
   padding-block: 4cqw;

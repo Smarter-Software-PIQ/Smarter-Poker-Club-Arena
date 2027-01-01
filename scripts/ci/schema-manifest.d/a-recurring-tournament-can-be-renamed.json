@@ -1,0 +1,5 @@
+{
+  "_owner": "claude/a-schedule-can-be-renamed-and-kept-on-its-clock",
+  "_comment": "Migration 20261231231934: an owner renames a recurring tournament without sending its settings.",
+  "functions": ["fn_rename_tournament_schedule"]
+}

@@ -1,0 +1,3 @@
+# tests/vip-1usd-checkout-parity-and-diagnostics.law.test.ts
+
+Enforces 100% Club Arena web storefront parity for the $1 first-month VIP offer (`X-VIP-Terms: monthly-usd-1-20-v1`, `X-VIP-Allow-Same-Intent-Resume: 1`, `SUBSCRIPTION_CHECKOUT_EXISTS` automatic open-session recovery, explicit user confirmation retries for `VIP_INTRO_CHANGE_PAYMENT` and `BANKROLL_CHALLENGE_VIP_CONFIRMATION_REQUIRED`, and strict uppercase failure reason normalization), return-to-Arena routing on `VipOfferCard`, and non-engine database hygiene, daily digest failure-spike alerting, and one-call VIP checkout diagnostics in migration `20270101043000_vip_checkout_diagnostics_claim_hygiene_and_digest_alert.sql`.

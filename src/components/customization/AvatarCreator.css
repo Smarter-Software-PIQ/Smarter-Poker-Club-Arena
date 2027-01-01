@@ -65,17 +65,18 @@ dialog.av-create[open] {
   overscroll-behavior: contain;
   padding: 18px;
 }
-.av-create p {
+/* The shared Go VIP panel keeps its own look: these rules stop at its edge. */
+.av-create p:where(:not(.member-lock *)) {
   margin: 0;
   color: #bed1df;
   font-size: 13px;
 }
 .av-create label {
-  color: #f2dda2;
+  color: #86daff;
   font-size: 14px;
   font-weight: 700;
 }
-.av-create button,
+.av-create button:where(:not(.member-lock *)),
 .av-create textarea,
 .av-create input {
   color: #edf6ff;
@@ -88,7 +89,7 @@ dialog.av-create[open] {
   background: #060d13;
   min-height: 44px;
 }
-.av-create button {
+.av-create button:where(:not(.member-lock *)) {
   background: linear-gradient(#223748, #12202d);
   font-size: 14px;
   font-weight: 650;

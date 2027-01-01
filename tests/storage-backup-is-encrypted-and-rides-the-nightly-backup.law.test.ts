@@ -121,6 +121,7 @@ describe('storage backup is encrypted and rides the nightly backup', () => {
       free_bytes: 90 * GIB,
       floor_bytes: 40 * GIB,
       room_bytes: 50 * GIB,
+      pace_bytes_a_day: 53 * GIB,
       added_7d_bytes: 159 * GIB,
       added_30d_bytes: 170 * GIB,
       biggest_bucket: 'academy-films',
@@ -147,6 +148,7 @@ describe('storage backup is encrypted and rides the nightly backup', () => {
     expect(comments).toHaveLength(1);
     expect(issues).toHaveLength(1);
     expect(issues[0].title).toContain('less than a week');
+    expect(issues[0].body).toContain('At the pace now that is 0 days');
     expect(await read('ok')).toBe('close');
     expect(issues[0].state).toBe('closed');
     // "Could not tell" is never "enough room" (CLAUDE.md 10.86).

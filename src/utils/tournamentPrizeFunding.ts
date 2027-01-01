@@ -61,6 +61,17 @@ export function displayTotalPool(
   return chipCents(amount(prizePool) + amount(bountyPool));
 }
 
+/**
+ * A PRIZE POOL IS SHOWN IN WHOLE NUMBERS (Dan, 2026-12-30): "prize pool can
+ * never be displayed with a .50 at the end. ONLY USE WHOLE NUMBERS". Every
+ * surface that prints a pool prints this figure. Truncated, never rounded up,
+ * so the screen never promises more than was collected. Display only: the
+ * stored pool, the payouts and every calculation keep their cents.
+ */
+export function wholePrizePool(pool: unknown): number {
+  return Math.trunc(chipCents(amount(pool)));
+}
+
 /** Fixed-bounty copy comes from charged terms, never an old schedule blurb. */
 export function tournamentEntryDescription(
   t: TournamentPrizeTerms,

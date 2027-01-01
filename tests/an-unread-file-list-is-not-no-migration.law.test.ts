@@ -84,7 +84,7 @@ describe('the three required checks behind it', () => {
     const job = jobs.find((j) => j.name === name);
     expect(job.needs).toContain('scope');
     expect(job.if).toBe(
-      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')"
+      "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))"
     );
     const [first] = job.steps;
     expect(first.if).toBe("needs.scope.result != 'success'");

@@ -6,17 +6,25 @@
  * see exactly what is still open (seated players, live tournament entries,
  * unsettled rake, agent credit) before calling fn_union_expel_club.
  *
- * Force is offered only once the blockers have been read, and it is labelled
- * for what it is.
+ * Force covers agent credit only. A player still in a union game, rake taken
+ * this week or a union week not closed yet would stop the whole union's Monday
+ * close, so the server refuses those and the button is not offered.
  */
 
 import { useState } from 'react';
 import { UnionOpsService, type ExitBlockers } from '../../services/UnionOpsService';
 import { useToast } from '../common/Toast';
 import { reportError } from '../../utils/errorReporter';
+import { cutNumberFormat } from '../../utils/format';
 
 const money = (n: unknown) =>
-  new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+  cutNumberFormat('en-US', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+
+const REFUSALS: Record<string, string> = {
+  club_week_open: 'The Club Can Leave Once Its Players Are Out And Its Union Week Is Closed',
+  club_not_quiet: 'This Club Still Has Something Open',
+  club_not_in_union: 'This Club Is Not In The Union',
+};
 
 interface Props {
   unionId: string;
@@ -55,7 +63,7 @@ export default function UnionClubGovernance({ unionId, clubId, clubName, onExpel
         setOpen(false);
         onExpelled?.(clubId);
       } else {
-        toast.error(res?.error ?? 'Removal blocked');
+        toast.error(REFUSALS[res?.error ?? ''] ?? 'Removal Blocked');
         if (res?.blockers) setBlockers(res.blockers);
       }
     } catch (e) {
@@ -125,7 +133,15 @@ export default function UnionClubGovernance({ unionId, clubId, clubName, onExpel
                 <Blocker
                   label="Unsettled Rake This Period"
                   value={money(blockers.unsettled_rake_this_period)}
-                  bad={Number(blockers.unsettled_rake_this_period) > 0}
+                  bad={
+                    blockers.rake_recorded_this_week === true ||
+                    Number(blockers.unsettled_rake_this_period) > 0
+                  }
+                />
+                <Blocker
+                  label="Last Union Week"
+                  value={blockers.last_week_not_closed ? 'Not Closed' : 'Closed'}
+                  bad={blockers.last_week_not_closed === true}
                 />
                 <Blocker
                   label="Agent Credit Outstanding"
@@ -138,15 +154,17 @@ export default function UnionClubGovernance({ unionId, clubId, clubName, onExpel
                     padding: 10,
                     borderRadius: 8,
                     fontSize: '0.82rem',
-                    color: blockers.clear_to_exit ? '#37e7c7' : '#ffb347',
+                    color: blockers.clear_to_exit ? '#37e7c7' : '#ff8a93',
                     background: blockers.clear_to_exit
                       ? 'rgba(55,231,199,0.08)'
-                      : 'rgba(255,179,71,0.08)',
+                      : 'rgba(255, 138, 147, 0.08)',
                   }}
                 >
                   {blockers.clear_to_exit
                     ? 'Clear To Exit.'
-                    : 'Open Exposure - Forcing Will Leave It Unsettled.'}
+                    : blockers.can_force
+                      ? 'Only Agent Credit Is Open. Forcing Leaves It With The Club.'
+                      : 'This Club Leaves Once Its Players Are Out Of Union Games And Its Union Week Is Closed. The Week Turns Monday At 12:00 AM Pacific.'}
                 </div>
               </div>
             )}
@@ -181,7 +199,7 @@ export default function UnionClubGovernance({ unionId, clubId, clubName, onExpel
               >
                 Cancel
               </button>
-              {blockers && !blockers.clear_to_exit && (
+              {blockers && !blockers.clear_to_exit && blockers.can_force && (
                 <button
                   onClick={() => void expel(true)}
                   disabled={busy}
@@ -226,7 +244,7 @@ function Blocker({ label, value, bad }: { label: string; value: React.ReactNode;
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
       <span style={{ color: '#8fa3ad' }}>{label}</span>
-      <strong style={{ color: flagged ? '#ffb347' : '#37e7c7' }}>{value}</strong>
+      <strong style={{ color: flagged ? '#ff8a93' : '#37e7c7' }}>{value}</strong>
     </div>
   );
 }
