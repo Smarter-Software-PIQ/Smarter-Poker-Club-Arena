@@ -66,6 +66,25 @@ Every production function that lowers a Diamond wallet was read. Two failed: the
 | 10:46 AM certification lost        | #15706 (10:07 AM) closed one of the exclusions listed by `aSatelliteExclusionReadsTheEventsOwnStatement.law.test.ts` and the list kept its name, so prequalification failed on every later commit                                                                                 | #15721 removes the entry. Why the pull request's own checks did not show it is being closed in its own change                                                               |
 | Stream gift of purchased Diamonds  | `send_stream_gift` asks what may be given before it locks the player, and never lowers the purchased packs. Two gifts at the same moment both pass. Proved on a scratch database; production has no stream gifts, so nobody was affected                                          | #15725: every question is asked after both wallets are locked, and the packs are lowered. 12 of 12 with two sessions; 4 fail with the old body put back                     |
 
+## January 1 afternoon
+
+- **1:00 PM engine update sealed** at 1:01:44 PM (ef29a83893, holds #15690 and #15691). Break 1:00:00 to 1:05:00. All 7 running tournaments dealt again. Its dispatch waited behind 194 queued runs and left at 12:39:56, ten minutes before its limit.
+- **24 hours to 1:10 PM:** no frozen-tournament message, every finished or cancelled MTT, Sit & Go and Spin escrow at zero, no real player has closed a private game yet.
+- **Installed and read back by md5 at 1:09 PM:** 20270101073551 (#15660), 20270101091458 (#15685), 20270101115632 (#15696). #15656 (20270101062111) at 11:06 AM. The Empty Club Bank panel is in the published client since 1:27 PM (4c6495c529).
+- **Lightning table 6323d4ec** closed at 1:05:00 by the hourly limit on Horse-only tables, not by the update.
+
+| Found by the freeze rehearsal                                                                | Why                                                                                                                           | State                                                                                                                                                       |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A knockout that cannot be saved never starts the engine's own warning or its announced pause | The bust stage reset its one clock at the end of every pass, also when nothing was recorded, and gave the restart budget back | #15768, merged 1:39 PM, ships at 7:00 PM. Rehearsal: noticed in 42 s, three hand-offs, one pause of 7.5 minutes, one message, exact order, prizes and chips |
+| A tournament table with no dealer was in no number at all                                    | Nothing counted it                                                                                                            | Being built                                                                                                                                                 |
+| One table whose hand cannot be saved stops every table for about two minutes                 | The whole event is handed on                                                                                                  | Open                                                                                                                                                        |
+
+| Found in the release route                   | Why                                                                                          | State                          |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------ |
+| A broken test merged green (#15706)          | The test lists its own folder, which the selection could not see                             | #15739, merged                 |
+| The finished run waited behind the draft run | One concurrency group since December 30                                                      | #15730, in checks              |
+| 4:00 PM could not take #15768                | #15748 merged at 1:24:44 PM, its install waited 437 s for a machine and missed the 1:30 hold | Margin and warning being built |
+
 ## Open
 
 - No real player has yet used the private close. Five matches closed and refunded on January 1, all by test accounts.
