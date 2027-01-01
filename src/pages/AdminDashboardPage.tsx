@@ -39,6 +39,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { readCashierMintScope } from '../services/cashierMintScope';
+import { canMintInClubBank } from '../components/wallet/walletRows';
 import { countInactiveMembers } from '../services/clubInactivity';
 import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { masterBus } from '../core/MasterBus';
@@ -2978,7 +2979,7 @@ function ClubAdminDashboard({
   }, [userId, requestedClub]);
 
   useEffect(() => {
-    if (!clubId || role !== 'owner') return;
+    if (!clubId || !canMintInClubBank(role, { standalone: true })) return;
     let current = true;
     void readCashierMintScope(clubId)
       .then((scope) => {
@@ -3052,7 +3053,7 @@ function ClubAdminDashboard({
     { key: 'announcements', label: 'Announce', show: isAdmin },
     { key: 'templates', label: 'Templates', show: isAdmin },
     { key: 'analytics', label: 'Analytics', show: isAdmin },
-    { key: 'mint', label: 'Club Bank', show: isOwner && standaloneMint },
+    { key: 'mint', label: 'Club Bank', show: isAdmin && standaloneMint },
     { key: 'settings', label: 'Settings', show: isOwner },
   ];
 
@@ -3134,11 +3135,11 @@ function ClubAdminDashboard({
             </div>
           </>
         )}
-        {activeTab === 'mint' && isOwner && standaloneMint && (
+        {activeTab === 'mint' && isAdmin && standaloneMint && (
           <WalletCashierModal
             isOpen
             clubId={clubId}
-            role="owner"
+            role={role ?? 'player'}
             walletType="club_bank"
             onClose={() => setActiveTab('dashboard')}
           />

@@ -105,7 +105,7 @@ afterEach(() => {
 });
 
 async function submitModal() {
-  const { container } = render(
+  const { baseElement: container } = render(
     <CreateTournamentModal
       clubId="d6000000-0000-4000-8000-000000000001"
       initialFormat="mtt_freezeout"
