@@ -168,9 +168,30 @@ export interface PasswordGrantFetchOptions {
   requestTimeoutMs?: number;
 }
 
+/** True only for the password sign-in itself, never a token refresh or any other request. */
+export function isPasswordGrantRequest(input: RequestInfo | URL): boolean {
+  const href =
+    typeof input === 'string' ? input : input instanceof URL ? input.href : (input?.url ?? '');
+  try {
+    const url = new URL(href);
+    return (
+      url.pathname.endsWith('/auth/v1/token') && url.searchParams.get('grant_type') === 'password'
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Resilient `fetch` wrapper for `@supabase/supabase-js` `createClient(..., { global: { fetch } })`
- * in `tests/e2e/global-setup.ts`. Retries transient 5xx / 429 / HTML-200 gateway blips and
+ * Resilient `fetch` wrapper for `@supabase/supabase-js` `createClient(..., { global: { fetch } })`.
+ *
+ * ONLY THE PASSWORD SIGN-IN IS RETRIED OR REWRITTEN (alert 371597, 2027-01-01). A Supabase
+ * client sends every request through this function. #15575 gave it to clients that also write,
+ * and it read the empty body of a successful write (HTTP 201 or 204) as a gateway fault: it sent
+ * the write up to five times, then answered 502. A sign-out was replayed into its own ended
+ * session. Every other request now goes out once and its answer comes back untouched.
+ *
+ * For the sign-in it retries transient 5xx / 429 / HTML-200 gateway blips and
  * transport errors, and converts terminal non-JSON HTML error pages into structured JSON
  * HTTP 502/503 responses so `client.auth.signInWithPassword` always populates numeric
  * `error.status` instead of `AuthUnknownError` with `status = undefined`.
@@ -179,15 +200,25 @@ export function createPasswordGrantFetch({
   fetchImpl = globalThis.fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   retryDelaysMs = DEFAULT_PASSWORD_GRANT_RETRY_DELAYS_MS,
-  requestTimeoutMs = DEFAULT_PASSWORD_GRANT_TIMEOUT_MS,
+  requestTimeoutMs,
 }: PasswordGrantFetchOptions = {}): typeof fetch {
+  const grantTimeoutMs = requestTimeoutMs ?? DEFAULT_PASSWORD_GRANT_TIMEOUT_MS;
   return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (!isPasswordGrantRequest(input)) {
+      // A caller that names a time limit wants it on every request it makes.
+      if (requestTimeoutMs === undefined) return fetchImpl(input, init);
+      const limit = AbortSignal.timeout(requestTimeoutMs);
+      return fetchImpl(input, {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit,
+      });
+    }
     for (let attempt = 0; ; attempt++) {
       let res: Response;
       try {
         res = await fetchImpl(input, {
           ...init,
-          signal: init?.signal ?? AbortSignal.timeout(requestTimeoutMs),
+          signal: init?.signal ?? AbortSignal.timeout(grantTimeoutMs),
         });
       } catch (networkErr) {
         if (attempt < retryDelaysMs.length) {
