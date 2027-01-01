@@ -1,9 +1,0 @@
-{
-  "branch": "agent/plo-lead27/all-in-call-fold-holds-for-both-populations",
-  "feature": "Fix #2 holdemTournamentAllInCallFoldHoldsForPeopleAndForHorses",
-  "holder": "plo-lead29-w3-people27",
-  "claimedAt": "2027-01-01T15:27:26.613Z",
-  "renewedAt": "2027-01-01T16:54:13.600Z",
-  "expiresAt": "2027-01-01T20:54:13.600Z",
-  "pr": "15712"
-}
