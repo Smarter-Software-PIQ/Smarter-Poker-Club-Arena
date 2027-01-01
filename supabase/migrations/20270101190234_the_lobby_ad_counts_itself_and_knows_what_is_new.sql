@@ -18,10 +18,12 @@ SET LOCAL statement_timeout = '30s';
 
 ALTER TABLE public.ad_placement DROP CONSTRAINT ad_placement_slot_check;
 ALTER TABLE public.ad_placement ADD CONSTRAINT ad_placement_slot_check CHECK (slot = ANY (ARRAY[
-  'lobby_strip', 'session_summary', 'empty_state', 'hub_promotions', 'table_between_hands', 'lobby_feature']));
+  'lobby_strip', 'session_summary', 'empty_state', 'hub_promotions', 'table_between_hands', 'lobby_feature'])) NOT VALID;
+ALTER TABLE public.ad_placement VALIDATE CONSTRAINT ad_placement_slot_check;
 ALTER TABLE public.ad_event DROP CONSTRAINT ad_event_slot_check;
 ALTER TABLE public.ad_event ADD CONSTRAINT ad_event_slot_check CHECK (slot = ANY (ARRAY[
-  'lobby_strip', 'session_summary', 'empty_state', 'hub_promotions', 'table_between_hands', 'lobby_feature']));
+  'lobby_strip', 'session_summary', 'empty_state', 'hub_promotions', 'table_between_hands', 'lobby_feature'])) NOT VALID;
+ALTER TABLE public.ad_event VALIDATE CONSTRAINT ad_event_slot_check;
 
 ALTER TABLE public.ad_catalog ADD COLUMN approved_at timestamptz, ADD COLUMN approved_by uuid;
 COMMENT ON COLUMN public.ad_catalog.approved_at IS
@@ -67,9 +69,15 @@ WITH feature(place, ad_key, headline, body, target_url, cta_label) AS (
 )
 INSERT INTO public.ad_placement (ad_id, slot, audience) SELECT id, 'lobby_feature', 'all' FROM ad;
 
-CREATE POLICY "ad creatives platform staff insert" ON storage.objects FOR INSERT TO authenticated
-  WITH CHECK (bucket_id = 'ad-creatives' AND (storage.foldername(name))[1] = 'house'
-              AND public.fn_is_platform_admin());
+DO $do$
+BEGIN
+  -- A schema-only copy has no storage.
+  IF to_regclass('storage.objects') IS NULL THEN RETURN; END IF;
+  EXECUTE $p$CREATE POLICY "ad creatives platform staff insert" ON storage.objects
+    FOR INSERT TO authenticated
+    WITH CHECK (bucket_id = 'ad-creatives' AND (storage.foldername(name))[1] = 'house'
+                AND public.fn_is_platform_admin())$p$;
+END $do$;
 
 CREATE FUNCTION public.fn_lobby_ads() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
