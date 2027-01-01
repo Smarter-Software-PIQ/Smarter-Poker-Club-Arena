@@ -30,6 +30,7 @@ import {
   playingHumansAtCashTable,
   withinHumanDepartureDwellFor,
 } from './HorseUnionCashPlan.js';
+import { clubHorseArrivals, freeForAClub } from './ClubHorseArrivals.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * HORSE FLEET MANAGER — Server-Side Cash Table Seeding
@@ -6481,6 +6482,22 @@ export class HorseFleetManager {
           bookingLoad: new Map(bookingLoad),
         };
         this.pruneNewTablePacingMemory(new Set(tables.map((t) => String(t.id))), Date.now());
+        /* A CLUB OUTSIDE A UNION ASKS LAST (owner order, 2027-01-01): every chair above has been filled, so only a
+           Horse nobody else needs is named. The database lends, seats and sends home (ClubHorseArrivals). */
+        if (readIsCurrent() && !isMaintenanceFrozen()) {
+          const dutyNowMs = Date.now();
+          const dutyWeekday = chicagoNow().weekday;
+          const dutyDay = chicagoCounterDay(dutyNowMs);
+          const free = freeForAClub(
+            validHorses.map((h) => String(h.id)),
+            Boolean(cycleWithheld),
+            seatedNow,
+            bookingLoad,
+            (id) => onDuty(id, book?.states.get(id), dutyNowMs, dutyWeekday, dutyDay)
+          );
+          for (const came of await clubHorseArrivals(free))
+            this.notifyCashTableWoken(came.table_id, came.cluster_id);
+        }
       }
       /* THE GAME LINES (Dan 2026-11-06). After seating, so a horse seated
          this cycle is never also put in line for the same game. Designated
