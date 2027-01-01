@@ -183,9 +183,7 @@ export function WheelCardTable({
           {cardStatusLine(award, pick, sending, held)}
         </p>
         {revealed && verdict ? (
-          <p
-            className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--green' : 'sc-ink--red'}`}
-          >
+          <p className={`sc-copy sc-copy--center ${verdict.fair ? 'sc-ink--blue' : 'sc-ink--red'}`}>
             {cardVerdictLine(verdict)}
           </p>
         ) : null}
