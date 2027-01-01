@@ -15,6 +15,6 @@
 
 **What still adds up the register, on purpose.** `fn_ca_mint_supply`, the cash rake sweep's own identity check and the audits. They are what would find a wrong running supply.
 
-**Proof.** `tests/unit/diamondWritersReadTheRunningSupply.pg.test.ts` plays production's own functions on PostgreSQL before and after: the same register rows, wallets, house, custody and answers, and the register added up once less for every sum removed. It then carries any later migration onto them and asks again, so a rewrite that brings the sum back fails.
+**Proof.** `tests/unit/diamondWritersReadTheRunningSupply.pg.test.ts` plays production's own functions on PostgreSQL before and after: the same register rows, wallets, house, custody and answers, and the register added up once less for every sum removed. It then carries any later migration onto them and asks again, so a rewrite that brings the sum back fails (`tests/helpers/laterBodies.ts`, the same file as in #15651).
 
 **Order.** `20270101062952` (four functions and the helper) first, then `20270101063514`, which refuses to install without it.
