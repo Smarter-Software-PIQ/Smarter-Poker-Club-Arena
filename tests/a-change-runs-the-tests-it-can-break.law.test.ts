@@ -112,6 +112,40 @@ describe('how a test is found', () => {
     expect(chosenTests('/', 'client', changed('src/lonely.ts'), few).tests).toBeNull();
   });
 
+  /* 2027-01-01: #15706 changed the engine and broke a law that reads every engine file through
+     readdirSync(__dirname). Nothing chose that law, and no engine could be certified until #15721. */
+  it('a test that lists the folder it sits in is chosen by a change in that folder', () => {
+    const beside: Record<string, string> = {
+      ...tree,
+      'server/src/engine/a.ts': 'export const a = 1;',
+      'server/src/engine/named.law.test.ts': 'readdirSync(__dirname, { recursive: true })',
+      'server/src/engine/held.law.test.ts':
+        'const HERE = dirname(fileURLToPath(import.meta.url));\nfor (const f of walk(HERE)) readdirSync(f);',
+      'server/src/engine/other.law.test.ts':
+        "const HERE = __dirname;\nreaddirSync(join(HERE, '../lightning'));",
+      'server/src/lightning/b.ts': 'export const b = 1;',
+    };
+    const own = referenceGraph('/', Object.keys(beside), (path: string) => beside[path] ?? '');
+    expect(affectedTests(own, 'server', ['server/src/engine/a.ts']).tests).toEqual([
+      'server/src/engine/held.law.test.ts',
+      'server/src/engine/named.law.test.ts',
+    ]);
+    expect(affectedTests(own, 'server', ['server/src/lightning/b.ts']).tests).toEqual([
+      'server/src/engine/other.law.test.ts',
+    ]);
+  });
+
+  it('the change that broke the satellite law now chooses it', () => {
+    const { tests } = chosenTests(
+      process.cwd(),
+      'server',
+      changed('server/src/engine/HorseHoldemTournamentThreeBettorAllInFourBet.ts')
+    );
+    expect(tests).toContain(
+      'server/src/engine/aSatelliteExclusionReadsTheEventsOwnStatement.law.test.ts'
+    );
+  });
+
   it('the laws that read every file are chosen for the change that broke one of them', () => {
     const { tests } = chosenTests(
       process.cwd(),

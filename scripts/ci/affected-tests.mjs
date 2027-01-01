@@ -10,7 +10,7 @@
  *
  *   an import, of any kind           a.ts -> b.ts
  *   a path in a string or in join()  a.test.ts -> the file it reads or starts
- *   a folder, where folders are listed  a.test.ts -> everything in it
+ *   a folder, where folders are listed  a.test.ts -> everything in it, its own folder too
  *   every tracked file, no folder named  a.test.ts -> any change at all
  *   the changed file's own name      anywhere in a test, its helpers or a tool
  *
@@ -60,6 +60,23 @@ function sweepsEverything(text) {
     if (!paths.length && !/\.\.\.|\$\{|,\s*[A-Za-z_]/.test(args)) return true;
   }
   return false;
+}
+/**
+ * A test that lists the folder it sits in names it by no string: `readdirSync(__dirname)`, or a walk given
+ * a constant that holds it. On 2027-01-01 #15706 changed the engine, the law that reads every engine file
+ * was never chosen, and every certification of main failed until #15721, more than an hour later.
+ */
+const OWN = String.raw`(?:__dirname|import\.meta\.dirname|(?:path\.)?dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\))`;
+const MAKES_A_PATH =
+  /^(?:join|resolve|relative|normalize|dirname|basename|fileURLToPath|pathToFileURL|String)$/;
+function listsItsOwnFolder(text) {
+  const held = [
+    ...text.matchAll(new RegExp(`\\b(?:const|let)\\s+(\\w+)\\s*=\\s*${OWN}\\s*;`, 'g')),
+  ];
+  const own = [OWN, ...held.map(([, name]) => `\\b${name}\\b`)].join('|');
+  return [...text.matchAll(new RegExp(`(\\w+)\\(\\s*(?:${own})\\s*[,)]`, 'g'))].some(
+    ([, call]) => !MAKES_A_PATH.test(call)
+  );
 }
 /** A comment that cites a path does not read it. */
 const withoutComments = (source) =>
@@ -127,6 +144,7 @@ export function referenceGraph(
     const listing = testSide && LISTS.test(text);
     if (testSide) texts.set(from, text);
     if (testSide && sweepsEverything(text)) sweeps.add(from);
+    if (listing && listsItsOwnFolder(text)) add(lists, dirname(from), from);
     const strings = [...text.matchAll(STRING)].map((m) => [m[2], m.index, m.index + m[0].length]);
     const note = (value) => {
       for (const place of places(from, value)) {
