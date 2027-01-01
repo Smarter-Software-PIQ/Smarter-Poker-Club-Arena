@@ -109,6 +109,81 @@ import { useHandReviewDetails } from '../../hooks/useHandReviewDetails';
 import { useVipIntroEligibility } from '../../hooks/useVipIntroEligibility';
 import { NotedPlayerMark } from '../common/PlayerNoteMarker';
 import { HandNotePlayers } from '../handdetail/HandNotePlayers';
+import { toPokerStarsHand } from '../../utils/pokerStarsExport';
+import handNotesService from '../../services/HandNotesService';
+import { readLocalSession } from '../../lib/authUtils';
+
+const PREFERRED_TAB_KEY = 'ca.hdm.preferredTab';
+type HandFilter = 'all' | 'big' | 'showdown' | 'won' | 'lost';
+const QUICK_TAGS = [
+  { id: 'review', label: 'Review' },
+  { id: 'bluff', label: 'Bluff' },
+  { id: 'cooler', label: 'Cooler' },
+  { id: 'bad-beat', label: 'Bad Beat' },
+  { id: 'mistake', label: 'Mistake' },
+] as const;
+
+function readPreferredTab(): 'summary' | 'detail' {
+  try {
+    const saved =
+      typeof window !== 'undefined' ? window.localStorage.getItem(PREFERRED_TAB_KEY) : null;
+    if (saved === 'detail' || saved === 'summary') return saved;
+  } catch {
+    // Storage unavailable in restricted webviews.
+  }
+  return 'summary';
+}
+
+function writePreferredTab(next: 'summary' | 'detail') {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(PREFERRED_TAB_KEY, next);
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+function buildMaskedNameMap(model: ReplayModel, heroId: string): Map<string, string> {
+  const map = new Map<string, string>();
+  let n = 1;
+  for (const p of model.players) {
+    if (heroId && p.userId === heroId) {
+      map.set(p.userId, 'Hero');
+    } else {
+      map.set(p.userId, p.position ? `Player (${p.position})` : `Player ${n}`);
+      n += 1;
+    }
+  }
+  return map;
+}
+
+function totalHandPot(hand: HandRecord): number {
+  return hand.replay.pots.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+}
+
+function heroNetForHand(hand: HandRecord, heroId: string): number | null {
+  if (!heroId) return null;
+  const me = hand.replay.players.find((p) => p.userId === heroId);
+  return me ? me.net : null;
+}
+
+function matchesHandFilter(hand: HandRecord, filter: HandFilter, heroId: string): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'showdown') return hand.replay.showdown.length > 0;
+  if (filter === 'won') {
+    const net = heroNetForHand(hand, heroId);
+    return net !== null && net > 0;
+  }
+  if (filter === 'lost') {
+    const net = heroNetForHand(hand, heroId);
+    return net !== null && net < 0;
+  }
+  if (filter === 'big') {
+    const bb = Number(hand.replay.bigBlind) || 0;
+    const pot = totalHandPot(hand);
+    return bb > 0 ? pot >= bb * 20 : pot > 0;
+  }
+  return true;
+}
 
 export interface HandDetailModalProps {
   isOpen: boolean;
@@ -197,7 +272,17 @@ function muckWidth(model: ReplayModel): number {
  * Every board the hand ran, board 1 first. The runs share every card dealt
  * before the all-in; those are dimmed so the eye lands on where they diverge.
  */
-function BoardsBlock({ model, isBomb }: { model: ReplayModel; isBomb: boolean }) {
+function BoardsBlock({
+  model,
+  isBomb,
+  maskNames = false,
+  maskedNames,
+}: {
+  model: ReplayModel;
+  isBomb: boolean;
+  maskNames?: boolean;
+  maskedNames?: Map<string, string>;
+}) {
   const boards = model.boards.filter((b) => b.length > 0);
   if (boards.length === 0) return null;
   const shortest = Math.min(...boards.map((b) => b.length));
@@ -217,31 +302,53 @@ function BoardsBlock({ model, isBomb }: { model: ReplayModel; isBomb: boolean })
         : boards.length >= 3
           ? 'Run It 3 Times'
           : 'Run It Twice';
+  const showBoardWinners = boards.length > 1 || model.hiLo;
+  const winnerSummaryForBoard = (bi: number): string | null => {
+    if (!showBoardWinners) return null;
+    const winners = model.showdown.filter((r) => r.isWinner && r.boardIndex === bi);
+    if (winners.length === 0) return null;
+    const nameOf = (r: ReplayShowdownRow) =>
+      maskNames ? (maskedNames?.get(r.userId) ?? 'Player') : r.name;
+    if (model.hiLo) {
+      const hi = winners.filter((r) => !r.low).map(nameOf);
+      const lo = winners.filter((r) => r.low).map(nameOf);
+      const parts: string[] = [];
+      if (hi.length) parts.push(`Hi: ${Array.from(new Set(hi)).join(', ')}`);
+      if (lo.length) parts.push(`Lo: ${Array.from(new Set(lo)).join(', ')}`);
+      return parts.length ? parts.join(' · ') : null;
+    }
+    const names = Array.from(new Set(winners.map(nameOf)));
+    return names.length ? `Won: ${names.join(', ')}` : null;
+  };
   return (
     <section className="hdm-boards" aria-label={title}>
       <header className="hdm-section-head">
         <span>{title}</span>
         {boards.length > 1 && <span className="hdm-section-count">{boards.length} Boards</span>}
       </header>
-      {boards.map((board, bi) => (
-        <div className="hdm-board" key={bi}>
-          {boards.length > 1 && (
-            <span className="hdm-board__badge">
-              {isBomb ? 'Board' : 'Run'} {bi + 1}
+      {boards.map((board, bi) => {
+        const boardWinner = winnerSummaryForBoard(bi);
+        return (
+          <div className="hdm-board" key={bi}>
+            {boards.length > 1 && (
+              <span className="hdm-board__badge">
+                {isBomb ? 'Board' : 'Run'} {bi + 1}
+              </span>
+            )}
+            <span className="hdm-board__cards">
+              {board.map((c, ci) => (
+                <CardImage
+                  key={ci}
+                  card={c}
+                  size="sm"
+                  className={boards.length > 1 && ci < shared ? 'hdm-card--shared' : undefined}
+                />
+              ))}
             </span>
-          )}
-          <span className="hdm-board__cards">
-            {board.map((c, ci) => (
-              <CardImage
-                key={ci}
-                card={c}
-                size="sm"
-                className={boards.length > 1 && ci < shared ? 'hdm-card--shared' : undefined}
-              />
-            ))}
-          </span>
-        </div>
-      ))}
+            {boardWinner && <span className="hdm-board__winner">{boardWinner}</span>}
+          </div>
+        );
+      })}
     </section>
   );
 }
@@ -494,10 +601,12 @@ function SummaryRow({
   arenaAsset,
   anonymousTable = false,
   cardBack,
+  displayName,
 }: {
   arenaAsset?: ReplayModel['arenaAsset'];
   anonymousTable?: boolean;
   row: ReplayShowdownRow;
+  displayName: string;
   isYou: boolean;
   muckCount: number;
   /** GROSS chips the pot paid this player for the whole hand, when known. */
@@ -505,6 +614,7 @@ function SummaryRow({
   cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
+  const cardCount = row.hole ? row.hole.length : muckCount;
   return (
     <div
       className={`hdm-sd${row.isWinner ? ' is-winner' : ''}${row.low ? ' is-low' : ''}${
@@ -514,7 +624,7 @@ function SummaryRow({
       <div className="hdm-sd__who">
         <span className="hdm-sd__name">
           {!isYou && <NotedPlayerMark playerId={row.userId} anonymous={anonymousTable} />}
-          {row.name}
+          {displayName}
           {row.low && <span className="hdm-tag hdm-tag--low">Low</span>}
           {row.holePrivate && <span className="hdm-tag hdm-tag--private">Yours, Not Shown</span>}
           {/* Dan 2026-10-25: a hand that called the river and lost - mucked and
@@ -523,7 +633,7 @@ function SummaryRow({
         </span>
         <span className="hdm-sd__pos">{row.position}</span>
       </div>
-      <div className="hdm-sd__cards">
+      <div className="hdm-sd__cards" data-card-count={cardCount >= 5 ? cardCount : undefined}>
         {row.hole
           ? sortCardsByRank(row.hole).map((c, i) => (
               <CardImage
@@ -602,8 +712,19 @@ export function HandDetailModal({
      replaced while the modal is open (a hand finishing behind it). Holding an
      index meant the hand on screen silently became its newer neighbour. */
   const [subjectId, setSubjectId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'summary' | 'detail'>('summary');
+  const [tab, setTabState] = useState<'summary' | 'detail'>(() => readPreferredTab());
+  const setTab = useCallback((next: 'summary' | 'detail') => {
+    setTabState(next);
+    writePreferredTab(next);
+  }, []);
+  const [filter, setFilter] = useState<HandFilter>('all');
+  const [hideNames, setHideNames] = useState(false);
+  const [handTags, setHandTags] = useState<string[]>([]);
+  const [handNoteText, setHandNoteText] = useState('');
+  const [tagSaving, setTagSaving] = useState(false);
   const navigationGeneration = useRef(0);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   /* Drag-to-dismiss for the mobile sheet: past 100px of downward travel the
      sheet closes, anything less springs back. */
@@ -630,16 +751,24 @@ export function HandDetailModal({
     setDragY(0);
   }, [dragY, onClose]);
 
-  // Each open starts on the requested hand (or the newest), on the Summary tab.
+  // Each open starts on the requested hand (or the newest). Opening a specific
+  // hand from Hand History starts on Summary; opening Previous Hand at the
+  // table restores the player's preferred tab (defaulting to Summary).
   useEffect(() => {
     navigationGeneration.current += 1;
     if (isOpen) {
       setSubjectId(initialHandId ?? null);
-      setTab('summary');
+      setTabState(initialHandId ? 'summary' : readPreferredTab());
+      setFilter('all');
       setDragY(0);
       setDragging(false);
     }
   }, [isOpen, initialHandId]);
+
+  const visibleHands = useMemo(() => {
+    if (filter === 'all') return hands;
+    return hands.filter((h) => matchesHandFilter(h, filter, heroId));
+  }, [hands, filter, heroId]);
 
   /* PIN THE NEWEST TOO (Phase 1). With live refresh a hand can land while the
      modal is open. "Newest" was resolved as index 0 on every render, so the
@@ -653,15 +782,59 @@ export function HandDetailModal({
     }
   }, [isOpen, subjectId, hands]);
 
+  const activeList = visibleHands.length > 0 ? visibleHands : hands;
   const index = useMemo(() => {
-    if (!hands.length) return 0;
+    if (!activeList.length) return 0;
     if (subjectId) {
-      const i = hands.findIndex((h) => h.id === subjectId);
+      const i = activeList.findIndex((h) => h.id === subjectId);
       if (i >= 0) return i;
     }
     return 0;
-  }, [hands, subjectId]);
-  const { hand, privateState, refresh } = useHandReviewDetails(hands[index], heroId, isOpen);
+  }, [activeList, subjectId]);
+  const { hand, privateState, refresh } = useHandReviewDetails(activeList[index], heroId, isOpen);
+
+  // Auto-reset scroll position when switching hands or tabs so the reader
+  // never lands mid-scroll on the River of a different hand.
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [hand?.id, tab]);
+
+  // Load existing tags/note for quick-tag chips on the active hand.
+  useEffect(() => {
+    setHandTags([]);
+    setHandNoteText('');
+    if (!isOpen || !hand?.id || !heroId || heroId === 'guest' || !isCanonicalUuid(hand.id)) return;
+    if (readLocalSession()?.userId !== heroId) return;
+    let alive = true;
+    void handNotesService.getOne(hand.id).then((res) => {
+      if (!alive || !res.ok || !res.note) return;
+      setHandTags(res.note.tags);
+      setHandNoteText(res.note.note);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, hand?.id, heroId]);
+
+  const toggleQuickTag = useCallback(
+    async (tagId: string) => {
+      if (!hand?.id || tagSaving) return;
+      const exists = handTags.includes(tagId);
+      const nextTags = exists ? handTags.filter((t) => t !== tagId) : [...handTags, tagId];
+      setHandTags(nextTags);
+      if (!isCanonicalUuid(hand.id) || readLocalSession()?.userId !== heroId) return;
+      setTagSaving(true);
+      try {
+        const res = await handNotesService.save(hand.id, handNoteText, nextTags);
+        if (res.ok && res.note) {
+          setHandTags(res.note.tags);
+        }
+      } finally {
+        setTagSaving(false);
+      }
+    },
+    [hand?.id, handTags, handNoteText, heroId, tagSaving]
+  );
 
   const heroParticipated = Boolean(
     hand &&
@@ -807,28 +980,51 @@ export function HandDetailModal({
   );
   const [shareStatus, setShareStatus] = useState<'stopped' | 'failed' | null>(null);
   useEffect(() => setShareStatus(null), [hand?.id]);
-  const total = hands.length;
+  const total = activeList.length;
   const displayPos = total - index;
 
-  const goTo = (i: number) => {
-    const clamped = Math.max(0, Math.min(total - 1, i));
-    const target = hands[clamped];
-    if (target) setSubjectId(target.id);
-  };
+  const goTo = useCallback(
+    (i: number) => {
+      const clamped = Math.max(0, Math.min(total - 1, i));
+      const target = activeList[clamped];
+      if (target) setSubjectId(target.id);
+    },
+    [activeList, total]
+  );
 
-  const goOlder = async () => {
+  const goOlder = useCallback(async () => {
     if (index < total - 1) {
       goTo(index + 1);
       return;
     }
     if (!onLoadOlder || !hasOlderHands || olderHandsLoading) return;
     const generation = navigationGeneration.current;
-    const subject = hands[index]?.id;
+    const subject = activeList[index]?.id;
     const nextId = await onLoadOlder();
     if (generation === navigationGeneration.current && nextId) {
       setSubjectId((current) => (current === subject ? nextId : current));
     }
-  };
+  }, [activeList, goTo, hasOlderHands, index, olderHandsLoading, onLoadOlder, total]);
+
+  const onBodyPointerDown = useCallback((e: React.PointerEvent) => {
+    swipeStartRef.current = { x: e.clientX, y: e.clientY };
+  }, []);
+  const onBodyPointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      const start = swipeStartRef.current;
+      swipeStartRef.current = null;
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      if (dx > 0) {
+        void goOlder();
+      } else if (index > 0) {
+        goTo(index - 1);
+      }
+    },
+    [goOlder, goTo, index]
+  );
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusTo = useRef<HTMLElement | null>(null);
@@ -927,7 +1123,7 @@ export function HandDetailModal({
    * this hand for anyone who was in it. A transient "Copied" on the button
    * itself, so the modal needs no toast layer of its own.
    */
-  const [copied, setCopied] = useState<'number' | 'link' | 'sent' | null>(null);
+  const [copied, setCopied] = useState<'number' | 'link' | 'sent' | 'text' | null>(null);
   /*
    * SHARED HAND LINKS OPEN THE SENDER'S HAND (2026-11-06). This button used to
    * copy the archive deep link (`/hand-history?hand=<id>`). A player pastes it
@@ -951,17 +1147,20 @@ export function HandDetailModal({
     }
   };
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const copyText = useCallback(async (kind: 'number' | 'link', text: string): Promise<boolean> => {
-    // Falls back to a selection copy when the Clipboard API is present but
-    // refused (an in-app webview, an embedded browser pane).
-    const ok = await copyToClipboard(text);
-    setCopied(ok ? kind : null);
-    if (ok) {
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => setCopied(null), 1600);
-    }
-    return ok;
-  }, []);
+  const copyText = useCallback(
+    async (kind: 'number' | 'link' | 'text', text: string): Promise<boolean> => {
+      // Falls back to a selection copy when the Clipboard API is present but
+      // refused (an in-app webview, an embedded browser pane).
+      const ok = await copyToClipboard(text);
+      setCopied(ok ? kind : null);
+      if (ok) {
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopied(null), 1600);
+      }
+      return ok;
+    },
+    []
+  );
   useEffect(
     () => () => {
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -1002,6 +1201,110 @@ export function HandDetailModal({
     },
     [copyText]
   );
+
+  const copyFormattedHand = useCallback(async () => {
+    if (!hand) return;
+    const exported = toPokerStarsHand(hand.replay, {
+      handNumber: hand.handNumber,
+      tableName: hideNames
+        ? 'Club Arena Table'
+        : tableNameFallback || hand.tableName || 'Club Arena',
+      playedAt: hand.replay.playedAt ?? hand.timestamp,
+      heroUserId: heroId || null,
+      isTournament: Boolean(hand.tournamentId),
+    });
+    let text = exported.text;
+    if (hideNames) {
+      const masked = buildMaskedNameMap(hand.replay, heroId);
+      const replacements = hand.replay.players
+        .map((p) => ({ raw: p.username, masked: masked.get(p.userId) ?? 'Player' }))
+        .filter((r) => r.raw && r.raw !== r.masked)
+        .sort((a, b) => b.raw.length - a.raw.length);
+      for (const r of replacements) {
+        text = text.split(r.raw).join(r.masked);
+      }
+    }
+    await copyText('text', text);
+  }, [copyText, hand, heroId, hideNames, tableNameFallback]);
+
+  const triggerLink = useCallback(() => {
+    if (!hand) return;
+    setShareStatus(null);
+    void (async () => {
+      const made = shortLink.pending ? await shortLink.ready() : shortLink.url;
+      const link = made ?? sendableHandLink(hand);
+      if (!link) return;
+      const sent = await sendLink(hand, link);
+      if (sent && made) shortLink.markSent();
+    })();
+  }, [hand, sendLink, shortLink]);
+
+  // Desktop keyboard shortcuts: Left/Right page hands, 1/2 switch tabs, R/S/L actions.
+  const shortcutsRef = useRef({
+    goOlder,
+    goTo,
+    index,
+    setTab,
+    onReplay,
+    onShare,
+    triggerLink,
+    hand,
+  });
+  shortcutsRef.current = {
+    goOlder,
+    goTo,
+    index,
+    setTab,
+    onReplay,
+    onShare,
+    triggerLink,
+    hand,
+  };
+  useEffect(() => {
+    if (!isOpen) return;
+    const onShortcut = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          (typeof target.getAttribute === 'function' && target.getAttribute('role') === 'tab'))
+      ) {
+        return;
+      }
+      const s = shortcutsRef.current;
+      if (!s.hand) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        void s.goOlder();
+      } else if (e.key === 'ArrowRight') {
+        if (s.index > 0) {
+          e.preventDefault();
+          s.goTo(s.index - 1);
+        }
+      } else if (e.key === '1') {
+        e.preventDefault();
+        s.setTab('summary');
+      } else if (e.key === '2') {
+        e.preventDefault();
+        s.setTab('detail');
+      } else if ((e.key === 'r' || e.key === 'R') && s.onReplay && !s.hand.replay.logLocked) {
+        e.preventDefault();
+        s.onReplay(s.hand);
+      } else if ((e.key === 's' || e.key === 'S') && s.onShare && !s.hand.replay.logLocked) {
+        e.preventDefault();
+        s.onShare(s.hand);
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        s.triggerLink();
+      }
+    };
+    document.addEventListener('keydown', onShortcut);
+    return () => document.removeEventListener('keydown', onShortcut);
+  }, [isOpen]);
 
   const sheetStyle: React.CSSProperties | undefined = dragY
     ? {
@@ -1072,15 +1375,22 @@ export function HandDetailModal({
             foot="foot"
           >
             <div className="hdm-empty" role={showPendingDeal ? 'status' : undefined}>
-              {awaitingHistory
-                ? 'Loading The Hands For This Table'
-                : showPendingDeal && pendingLightningDeal
-                  ? `Hand #${pendingLightningDeal.handNumber} · ${pendingDealStatusText}`
-                  : loadState === 'failed'
-                    ? 'Could Not Load The Hands For This Table. Close And Try Again.'
-                    : viewerSeated
-                      ? 'No Completed Hands For You At This Table Yet. Play A Hand To The End And It Will Appear Here.'
-                      : 'You Are Watching. Hands Are Recorded For The Players Dealt Into Them. Take A Seat And Yours Will Appear Here.'}
+              {awaitingHistory ? (
+                <div className="hdm-skeleton" aria-label="Loading The Hands For This Table">
+                  <span className="hdm-skeleton__label">Loading The Hands For This Table</span>
+                  <span className="hdm-skeleton__bar hdm-skeleton__bar--wide" />
+                  <span className="hdm-skeleton__bar hdm-skeleton__bar--mid" />
+                  <span className="hdm-skeleton__bar hdm-skeleton__bar--short" />
+                </div>
+              ) : showPendingDeal && pendingLightningDeal ? (
+                `Hand #${pendingLightningDeal.handNumber} · ${pendingDealStatusText}`
+              ) : loadState === 'failed' ? (
+                'Could Not Load The Hands For This Table. Close And Try Again.'
+              ) : viewerSeated ? (
+                'No Completed Hands For You At This Table Yet. Play A Hand To The End And It Will Appear Here.'
+              ) : (
+                'You Are Watching. Hands Are Recorded For The Players Dealt Into Them. Take A Seat And Yours Will Appear Here.'
+              )}
             </div>
             <button type="button" className="hdm-word-btn" aria-label="Close" onClick={onClose}>
               Close
@@ -1102,7 +1412,13 @@ export function HandDetailModal({
   const variant = hand.tournamentId ? `Tournament · ${gameVariant}` : gameVariant;
   const isBomb = !!hand.bombPot || (!!hand.bombBoards?.length && !hand.ritBoards?.length);
   const showdownRows = model.showdown;
-  const takenBy = hand.winners.map((w) => w.playerName).join(', ');
+  const maskedNames = buildMaskedNameMap(model, heroId);
+  const displayPlayerName = (userId: string, rawName: string) => {
+    if (!hideNames) return rawName;
+    if (isYou(userId, rawName)) return 'Hero';
+    return maskedNames.get(userId) ?? 'Player';
+  };
+  const takenBy = hand.winners.map((w) => displayPlayerName(w.playerId, w.playerName)).join(', ');
   const collectedBy = new Map(hand.winners.map((w) => [w.playerId, w.amount]));
 
   return (
@@ -1122,10 +1438,14 @@ export function HandDetailModal({
           onClose={onClose}
           as="div"
           className="hdm-console"
-          subtitle={tableNameFallback || hand.tableName || 'This Table'}
+          subtitle={
+            hideNames ? 'Club Arena Table' : tableNameFallback || hand.tableName || 'This Table'
+          }
           title="Hand Detail"
-          /* Printed beside the game name, without a separate number frame. */
-          pill={`#${hand.handNumber}`}
+          /* Tap-to-copy hand number directly from the header pill. */
+          pill={copied === 'number' ? 'Copied' : `#${hand.handNumber}`}
+          onPillClick={() => void copyText('number', `#${hand.handNumber}`)}
+          pillAriaLabel={`Copy Hand Number #${hand.handNumber}`}
           pillInk="blue"
           foot="foot"
         >
@@ -1136,6 +1456,47 @@ export function HandDetailModal({
               {variant ? <em className="hdm-variant">{variant}</em> : null}
             </span>
           </div>
+          {hands.length > 1 && (
+            <div className="hdm-filters" role="group" aria-label="Filter Hands">
+              {(
+                [
+                  ['all', 'All'],
+                  ['big', 'Big Pots'],
+                  ['showdown', 'Showdowns'],
+                  ['won', 'Won'],
+                  ['lost', 'Lost'],
+                ] as const
+              ).map(([key, label]) => {
+                const count =
+                  key === 'all'
+                    ? hands.length
+                    : hands.filter((h) => matchesHandFilter(h, key, heroId)).length;
+                const active = filter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`hdm-filter-chip${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    disabled={key !== 'all' && count === 0}
+                    onClick={() => {
+                      setFilter(key);
+                      const nextList =
+                        key === 'all'
+                          ? hands
+                          : hands.filter((h) => matchesHandFilter(h, key, heroId));
+                      if (nextList.length > 0 && !nextList.some((h) => h.id === subjectId)) {
+                        setSubjectId(nextList[0].id);
+                      }
+                    }}
+                  >
+                    {label}
+                    {key !== 'all' && count > 0 ? ` (${count})` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {showPendingDeal && pendingLightningDeal && (
             <div className="hdm-pending-deal" role="status">
               <span>Hand #{pendingLightningDeal.handNumber}</span>
@@ -1146,9 +1507,12 @@ export function HandDetailModal({
           <div
             className="hdm-body"
             id="hdm-panel-body"
+            ref={bodyRef}
             role="tabpanel"
             aria-labelledby={tab === 'summary' ? 'hdm-tab-summary' : 'hdm-tab-detail'}
             tabIndex={0}
+            onPointerDown={onBodyPointerDown}
+            onPointerUp={onBodyPointerUp}
           >
             {(() => {
               const me = model.players.find((p) => p.userId === heroId);
@@ -1169,10 +1533,15 @@ export function HandDetailModal({
                   </header>
                   <div className="hdm-sd is-you">
                     <div className="hdm-sd__who">
-                      <span className="hdm-sd__name">{me.username}</span>
+                      <span className="hdm-sd__name">
+                        {displayPlayerName(me.userId, me.username)}
+                      </span>
                       <span className="hdm-sd__pos">{me.position}</span>
                     </div>
-                    <div className="hdm-sd__cards">
+                    <div
+                      className="hdm-sd__cards"
+                      data-card-count={(cards?.length ?? 0) >= 5 ? cards?.length : undefined}
+                    >
                       {sortCardsByRank(cards ?? []).map((card, i) => (
                         <CardImage
                           key={i}
@@ -1240,10 +1609,17 @@ export function HandDetailModal({
                 viewerFacts={hand.heroFacts}
                 anonymousTable={anonymousTable}
                 cardBack={cardBack}
+                hideMeta
+                maskNames={hideNames}
               />
             ) : (
               <>
-                <BoardsBlock model={model} isBomb={isBomb} />
+                <BoardsBlock
+                  model={model}
+                  isBomb={isBomb}
+                  maskNames={hideNames}
+                  maskedNames={maskedNames}
+                />
 
                 {onRabbitHunt ? (
                   <RabbitHuntReplayBlock
@@ -1269,10 +1645,13 @@ export function HandDetailModal({
                         arenaAsset={model.arenaAsset}
                         key={row.key}
                         row={row}
+                        displayName={displayPlayerName(row.userId, row.name)}
                         isYou={isYou(row.userId, row.name)}
                         /* The table said so live, or the record says so
                            itself (a hand reviewed away from its table). */
-                        anonymousTable={anonymousTable || model.anonymousTable === true}
+                        anonymousTable={
+                          anonymousTable || hideNames || model.anonymousTable === true
+                        }
                         muckCount={muckCount}
                         collected={collectedBy.get(row.userId)}
                         cardBack={cardBack}
@@ -1286,9 +1665,47 @@ export function HandDetailModal({
                 <HandNotePlayers
                   model={model}
                   variant="summary"
-                  anonymousTable={anonymousTable || model.anonymousTable === true}
+                  anonymousTable={anonymousTable || hideNames || model.anonymousTable === true}
                 />
               </>
+            )}
+            <div className="hdm-utilities" aria-label="Hand Tools">
+              <button
+                type="button"
+                className="hdm-util-btn"
+                aria-label="Copy Hand Text"
+                onClick={() => void copyFormattedHand()}
+              >
+                {copied === 'text' ? 'Copied Text' : 'Copy Text'}
+              </button>
+              <button
+                type="button"
+                className={`hdm-util-btn${hideNames ? ' is-active' : ''}`}
+                aria-pressed={hideNames}
+                aria-label="Hide Player Names"
+                onClick={() => setHideNames((prev) => !prev)}
+              >
+                {hideNames ? 'Names Hidden' : 'Hide Names'}
+              </button>
+            </div>
+            {heroParticipated && (
+              <div className="hdm-quick-tags" role="group" aria-label="Quick Hand Tags">
+                {QUICK_TAGS.map((t) => {
+                  const active = handTags.includes(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`hdm-tag-chip${active ? ' is-active' : ''}`}
+                      aria-pressed={active}
+                      disabled={tagSaving}
+                      onClick={() => void toggleQuickTag(t.id)}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
 
@@ -1392,24 +1809,7 @@ export function HandDetailModal({
             <button type="button" onClick={onClose} aria-label="Close">
               Close
             </button>
-            <button
-              type="button"
-              aria-label="Copy Link To This Hand"
-              onClick={() => {
-                setShareStatus(null);
-                void (async () => {
-                  // A short link still being made is waited for, never
-                  // replaced by the long one (Dan 2026-11-18).
-                  const made = shortLink.pending ? await shortLink.ready() : shortLink.url;
-                  const link = made ?? sendableHandLink(hand);
-                  if (!link) return;
-                  // Counted as sent only once the sheet sent it or the copy
-                  // happened; a dismissed sheet or a refused copy sends nothing.
-                  const sent = await sendLink(hand, link);
-                  if (sent && made) shortLink.markSent();
-                })();
-              }}
-            >
+            <button type="button" aria-label="Copy Link To This Hand" onClick={triggerLink}>
               {copied === 'link' ? 'Copied' : copied === 'sent' ? 'Sent' : 'Link'}
             </button>
             <button
