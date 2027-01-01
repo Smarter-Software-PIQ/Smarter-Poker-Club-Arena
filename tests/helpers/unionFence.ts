@@ -49,7 +49,10 @@ const TABLES = `
   create table cashout_requests(id uuid primary key default gen_random_uuid(), club_id uuid, player_id uuid);
   create table chip_escrow(cashout_request_id uuid, player_id uuid, amount numeric, released_at timestamptz);
   create table chip_escrow_holds(club_id uuid, user_id uuid, amount numeric, status text);
-  create table club_wallets(id uuid default gen_random_uuid(), club_id uuid, chip_balance numeric);
+  create table club_wallets(id uuid default gen_random_uuid(), club_id uuid, chip_balance numeric, insurance_balance numeric);
+  create table table_pending_addons(id uuid default gen_random_uuid(), table_id uuid, user_id uuid, amount numeric, resolved_at timestamptz);
+  create table financial_alerts(severity text, source text, message text, context jsonb);
+  create table notifications(user_id uuid, type text, title text, message text, link text, action_url text, data jsonb);
   create table tournament_tickets(club_id uuid, holder_id uuid, value numeric, status text default 'issued');
   create table tournaments(id uuid primary key, club_id uuid, union_id uuid, buy_in_amount numeric default 5, buy_in_fee numeric default 0, tournament_type text, status text, variant text, satellite_target_id uuid, satellite_target text, schedule_id uuid, started_at timestamptz, bounty_amount numeric,
     rebuy_cost numeric, addon_cost numeric, is_rebuy boolean, is_reentry boolean, add_on_available boolean, is_bounty boolean, is_pko boolean, is_mystery_bounty boolean);
@@ -125,6 +128,7 @@ const FENCE = [
   'fn_ca_entry_scope_ok',
   'fn_cashier_mint_scope',
   'fn_cashier_player_wallet_send',
+  'fn_raise_notification',
 ];
 
 const FIXTURE = join(__dirname, '../fixtures/union-fence/production-2027-01-01.sql');
@@ -202,10 +206,12 @@ const WORLD = `
   insert into bbj_pools(club_id) values (${OWN}); insert into spin_bonus_pools(club_id) values (${OWN});
   insert into agents(club_id, user_id) values (${OWN}, ${PLAYER});`;
 
+/** Brings a waiting pool home. It installs in the daily window, after the two before it. */
+export const WAITING = '_a_waiting_spin_pool_returns_when_its_last_game_ends.sql';
 const MIGRATIONS = [
   '_a_club_joins_a_union_with_nothing_left.sql',
   '_turning_spins_off_returns_the_whole_pool.sql',
-  '_a_waiting_spin_pool_returns_when_its_last_game_ends.sql',
+  WAITING,
 ];
 /** What a later migration could rewrite: it is played last, so dropping the fence fails here. */
 const NEWEST = [
@@ -214,11 +220,14 @@ const NEWEST = [
   'fn_club_union_needs_its_membership',
   'fn_spin_deactivate',
   'fn_spin_waiting_pool_goes_home',
+  'smarter_private.waiting_spin_pool_comes_home',
   'fn_spin_owner_command',
 ];
 
 /** A server with the world in it, as it was, or with today's migrations. */
-export function unionFence(when: 'on 2027-01-01' | 'today'): PromoStory {
+export function unionFence(
+  when: 'on 2027-01-01' | 'before the last Spins migration' | 'today'
+): PromoStory {
   const s = PromoStory.empty();
   try {
     s.play(
@@ -232,7 +241,13 @@ export function unionFence(when: 'on 2027-01-01' | 'today'): PromoStory {
     );
     if (when === 'today') {
       for (const file of MIGRATIONS) s.migrate(file);
-      s.play(NEWEST.map((name) => newestFunction(`public.${name}`)).join('\n'));
+      s.play(
+        NEWEST.map((name) => newestFunction(name.includes('.') ? name : `public.${name}`)).join(
+          '\n'
+        )
+      );
+    } else if (when === 'before the last Spins migration') {
+      for (const file of MIGRATIONS.filter((name) => name !== WAITING)) s.migrate(file);
     }
     return s;
   } catch (error) {

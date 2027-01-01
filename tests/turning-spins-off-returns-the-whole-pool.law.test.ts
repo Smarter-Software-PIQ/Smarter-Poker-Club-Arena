@@ -9,7 +9,17 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { newestFunction } from './helpers/promoRulesToday';
 import type { PromoStory } from './helpers/promoStory';
-import { ask, given, MEMBER_CLUB, OWN, OWNER, UNION, unionFence } from './helpers/unionFence';
+import {
+  ask,
+  given,
+  MEMBER_CLUB,
+  OTHER_CLUB,
+  OWN,
+  OWNER,
+  UNION,
+  unionFence,
+  WAITING,
+} from './helpers/unionFence';
 
 let then: PromoStory;
 let s: PromoStory;
@@ -111,19 +121,19 @@ describe('turning Spins off', () => {
   });
 
   /** Committed for real, because the pool comes home when the finished game commits. */
-  const finish = (club: string, before = '') => {
-    s.play(
+  const finish = (club: string, before = '', on = s) => {
+    on.play(
       `begin; ${given(
         `${before} delete from tournaments; delete from tournament_players;
        update clubs set chip_treasury = 0, promo_balance = 0 where id = ${OWN};
        delete from chip_ledger; ${pool(1250, 200)} ${waiting(1, 'RUNNING')} ${waiting(1, 'RUNNING')}`
       )} commit;`
     );
-    s.play(`begin; select fn_spin_deactivate(${OWN}, ${OWNER}); commit;`);
+    on.play(`begin; select fn_spin_deactivate(${OWN}, ${OWNER}); commit;`);
     const one = `update tournaments set status = 'COMPLETED' where id = (select id from tournaments where club_id = ${club} and status = 'RUNNING' order by id limit 1);`;
-    const pools = () => s.play(SEEN);
-    const halfway = (s.play(`begin; ${one} commit;`), pools());
-    s.play(`begin; ${one} commit;`);
+    const pools = () => on.play(SEEN);
+    const halfway = (on.play(`begin; ${one} commit;`), pools());
+    on.play(`begin; ${one} commit;`);
     return [halfway, pools()];
   };
 
@@ -137,8 +147,46 @@ describe('turning Spins off', () => {
     try {
       expect(finish(OWN)).toEqual(['1250|200|0|0|0', '1250|200|0|0|0']);
       expect(s.play(`select count(*) from tournaments where status = 'COMPLETED'`)).toBe('2');
+      // The owner and the staff are both told. Until then it was one line in a log.
+      expect(s.play(`select user_id || '|' || message from notifications`)).toBe(
+        `${OWNER.slice(1, 37)}|1,250.00 Chips Are Still In Your Spins Wallet After Your Last Spin Ended. They Are Safe, And Our Team Has Been Told.`
+      );
+      expect(s.play(`select severity || '|' || source from financial_alerts`)).toBe(
+        'critical|spin_waiting_pool'
+      );
     } finally {
+      s.play('delete from notifications; delete from financial_alerts;');
       s.play(real);
     }
   });
+
+  it('a last Spin that ended before the trigger was installed: its pool comes home with the install', () => {
+    const early = unionFence('before the last Spins migration');
+    try {
+      // Both Spins end, and nothing brings the pool home: this is the gap between the two installs.
+      expect(finish(OWN, '', early)).toEqual(['1250|200|0|0|0', '1250|200|0|0|0']);
+      early.migrate(WAITING);
+      expect(early.play(SEEN)).toBe('0|0|1250|0|1250');
+      expect(early.play('select count(*) from financial_alerts')).toBe('0');
+    } finally {
+      early.stop();
+    }
+  }, 180_000);
+
+  it('the install leaves a pool whose Spin is still played, and one whose Spins are on', () => {
+    const early = unionFence('before the last Spins migration');
+    try {
+      early.play(
+        `begin; ${given(`${pool(1250, 200)} ${waiting(1, 'RUNNING')}`)} select fn_spin_deactivate(${OWN}, ${OWNER}); commit;
+         begin; ${given(pool(500, 200, "'chip_treasury'", OTHER_CLUB))} commit;`
+      );
+      early.migrate(WAITING);
+      expect(early.play(SEEN)).toBe('1250|200|0|0|0');
+      expect(early.play(`select balance from spin_bonus_pools where club_id = ${OTHER_CLUB}`)).toBe(
+        '500'
+      );
+    } finally {
+      early.stop();
+    }
+  }, 180_000);
 });

@@ -145,10 +145,26 @@ describe('a club that holds chips cannot join a union', () => {
     ).toBe('0');
   });
 
-  it('two stores nobody fills are counted too', () => {
+  it('an add on that waits for the next hand stops it, and one that has landed does not', () => {
+    const addon = (landed: string) =>
+      `insert into table_pending_addons(table_id, user_id, amount, resolved_at) values (${table.own}, ${PLAYER}, 10, ${landed});`;
+    expect(route(then, addon('null'))).toBe('joined');
+    expect(route(s, addon('null'))).toBe(REFUSED);
+    expect(route(s, addon('now()'))).toBe('joined');
+    expect(
+      JSON.parse(
+        ask(s, given(addon('null')), `select fn_club_union_join_blockers(${OWN})->'steps'`) ?? ''
+      )
+    ).toEqual([
+      '10.00 Chips Are Add Ons Waiting For The Next Hand. They Go Back To The Player When The Table Closes.',
+    ]);
+  });
+
+  it('the stores nobody fills are counted too', () => {
     for (const chips of [
       `update clubs set chip_pool = 10 where id = ${OWN};`,
       `insert into club_wallets(club_id, chip_balance) values (${OWN}, 10);`,
+      `insert into club_wallets(club_id, insurance_balance) values (${OWN}, 10);`,
       `insert into chip_escrow_holds values (${OWN}, ${PLAYER}, 10, 'held');`,
     ])
       expect(route(s, chips), chips).toBe(REFUSED);
