@@ -3,7 +3,7 @@ import { detachPlain } from '../lib/detachPlain.js';
 import { packRuntimeSettings } from './runtimeSettings/packed.js';
 import { SUPERSEDED } from '../lib/abortedWork.js';
 import type { HorseVpipDecisionInputs } from './HorsePublicActionNode.js';
-import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
+import { flushOpponentHudPlayers, warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   raiseEngineAlert,
   resolveEngineAlert,
@@ -812,6 +812,42 @@ export abstract class ServerTableEngineBase {
     );
   }
 
+  /**
+   * ONE HAND THAT CANNOT BE SAVED WAITS AT ITS OWN TABLE (freeze rehearsal, 2027-01-01).
+   *
+   * A save the database did not answer used to end this engine after four
+   * attempts, about 34 seconds. Its hand could then only be taken up by another
+   * lease generation, and a generation is the whole event: one locked row at one
+   * table stopped every table of the tournament for two minutes, and on
+   * 2026-12-26 a database that answered nobody for under a minute cost four
+   * events two to four. The write is byte-identical and answered with the same
+   * receipt however often it is sent, so this engine, which still owns the hand
+   * and the lease, asks again until it is answered. The stall watch is told how
+   * long (noteBlockedStep); no clock runs, because no turn is published before
+   * its save.
+   *
+   * It lets go, and is fenced as before, when the whole event is being handed on
+   * anyway, when a maintenance break needs the table, or after ten minutes.
+   */
+  private static readonly UNANSWERED_SAVE_LIMIT_MS = 10 * 60_000;
+  private unansweredSaveReleased = false;
+  /** The event goes to a successor generation: a table that waits must not hold it. */
+  releaseUnansweredSave(): void {
+    this.unansweredSaveReleased = true;
+  }
+  private unansweredSaveMayWait(since: number): () => boolean {
+    return () => {
+      if (
+        this.unansweredSaveReleased ||
+        this.maintenancePaused ||
+        Date.now() - since >= ServerTableEngineBase.UNANSWERED_SAVE_LIMIT_MS
+      )
+        return false;
+      this.noteBlockedStep();
+      return true;
+    };
+  }
+
   protected async retainOriginalBatch(
     original: PrivateHandContinuation['original'],
     seats: PrivateHandContinuation['seats'],
@@ -857,6 +893,7 @@ export abstract class ServerTableEngineBase {
       this.deferredFusedSeq0 = null;
     }
     const activeFusedPermit = deferredSeq0 ? this.f06CurrentPermit : null;
+    const keepWaiting = this.unansweredSaveMayWait(Date.now());
     const rawRetainCall = () =>
       activeFusedPermit && deferredSeq0
         ? retainFusedHandBeginAndSeq0(
@@ -869,9 +906,19 @@ export abstract class ServerTableEngineBase {
             undefined,
             undefined,
             batch,
-            deferredSeq0.encoded
+            deferredSeq0.encoded,
+            keepWaiting
           )
-        : retainHandContinuation(original, authority.generation, seats, batch, isCurrent);
+        : retainHandContinuation(
+            original,
+            authority.generation,
+            seats,
+            batch,
+            isCurrent,
+            undefined,
+            undefined,
+            keepWaiting
+          );
     // Mid-hand action continuation batches (sequence >= 2) do not sit on the
     // between-hands gap critical path: route them to the 'midhand' bulkhead
     // tier so between-hands dealing/settlement/seat-move ('high') calls never
@@ -885,6 +932,7 @@ export abstract class ServerTableEngineBase {
       batch.sequence >= 2 ? runWithEventDbPriority('midhand', retainCall) : retainCall();
     this.trackWeeklyPayoutOriginalWork(retained);
     await retained;
+    if (this.msInABlockedStep() > 0) this.markProgress();
     // State copied from these exact retained bytes, never a later controller
     // mutation still waiting behind this batch. The future deck stays private.
     this.retainedPublicHandState = publicState;
@@ -6698,6 +6746,12 @@ export abstract class ServerTableEngineBase {
     }
 
     this.recordLifecycleDiagnostic('owned_work_joined');
+    if (Array.isArray(this.seatedPlayers) && this.seatedPlayers.length > 0) {
+      flushOpponentHudPlayers(
+        this.seatedPlayers.map((p) => p.user_id),
+        this.activeHandVariant?.()
+      );
+    }
 
     // CROSS-INSTANCE GUARD (2026-08-22): if a replacement engine for this
     // tableId has already been constructed, every shared resource (scheduler
@@ -8356,6 +8410,7 @@ export abstract class ServerTableEngineBase {
     this.timeBankMeta.delete(userId);
     this.clearPrewarmedTimeBankForUser(userId);
     this.horseSimulatedPresence?.clearPlayer(userId);
+    flushOpponentHudPlayers([userId], this.activeHandVariant?.());
   }
 
   /**
@@ -8478,10 +8533,13 @@ export abstract class ServerTableEngineBase {
       // and the bank and its metadata are forgotten here, together. The
       // seat's parked balance, if any, is dropped with `parkedTimeBanks` by
       // `applyParkedTimeBanks` below exactly as before.
+      const departed: string[] = [];
       for (const userId of previous.keys()) {
         if (nextRoster.some((p) => p.user_id === userId)) continue;
         this.forgetTimeBank(userId);
+        departed.push(userId);
       }
+      if (departed.length) flushOpponentHudPlayers(departed, variant);
       this.applyParkedTimeBanks(nextRoster);
       const newTournamentArrivals = nextRoster
         .filter((p) => !previous.has(p.user_id))
@@ -8492,10 +8550,12 @@ export abstract class ServerTableEngineBase {
       return [];
     }
     const replaced: string[] = [];
+    const departed: string[] = [];
     for (const [userId, occupancyId] of previous) {
       const current = nextRoster.find((p) => p.user_id === userId);
       if (current && current.occupancy_id === occupancyId) continue;
       if (current) replaced.push(userId);
+      else departed.push(userId);
       this.knownPlayerIds.delete(userId);
       this.waitingForBB.delete(userId);
       this.postingBBToEnter.delete(userId);
@@ -8515,6 +8575,7 @@ export abstract class ServerTableEngineBase {
       this.preActionEngine.removePlayer(this.tableId, userId);
       this.chipContinuity.forget(userId);
     }
+    if (departed.length) flushOpponentHudPlayers(departed, variant);
     forgetUnseatedPresence();
     this.applyParkedTimeBanks(nextRoster);
     return replaced;
@@ -9632,6 +9693,7 @@ export abstract class ServerTableEngineBase {
    */
   protected markProgress(): void {
     this.lastProgressAtMs = Date.now();
+    this.blockedStepSinceMs = 0;
     this.watchdogTrips = 0;
     this.pendingRecoveryEventClass = null;
   }
@@ -9644,6 +9706,27 @@ export abstract class ServerTableEngineBase {
    */
   protected noteActiveClockProgress(): void {
     this.lastProgressAtMs = Date.now();
+  }
+
+  /**
+   * ALIVE IS NOT PROGRESS (freeze rehearsal, 2027-01-01). A dealing step that ran
+   * out of its time budget is a loop that is alive and retrying, so the reaper
+   * must not rebuild it, and it stamped progress like a hand does. A table whose
+   * step never got through therefore read under 20 seconds idle for ever, and the
+   * stall watch, which asks at 60, could not see it. The reaper's clock still
+   * moves; this one keeps when the first step of the row was blocked, and only
+   * real progress ends it.
+   */
+  private blockedStepSinceMs = 0;
+  protected noteBlockedStep(): void {
+    if (this.blockedStepSinceMs === 0) this.blockedStepSinceMs = this.lastProgressAtMs;
+    this.lastProgressAtMs = Date.now();
+    this.watchdogTrips = 0;
+    this.pendingRecoveryEventClass = null;
+  }
+  /** Ms this table has been retrying a dealing step that does not get through; 0 when it is not. */
+  msInABlockedStep(): number {
+    return this.blockedStepSinceMs > 0 ? Date.now() - this.blockedStepSinceMs : 0;
   }
 
   /** Ms since this table last did anything observable. */

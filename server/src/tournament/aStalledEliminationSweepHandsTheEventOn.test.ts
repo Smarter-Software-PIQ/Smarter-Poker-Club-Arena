@@ -49,6 +49,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.getStalledEliminationSweep(181_000)).toEqual({
       msInFlight: 180_000,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: -1,
       step: null,
       msInStep: 0,
@@ -62,6 +63,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.getStalledEliminationSweep(181_000)).toEqual({
       msInFlight: 180_000,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: -1,
       step: 'recoverPendingBountyObligations',
       msInStep: 120_000,
@@ -122,6 +124,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.getStalledEliminationSweep(130_000)).toEqual({
       msInFlight: 0,
       msBustWaiting: 120_000,
+      msOldestKnockout: 120_000,
       stage: -1,
       step: null,
       msInStep: 0,
@@ -171,6 +174,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const activeBatch = makeServer({
       msInFlight: 131_000,
       msBustWaiting: 7_000,
+      msOldestKnockout: 7_000,
       stage: 1,
       step: 'eliminatePlayer',
       msInStep: 7_000,
@@ -182,6 +186,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const hungStep = makeServer({
       msInFlight: 131_000,
       msBustWaiting: 7_000,
+      msOldestKnockout: 7_000,
       stage: 1,
       step: 'eliminatePlayer',
       msInStep: GameServer.STALLED_ELIMINATION_SWEEP_MS,
@@ -193,6 +198,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const untrackedHang = makeServer({
       msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MS,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: -1,
       step: null,
       msInStep: 0,
@@ -204,6 +210,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const bustStarved = makeServer({
       msInFlight: 10_000,
       msBustWaiting: GameServer.STALLED_ELIMINATION_SWEEP_MS,
+      msOldestKnockout: GameServer.STALLED_ELIMINATION_SWEEP_MS,
       stage: 1,
       step: 'db:tournament_players',
       msInStep: 5_000,
@@ -215,6 +222,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     const livelock = makeServer({
       msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
       msBustWaiting: 0,
+      msOldestKnockout: 0,
       stage: 1,
       step: 'db:tournament_players',
       msInStep: 3_000,
@@ -240,6 +248,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
           getStalledEliminationSweep: (now: number) => ({
             msInFlight: 0,
             msBustWaiting: now - t0 + GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000,
+            msOldestKnockout: now - t0 + GameServer.STALLED_ELIMINATION_SWEEP_MS + 1_000,
             stage: 0,
             step: null,
             msInStep: 0,
@@ -280,6 +289,7 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
           getStalledEliminationSweep: () => ({
             msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
             msBustWaiting: 0,
+            msOldestKnockout: 0,
             stage: -1,
             step: null,
             msInStep: 0,

@@ -381,6 +381,10 @@ class StorageBackupTest(unittest.TestCase):
         late = [row(4, 128 * gib, 'academy-films'), row(5, 50 * gib, 'academy-films')]
         quiet = [row(d, gib // 20) for d in range(1, 90)]
         self.assertEqual(read([*late, *quiet], 72)['level'], 'ok')
+        # An upload every week is a pace, also on the days between two of them: 150 GiB in 23 days.
+        weekly = [row(d, 50 * gib, 'academy-films') for d in (4, 11, 18, 25)]
+        self.assertEqual([read([*weekly, *quiet], 40 + n)['level'] for n in (200, 100, 32)],
+                         ['ok', 'warning', 'critical'])
         # Uploads that stop do not hide a host that fills for another reason.
         self.assertEqual([read(quiet, 40 + n)['level'] for n in (29, 6)], ['warning', 'critical'])
         # Under the floor there is no room, never a negative one.

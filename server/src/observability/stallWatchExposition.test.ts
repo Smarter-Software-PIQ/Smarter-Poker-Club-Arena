@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { GameServer } from '../GameServer.js';
 import { createRouter } from '../router.js';
 import { STALL_WATCH_FAMILIES, stallWatchExposition } from './stallWatchExposition.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 /**
  * The database stall watch reads /metrics/stall-watch every ten seconds
@@ -49,6 +51,50 @@ describe('GET /metrics/stall-watch', () => {
     for (const line of page.split('\n').slice(1).filter(Boolean))
       expect(STALL_WATCH_FAMILIES.has(line.split(/[{ ]/, 1)[0])).toBe(true);
     expect(page.length).toBeLessThan(8_000);
+  });
+
+  it('names a table whose dealing step never gets through, though its loop is alive', () => {
+    const { server } = engineWith([table(1, 4_000, { msInABlockedStep: 124_000 })]);
+    const page = server.getStallWatchMetrics();
+    expect(page).toContain('poker_fleet_tables_stalled 1');
+    expect(samples(page, 'poker_table_ms_since_progress')[0]).toMatch(/ 124000$/);
+  });
+
+  it('names a table whose last hand is still being saved', () => {
+    const { server } = engineWith([
+      table(1, 2_000, { settlementAgeMs: 65_000 }),
+      table(2, 2_000, { settlementAgeMs: 900 }),
+      table(3, 2_000, { settlementAgeMs: null }),
+    ]);
+    const page = server.getStallWatchMetrics();
+    expect(page).toContain('poker_fleet_tables_stalled 1');
+    expect(samples(page, 'poker_table_ms_since_progress')[0]).toMatch(/ 65000$/);
+  });
+
+  it('names a tournament table with no dealer, and never one of an event that is over', () => {
+    const now = Date.UTC(2027, 0, 1, 18, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const { server } = engineWith([table(1, 31_000)]);
+    const manager = (tableId: string, over: boolean) => ({
+      getTableIds: () => [tableId],
+      hasCommittedFinish: () => over,
+    });
+    Object.assign(server, {
+      tournamentEngines: new Map([
+        ['running', manager('dead', false)],
+        ['over', manager('done', true)],
+      ]),
+      stuckTournamentTableSince: new Map([
+        ['dead', now - 95_000],
+        ['done', now - 95_000],
+        ['just-now', now - 5_000],
+      ]),
+    });
+    const page = server.getStallWatchMetrics();
+    expect(page).toContain('poker_fleet_tables_stalled 2');
+    const named = samples(page, 'poker_table_ms_since_progress');
+    expect(named).toHaveLength(2);
+    expect(named[0]).toMatch(/table_id="dead",paused="0"\} 95000$/);
   });
 
   it('names stalled tables worst first, capped, with the uncapped count beside them', () => {

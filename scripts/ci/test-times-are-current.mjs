@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseVitestFileDurations } from '../ops/refresh-server-test-durations.mjs';
 import { parseVitestLog } from './client-test-seconds.mjs';
 import { ghApiText } from './lib/gh-text.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
 
 export const TITLE = 'Recorded test times are out of date';
 const LABEL = 'test-times-out-of-date';
@@ -113,7 +114,7 @@ export function keepIssue(body, gh) {
   return body ? (open ? 'updated' : 'opened') : open ? 'closed' : 'none';
 }
 
-function main([runId, head, flag]) {
+async function main([runId, head, flag]) {
   if (!/^\d+$/.test(runId ?? '') || !/^[0-9a-f]{40}$/.test(head ?? '')) {
     console.error('usage: test-times-are-current.mjs <run id> <commit of that run> [--issue]');
     return 3;
@@ -127,7 +128,7 @@ function main([runId, head, flag]) {
     });
   let body;
   try {
-    const { jobs } = JSON.parse(gh([`actions/runs/${runId}/jobs?per_page=100`]));
+    const jobs = await runJobs((path) => JSON.parse(gh([path])), runId);
     body = report(
       judge(jobs, {
         logOf: (id) => ghApiText(`repos/${repo}/actions/jobs/${id}/logs`),
@@ -151,4 +152,4 @@ function main([runId, head, flag]) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));

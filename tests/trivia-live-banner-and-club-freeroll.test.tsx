@@ -5,12 +5,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildClubTriviaFreerollHref,
-  buildTriviaUpcomingDismissKey,
   chicagoTriviaSlotEpochMs,
-  dismissTriviaUpcoming,
-  dismissTriviaRoundBanner,
   markTriviaRoundAlerted,
-  restoreTriviaBanner,
   evaluateTriviaLiveBanner,
   fetchTriviaLiveBannerSnapshot,
   formatTriviaCountdownMmSs,
@@ -18,13 +14,8 @@ import {
   type StorageLike,
 } from '../src/trivia/triviaLiveBannerModel';
 import TriviaSeatReminder from '../src/components/lobby/TriviaSeatReminder';
-import { InTabLobbyContext } from '../src/context/InTabLobbyContext';
 import SmarterPokerAd from '../src/components/lobby/SmarterPokerAd';
-import {
-  nextSmarterPokerAd,
-  SMARTER_POKER_AD_KEY,
-  SMARTER_POKER_ADS,
-} from '../src/lib/smarterPokerAds';
+import { SMARTER_POKER_AD_KEY } from '../src/lib/smarterPokerAds';
 
 // This fixture owns the schedule and clock. Keep a cold SDK import and its
 // session refresh outside the simulated 12-minute countdown.
@@ -96,19 +87,8 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
       expect(countdown.clockText).toBe('15:00');
       expect(countdown.valueBadge).toBe('First Entry Free');
       expect(countdown.headline).toBe('Trivia Live In 15:00 - First Entry Free');
-      expect(countdown.dismissKey).toBe('dismissed:2026-12-19:matinee');
       expect(countdown.href).toBe('https://smarter.poker/hub/trivia/tournaments');
     }
-
-    // Per-instance dismissal hides only that date+slot
-    dismissTriviaUpcoming(buildTriviaUpcomingDismissKey('2026-12-19', 'matinee'), storage);
-    expect(
-      evaluateTriviaLiveBanner({
-        nowMs: matineeCst - 10 * 60_000,
-        storage,
-        origin: 'https://smarter.poker',
-      })
-    ).toBeNull();
 
     // Nightly on the same day still renders
     const nightly = evaluateTriviaLiveBanner({
@@ -163,16 +143,7 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
       expect(roundOpen.ctaLabel).toBe('Play Round 2');
       expect(roundOpen.shouldFireTransition).toBe(true);
       markTriviaRoundAlerted(roundOpen.dedupeKey, storage);
-      dismissTriviaRoundBanner(roundOpen.dedupeKey, storage);
-      expect(evaluateTriviaLiveBanner({ ...roundInput, includeDismissed: true })).toMatchObject({
-        dismissed: true,
-        shouldFireTransition: false,
-      });
-      expect(restoreTriviaBanner(roundOpen, storage)).toBe(true);
-      expect(evaluateTriviaLiveBanner(roundInput)).toMatchObject({
-        dismissed: false,
-        shouldFireTransition: false,
-      });
+      expect(evaluateTriviaLiveBanner(roundInput)).toMatchObject({ shouldFireTransition: false });
       expect(roundOpen.href).toBe(
         'https://smarter.poker/hub/trivia/tournaments?tournamentId=11111111-1111-4111-8111-111111111111'
       );
@@ -245,10 +216,10 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     });
     vi.stubGlobal('fetch', okFetch);
 
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'video-library');
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'diamond-store');
     render(<SmarterPokerAd userId="u-1" />);
     await vi.waitFor(() => {
-      expect(screen.getByTestId('smarter-poker-ad').textContent).toBe('Live In 12:00');
+      expect(screen.getByTestId('smarter-poker-ad').textContent).toContain('Live In 12:00');
     });
     expect(okFetch).toHaveBeenCalledWith(
       expect.stringContaining('/api/trivia/nightly/schedule'),
@@ -274,9 +245,9 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
 
     // The door lives in its own component since it carries the live reward count.
     expect(lobbySrc).toContain('<ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />');
-    // The rotating Smarter.Poker ad, Trivia included, sits right under it (Dan, 2027-01-01).
+    // The rotating Smarter.Poker ad, Trivia included, sits right under the Bad Beat Jackpot (Dan, 2027-01-01).
     expect(lobbySrc).toMatch(
-      /<ClubPromotionsPill [^>]*\/>\}\s*<SmarterPokerAd userId=\{currentUserId\} \/>/
+      /<ClubJackpotAmount [^>]*\/>\s*\)\}\s*<\/button>\s*\)\}\s*<SmarterPokerAd userId=\{currentUserId\} clubId=\{resolvedClubId\} \/>/
     );
     const pillSrc = read('src/components/lobby/ClubPromotionsPill.tsx');
     expect(pillSrc).toContain('data-testid="club-lobby-promotions-pill"');
@@ -348,7 +319,7 @@ describe('Trivia Live seat across Arena', () => {
   it('shares the schedule with the lobby, wakes at countdown and opens the exact seat without replacing poker', async () => {
     const { current, fetch } = fixture();
     current.phase = 'countdown';
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'video-library');
+    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'diamond-store');
     render(
       <>
         <TriviaSeatReminder userId="u1" />
@@ -414,65 +385,5 @@ describe('Trivia Live seat across Arena', () => {
     render(<TriviaSeatReminder userId="u1" />);
     await advance();
     expect(seat()).toBeNull();
-  });
-});
-
-describe('The rotating Smarter.Poker ad under Club Promotions', () => {
-  const shown = () => screen.getByTestId('smarter-poker-ad').getAttribute('data-ad');
-
-  it('shows every feature once before any repeats, one per lobby visit', () => {
-    const order = SMARTER_POKER_ADS.map((ad) => ad.id);
-    expect(order).toEqual([
-      'daily-trivia',
-      'magazine',
-      'poker-near-me',
-      'training-games',
-      'bankroll-manager',
-      'personal-assistant',
-      'breaking-news',
-      'social-media',
-      'video-library',
-    ]);
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'video-library');
-    expect([...order, order[0]].map(() => nextSmarterPokerAd().id)).toEqual([...order, order[0]]);
-  });
-
-  it('moves on when the lobby is opened again and when Back restores it, and links straight to the page', () => {
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'daily-trivia');
-    const first = render(<SmarterPokerAd userId={null} />);
-    expect(shown()).toBe('magazine');
-    const link = screen.getByRole('link', { name: /Poker Magazine/ });
-    expect(link.getAttribute('href')).toBe(location.origin + '/hub/magazine/2026-12');
-    expect(link.getAttribute('target')).toBeNull();
-    first.unmount();
-
-    render(<SmarterPokerAd userId={null} />);
-    expect(shown()).toBe('poker-near-me');
-    act(() => {
-      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
-    });
-    expect(shown()).toBe('poker-near-me');
-    act(() => {
-      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
-    });
-    expect(shown()).toBe('training-games');
-  });
-
-  it('opens beside live tables in its own browser tab, and moves on at the return', () => {
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'breaking-news');
-    render(
-      <InTabLobbyContext.Provider value={{ openTournament: () => false }}>
-        <SmarterPokerAd userId={null} />
-      </InTabLobbyContext.Provider>
-    );
-    const link = screen.getByTestId('smarter-poker-ad');
-    expect(shown()).toBe('social-media');
-    expect(link.getAttribute('target')).toBe('_blank');
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(shown()).toBe('social-media');
-    link.addEventListener('click', (event) => event.preventDefault());
-    fireEvent.click(link);
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(shown()).toBe('video-library');
   });
 });

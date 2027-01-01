@@ -121,15 +121,16 @@ describe('a rebuilt event records its busts before it is rebuilt again', () => {
     expect(server.stalledSweepUncuredHandoffs.has(EVENT)).toBe(true);
   });
 
-  it('the bust stage stamps every bust it records', () => {
+  it('the bust stage stamps every bust it records, and a pass that recorded nobody stamps nothing', () => {
     const source = readFileSync(
       new URL('./TournamentManagerEliminations.ts', import.meta.url),
       'utf8'
     );
-    const at = source.indexOf('const recordBustProgress = (): void => {');
+    const at = source.indexOf('const noteBustResolved = (userId: string): void => {');
     expect(at).toBeGreaterThan(0);
     expect(source.slice(at, source.indexOf('};', at))).toContain(
-      'this.lastBustRecordedAtMs = now;'
+      'this.lastBustRecordedAtMs = Date.now();'
     );
+    expect(source.split('this.lastBustRecordedAtMs =')).toHaveLength(2);
   });
 });

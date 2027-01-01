@@ -124,3 +124,15 @@ export function installHandWatch(db: OwnerAlertRoute) {
     ALTER TABLE public.hand_history ADD COLUMN id uuid DEFAULT gen_random_uuid(), ADD COLUMN table_id uuid, ADD COLUMN cadence jsonb, ADD COLUMN engine_build text;`);
   db.sql(`${fixture('fn_ca_hand_gap_watch.2a12d24e.sql')};`);
 }
+
+/** The checks money findings come from, and the installed sweep whose queries are read again. */
+export function installMoneyChecks(db: OwnerAlertRoute) {
+  db.sql(fixture('money-check-stubs.sql'));
+  db.sql(
+    cut(
+      migration('20261231052454_'),
+      'CREATE OR REPLACE FUNCTION public.fn_ca_conservation_sweep()',
+      '$function$;'
+    )
+  );
+}
