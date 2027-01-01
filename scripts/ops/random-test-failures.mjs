@@ -9,20 +9,29 @@
  * The hourly audit asks the same question by itself: scripts/ci/pipeline-watch.mjs.
  */
 import { execFileSync } from 'node:child_process';
+import { ghApiText } from '../ci/lib/gh-text.mjs';
+import { runJobs } from '../ci/lib/run-jobs.mjs';
 import { pathToFileURL } from 'node:url';
 
 const REPO = 'repos/Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 /** Jobs that only repeat what another job said. */
 const REPEATS =
-  /^(?:What this run verified|End this run|Client Unit Tests \(|Server Engine \(|CSS Beat E2E|TypeScript Check)/;
+  /^(?:Draft run of|What this run verified|End this run|Client Unit Tests \(|Server Engine \(|CSS Beat E2E|TypeScript Check)/;
 
 /** Jobs that failed in one attempt and passed in the next. */
 export function byChance(first, second) {
   const later = new Map(second.map((job) => [job.name, job.conclusion]));
+  // Without shards that job is the tests of a simple change, and repeats nobody.
+  const repeats = (name) =>
+    REPEATS.test(name) &&
+    !(
+      name === 'Client Unit Tests (vitest)' &&
+      !first.some((job) => /^Client Unit Tests shard \d/.test(job.name))
+    );
   return first.filter(
     (job) =>
       ['failure', 'timed_out'].includes(job.conclusion) &&
-      !REPEATS.test(job.name) &&
+      !repeats(job.name) &&
       later.get(job.name) === 'success'
   );
 }
@@ -41,12 +50,8 @@ export function whatFailed(log) {
   return [...new Set(tests.length ? tests : errors)].slice(0, 3).map((line) => line.slice(0, 200));
 }
 
-const ask = (path) =>
-  execFileSync('gh', ['api', `${REPO}/${path}`], {
-    encoding: 'utf8',
-    maxBuffer: 1 << 29,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+// The shared reader: a job log is not JSON, and the hosted gh refuses its colour codes.
+const ask = (path) => ghApiText(`${REPO}/${path}`, execFileSync, { maxBuffer: 1 << 29 });
 /** One read among hundreds that GitHub answers with a 5xx does not lose the list. */
 const gh = (path) => {
   try {
@@ -57,11 +62,10 @@ const gh = (path) => {
   }
 };
 
-function main(argv) {
+async function main(argv) {
   const days = Number(argv[argv.indexOf('--days') + 1]) || 3;
   const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19) + 'Z';
-  const jobs = (run, attempt) =>
-    JSON.parse(gh(`actions/runs/${run}/attempts/${attempt}/jobs?per_page=100`)).jobs;
+  const jobs = (run, attempt) => runJobs((path) => JSON.parse(gh(path)), run, attempt);
   const seen = new Map();
   let again = 0;
   let unread = 0;
@@ -74,10 +78,10 @@ function main(argv) {
     for (const run of runs.filter((one) => one.run_attempt > 1)) {
       again += 1;
       for (let attempt = 1; attempt < run.run_attempt; attempt += 1)
-        for (const job of byChance(jobs(run.id, attempt), jobs(run.id, attempt + 1))) {
+        for (const job of byChance(await jobs(run.id, attempt), await jobs(run.id, attempt + 1))) {
           let said;
           try {
-            said = whatFailed(gh(`actions/jobs/${job.id}/logs`));
+            said = whatFailed(ghApiText(`${REPO}/actions/jobs/${job.id}/logs`));
           } catch {
             unread += 1;
           }
@@ -96,7 +100,7 @@ function main(argv) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (error) {
     const why = String(error.stderr || error.message).split('\n')[0];
     console.error(`Could not tell: GitHub did not answer (${why}).`);

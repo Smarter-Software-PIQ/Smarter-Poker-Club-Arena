@@ -1,4 +1,6 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { ConnectedMission } from './ConnectedMission';
+import { PersonalMission } from './PersonalMission';
 import { allDrills, type ConnectedTask } from './missionDrills';
 import { useState } from 'react';
 import { assetRoot, diamondsCopy, type Pilot, type PracticeTask } from './memberRewards';
@@ -84,6 +86,13 @@ const activities = {
     ],
   },
 };
+// Made from the player's own records. The server writes the question and checks the answer.
+const personal = {
+  hand: { title: 'Review Your Hand', art: 'replaypack' },
+  stats: { title: 'Check Your Statistics', art: 'sessionnotes' },
+  club: { title: 'Follow Your Club', art: 'watch' },
+};
+const isPersonal = (key: string): key is keyof typeof personal => key in personal;
 export function MissionBoard({
   state,
   busy,
@@ -107,7 +116,9 @@ export function MissionBoard({
   const count = tasks.filter((t) => t.step === t.goal).length;
   const active = tasks.find((t) => t.index === open && t.step < t.goal);
   const week = state.weeklyChests ?? 0;
-  const current = active && activities[active.activity].steps[active.step];
+  const own = active && isPersonal(active.activity) ? active : null;
+  const standing = active && !isPersonal(active.activity) ? activities[active.activity] : null;
+  const current = active && standing?.steps[active.step];
   const [choice, choose] = useState<{ step: number; move: 'Check' | 'Bet' } | null>(null);
   const result =
     active?.activity === 'practice' && choice?.step === active.step ? choice.move : null;
@@ -146,8 +157,10 @@ export function MissionBoard({
       )}
       {tasks.map((t) => {
         const linked = allDrills.find((drill) => drill.id === t.linked);
-        const a = activities[t.activity],
-          done = t.step === t.goal;
+        const a = isPersonal(t.activity) ? personal[t.activity] : activities[t.activity];
+        const done = t.step === t.goal;
+        // An activity this page is too old to draw is left out, never a broken page.
+        if (!a) return null;
         return (
           <div className="arena-ledger-row reward-task" key={t.index}>
             <img src={assetRoot + a.art + '.webp'} alt="" />
@@ -198,8 +211,16 @@ export function MissionBoard({
           </div>
         );
       })}
-      {active && current && (
-        <section className="mr-task arena-case" aria-label={activities[active.activity].title}>
+      {own && (
+        <PersonalMission
+          key={own.step}
+          task={own}
+          busy={busy}
+          answer={(choice) => advance(own, false, own.activity + ':' + own.step + ':' + choice)}
+        />
+      )}
+      {active && standing && current && (
+        <section className="mr-task arena-case" aria-label={standing.title}>
           <strong>{current[0]}</strong>
           <h3>{current[1]}</h3>
           {active.activity === 'practice' && !result && (

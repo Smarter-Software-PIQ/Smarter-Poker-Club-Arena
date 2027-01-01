@@ -1,0 +1,6 @@
+{
+  "_owner": "agent/names-checklist/owners-name-their-club -- 20270101163513_a_new_club_shows_its_owner_the_first_steps.sql. Installed by apply-merged-migration.yml on merge.",
+  "tables": [],
+  "functions": ["fn_club_first_steps"],
+  "columns": {}
+}

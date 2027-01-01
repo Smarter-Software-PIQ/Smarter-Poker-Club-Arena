@@ -57,6 +57,7 @@ again=q(MIG_P.read_text(),check=False)
 assert again.returncode!=0 and 'weekly_prep_shard_units_preimage_changed' in again.stderr and sigs()[SHARD_SIG]=='bb29caec19261452661e3c6c4ec3bbba',again.stderr[-600:]
 assert changed()==sorted(MIGRATED+['smarter_private.weekly_prep_shard']),changed()
 case('P1 fix: migration 20261110053814 installs whole on the production preimage, replaces only weekly_prep_shard (postimage md5 bb29caec, owner and ACL unchanged, its live proof true) and refuses a second install')
+if A.payout_monday==datetime.date(2027,1,4): exec((F/'year-boundary.py').read_text())
 pre=[first,all_jobs(8,1),all_jobs(9,29)]
 exec((F/'prep-fresh-calculator.py').read_text())
 exec((F/'prepared-plans.py').read_text())
@@ -239,3 +240,4 @@ case('a second pass of ticks after finalize (three more minutes, 11:30Z and 16:0
 
 exec((F/'released-scheduler.py').read_text())
 exec((F/'backlogged-weeks.py').read_text())
+exec((F/'union-first.py').read_text())

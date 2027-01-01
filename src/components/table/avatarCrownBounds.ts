@@ -288,6 +288,11 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'vip_yakuza@2x.webp': 0.079412,
 };
 
+/** Every table that draws head-and-shoulders portraits: six-max, nine-max,
+ * Spins and heads-up Sit & Go's. The same list as SeatSlot.css. */
+export const PORTRAIT_TABLE =
+  ".table-page:is([data-seats='6'],[data-seats='9'],.table-page--short-match)";
+
 /** Unknown/uploaded avatars keep their existing image-box boundary. */
 export function avatarCrownTop(source: string | null | undefined): number {
   const file = source && /\/avatars\/table\/([^/?#]+\.(?:webp|png))(?:[?#]|$)/.exec(source)?.[1];
@@ -296,10 +301,7 @@ export function avatarCrownTop(source: string | null | undefined): number {
 
 function renderedCrown(image: HTMLImageElement) {
   const top = avatarCrownTop(image.currentSrc || image.src);
-  return image.dataset.portrait &&
-    image.closest(".table-page:is([data-seats='6'],[data-seats='9'])")
-    ? Math.min(top, 0.012)
-    : top;
+  return image.dataset.portrait && image.closest(PORTRAIT_TABLE) ? Math.min(top, 0.012) : top;
 }
 
 /** Project the measured visible crown through the image's rendered scale. */
@@ -368,12 +370,24 @@ export function permanentAvatarFocusScale(_image: HTMLElement): number {
  * phone slot. Opponent normalization and persisted paint heights use the same
  * reference, so neither can cancel that ratio on a later layout. */
 export function nineSeatHeroArtRatio(page: HTMLElement, image: HTMLImageElement): number {
+  // Six chairs draw the bottom player at the reference's three quarters
+  // (SeatSlot.css --hero-art-ratio). Dividing it back out here keeps the side
+  // portraits at their own size instead of following him down.
+  const seat = image.closest('.seat-wrapper--hero .seat');
+  const drawn = seat
+    ? parseFloat(getComputedStyle(seat).getPropertyValue('--hero-art-ratio'))
+    : NaN;
+  const share = drawn > 0 ? drawn : 1;
+  if (page.dataset.seats === '6') return share;
+  // Spins and heads-up Sit & Go's: only the viewer's own slot is a third wider.
+  if (page.classList.contains('table-page--short-match') && drawn > 0)
+    return image.closest('.seat--hero') ? (4 / 3) * share : share;
   return !page.classList.contains('table-page--desktop-stage') &&
     page.dataset.seats === '9' &&
     (image.closest('.seat--hero .seat__avatar--bust') ||
       image.closest('.table-page--tournament .seat-wrapper--hero .seat__avatar--bust')) &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
-    ? 4 / 3
+    ? (4 / 3) * share
     : 1;
 }
 

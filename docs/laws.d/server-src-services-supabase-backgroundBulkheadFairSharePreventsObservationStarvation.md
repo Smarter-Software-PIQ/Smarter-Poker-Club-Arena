@@ -1,0 +1,3 @@
+# server/src/services/supabase/backgroundBulkheadFairSharePreventsObservationStarvation.law.test.ts
+
+`BackgroundDatabaseBulkhead` enforces dynamic per-tag fair-share isolation (`Math.min(sourceShare, Math.max(1, Math.floor(maxInFlight / distinctSources)))`) with starved-tag priority and round-robin dequeue across distinct waiting tags while keeping `BACKGROUND_DB_MAX_IN_FLIGHT = 4` and its wire ceiling compliant with the all-events wire ceiling law. When `opponent_hud_store` and `horse_own_public_history` saturate all 4 slots with deep backlogs, `horse_completed_hand_observation` and `horse_saved_profile_presence` are admitted fairly on the very next releases without starving into park timeouts.

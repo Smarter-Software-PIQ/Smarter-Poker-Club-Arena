@@ -366,6 +366,36 @@ async function requireCurrentOrSuperseded(receipt) {
   }
 }
 
+/* A SAVED RELEASE IS PROVED BY ITS SAVED BYTES (2026-12-30).
+   A full browser run keeps the release it started on (pinned-client-release.mjs),
+   but this proof still asked the public address. Shard 3 of run 52905285445 got
+   its machine after the next publish, held the right release, and was refused.
+   The receipt names the exact build-info bytes, so the saved copy proves itself;
+   production only has to have moved forward on main, both origins together. A
+   rollback, an unrelated revision or another copy is still refused. */
+export function savedReleaseProves(error, receipt, stamp, isMainDescendant) {
+  if (!(error instanceof RetainedOriginMovedError)) return null;
+  if (typeof stamp !== 'string' || hash(stamp) !== receipt.buildInfoSHA256) return null;
+  const shas = (error.observed ?? []).map((entry) => entry?.caSha);
+  const [now] = shas;
+  if (shas.length !== 2 || shas[1] !== now || !SHA.test(now ?? '')) return null;
+  return now !== receipt.runtimeSha && isMainDescendant(receipt.runtimeSha, now) ? now : null;
+}
+
+async function requireCurrentOrSaved(receipt, saved) {
+  try {
+    await settleRetainedOrigins(receipt, {
+      check: requireCurrentReceipt,
+      log: (line) => console.log(line),
+    });
+  } catch (error) {
+    const stamp = readFileSync(resolve(saved, 'build-info.json'), 'utf8');
+    const now = savedReleaseProves(error, receipt, stamp, gitIsMainDescendant);
+    if (!now) throw error;
+    console.log(`Production moved forward to ${now}; this run stays on its saved ${receipt.runtimeSha}.`);
+  }
+}
+
 /* A MOVED ORIGIN IS RE-ADMITTED, NOT REFUSED (2026-11-24).
    Admission reads the origin BEFORE this run takes the production lock;
    finalize reads it again INSIDE the lock. Any publish that commits in
@@ -739,7 +769,9 @@ async function main() {
     const receipt = readRetentionReceipt(readFileSync(args[2], 'utf8'), args[3], args[4], args[5]);
     if (receipt.runtimeSha !== args[0] || receipt.verificationSha !== args[1])
       throw new Error('Retained runtime harness does not match its receipt.');
-    await requireCurrentOrSuperseded(receipt);
+    const saved = process.env.CA_PINNED_CLIENT_RELEASE;
+    if (saved) await requireCurrentOrSaved(receipt, saved);
+    else await requireCurrentOrSuperseded(receipt);
   } else throw new Error('Unsupported runtime retention command.');
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

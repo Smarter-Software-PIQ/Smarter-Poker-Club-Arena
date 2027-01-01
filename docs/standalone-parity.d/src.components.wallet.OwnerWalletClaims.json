@@ -1,0 +1,8 @@
+{
+  "path": "src/components/wallet/OwnerWalletClaims.tsx",
+  "why": "Passes the union when the claim is on a union wallet.",
+  "standaloneGets": "The same screen and the same data, read from its own club instead of a union.",
+  "asks": {
+    "unionId": 2
+  }
+}

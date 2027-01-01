@@ -1,3 +1,4 @@
+/** @jsxImportSource ../../lib/rewardText */
 import { notifyRewardAppearanceChanged } from './useRewardAppearance';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
@@ -15,6 +16,7 @@ import {
   type RewardProgram,
 } from './memberRewards';
 import { MemberRewardCard } from './MemberRewardCard';
+import { rewardItemNames, useRewardLanguage } from '../../lib/rewardText/translate';
 import './memberRewards.css';
 
 export default function RewardGateway(props: {
@@ -51,6 +53,7 @@ function SignedInRewardGateway({
   initial?: RewardProgram;
 }) {
   /* A page wears the arena workspace. The entry dialog and the wallet's Earn panel keep their own. */
+  useRewardLanguage();
   const arena = Boolean(inline) && !onClose && !wallet;
   const [program, setProgram] = useState<RewardProgram | null>(initial || null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -110,6 +113,7 @@ function SignedInRewardGateway({
           initialProgram ?? (await rewardsRpc(member, lane, syncMissions ? 'sync' : 'status'));
         const art = next.program === 'daily_v1' ? await readCatalog() : null;
         if (active && count === version.current) {
+          if (art) rewardItemNames(art.index);
           setCatalog(art);
           recordProgram(next, !initialProgram && syncMissions);
         }

@@ -1,0 +1,11 @@
+{
+  "path": "src/utils/clubOpeningEligibility.ts",
+  "why": "A club in a union is opened by the union.",
+  "standaloneGets": "More: the opening checklist.",
+  "asks": {
+    "club.union_id": 2,
+    "resolvedUnionId": 2,
+    "resolvedUnionId !== undefined": 1,
+    "resolvedUnionId === null": 1
+  }
+}

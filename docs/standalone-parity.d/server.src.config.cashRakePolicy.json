@@ -1,0 +1,14 @@
+{
+  "path": "server/src/config/cashRakePolicy.ts",
+  "why": "Midway cash rake has a fixed price and a maximum (owner, 2026-10-21).",
+  "standaloneGets": "More: it sets its own rake and cap, and starts from the same 10 percent and 2.5 big blinds.",
+  "asks": {
+    "clubUnionId === MIDWAY_UNION_ID": 1,
+    "clubUnionId === null": 1,
+    "id: Midway Union": 1,
+    "scope === 'midway'": 1,
+    "scope === 'standalone'": 1,
+    "tableUnionId == null": 1,
+    "tableUnionId === MIDWAY_UNION_ID": 1
+  }
+}

@@ -534,6 +534,7 @@ function AgentCashoutContent({
     decisions.invalidate();
     setProcessing((prev) => new Set(prev).add(cashout.id));
     setError(null);
+    let escalated = false;
     try {
       const noticeId = await cashoutService.escalateCashout(cashout, user.id, current);
       if (!current()) return;
@@ -551,6 +552,7 @@ function AgentCashoutContent({
             : row
         )
       );
+      escalated = true;
       onCashoutProcessed?.();
     } catch (err) {
       if (current())
@@ -568,8 +570,10 @@ function AgentCashoutContent({
           next.delete(cashout.id);
           return next;
         });
-        queuedCashoutReload.current = false;
-        void loadCashouts();
+        if (escalated || (queuedCashoutReload.current && inFlightRef.current.size === 0)) {
+          queuedCashoutReload.current = false;
+          void loadCashouts();
+        }
       }
     }
   };
@@ -588,6 +592,7 @@ function AgentCashoutContent({
     decisions.invalidate();
     setProcessing((prev) => new Set(prev).add(cashout.id));
     setError(null);
+    let escalated = false;
     try {
       const res = await escalateCashoutUnionRescue(
         cashout.clubId,
@@ -612,6 +617,7 @@ function AgentCashoutContent({
             : row
         )
       );
+      escalated = true;
       onCashoutProcessed?.();
     } finally {
       inFlightRef.current.delete(cashout.id);
@@ -621,8 +627,10 @@ function AgentCashoutContent({
           next.delete(cashout.id);
           return next;
         });
-        queuedCashoutReload.current = false;
-        void loadCashouts();
+        if (escalated || (queuedCashoutReload.current && inFlightRef.current.size === 0)) {
+          queuedCashoutReload.current = false;
+          void loadCashouts();
+        }
       }
     }
   };

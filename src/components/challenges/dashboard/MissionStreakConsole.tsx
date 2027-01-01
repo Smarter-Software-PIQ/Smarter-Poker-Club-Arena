@@ -102,7 +102,7 @@ export function MissionStreakConsole({
               className={styles.buyFreezeBtn}
               onClick={onRequestFreeze}
               disabled={
-                buyingFreeze || economyBusy || diamondBalance < 5000 || streak.freezesAvailable >= 3
+                buyingFreeze || economyBusy || diamondBalance < 5000 || streak.nextFreezeIn === null
               }
               aria-describedby="freeze-action-hint"
               aria-haspopup="dialog"
@@ -112,7 +112,7 @@ export function MissionStreakConsole({
                 state={
                   buyingFreeze
                     ? 'pending'
-                    : economyBusy || diamondBalance < 5000 || streak.freezesAvailable >= 3
+                    : economyBusy || diamondBalance < 5000 || streak.nextFreezeIn === null
                       ? 'disabled'
                       : 'active'
                 }
@@ -120,12 +120,12 @@ export function MissionStreakConsole({
               />
               {buyingFreeze
                 ? 'Securing...'
-                : streak.freezesAvailable >= 3
+                : streak.nextFreezeIn === null
                   ? 'Freeze Vault Full'
                   : diamondBalance < 5000
                     ? 'Need More Diamonds'
                     : 'Buy Streak Freeze'}
-              {streak.freezesAvailable < 3 && (
+              {streak.nextFreezeIn !== null && (
                 <span className={styles.buttonPrice}>
                   <DiamondMark /> 5,000
                   <span className={styles.srOnly}>Diamonds</span>
@@ -133,7 +133,7 @@ export function MissionStreakConsole({
               )}
             </button>
             <small id="freeze-action-hint" className={styles.actionHint}>
-              {streak.freezesAvailable >= 3
+              {streak.nextFreezeIn === null
                 ? 'Use A Banked Freeze Before Buying Another.'
                 : diamondBalance < 5000
                   ? 'Requires 5,000 Spendable Diamonds.'

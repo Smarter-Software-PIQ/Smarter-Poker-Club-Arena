@@ -9,6 +9,7 @@
  */
 import { premiumFromBubbleFactor } from './IcmModel.js';
 import { tournamentContextRefusesItself } from './HorseTournamentPreflop.js';
+import { isTournamentStackPreservationFrameActive } from './HorseTournamentStackPreservation.js';
 import { payoutWeightOfPools } from './HorseTournamentUtility.js';
 import { onlyFirstPlaceIsPaid } from './TournamentBubbleFromPayout.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -514,10 +515,13 @@ export function computeMultiPlaceBubbleRiskFloor(input: {
   if (!t || t.satellite === true || isSinglePaidWinnerTakeAllStage(t)) return 0;
   const paidPlaces = fin(t.spotsPaid) ? Math.floor(t.spotsPaid) : 0;
   const playersRemaining = fin(t.playersLeft) ? Math.floor(t.playersLeft) : 0;
+  const maxBubbleRatio = isTournamentStackPreservationFrameActive()
+    ? 1.35
+    : MULTI_PLACE_BUBBLE_MAX_RATIO;
   if (
     paidPlaces < 2 ||
     playersRemaining <= paidPlaces ||
-    playersRemaining > Math.ceil(paidPlaces * MULTI_PLACE_BUBBLE_MAX_RATIO)
+    playersRemaining > Math.ceil(paidPlaces * maxBubbleRatio)
   ) {
     return 0;
   }
@@ -703,12 +707,15 @@ export function deductPkoBustCostFromBountyOverlay(input: {
   }
 
   const left = fin(t.playersLeft) ? Math.floor(t.playersLeft) : 0;
+  const pkoMaxRatio = isTournamentStackPreservationFrameActive()
+    ? 1.35
+    : MULTI_PLACE_BUBBLE_MAX_RATIO;
   const payJumpStage =
     t.nearBubble === true ||
     t.handForHand === true ||
     t.handForHandExpected === true ||
     t.inMoney === true ||
-    (left > 0 && left <= Math.ceil(paidPlaces * MULTI_PLACE_BUBBLE_MAX_RATIO));
+    (left > 0 && left <= Math.ceil(paidPlaces * pkoMaxRatio));
   if (!payJumpStage) {
     return input.rawOverlayChips;
   }

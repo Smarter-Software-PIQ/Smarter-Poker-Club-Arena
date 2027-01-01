@@ -64,11 +64,16 @@ on:
 # Only the disposable hero and spectator accounts can share a second FIFO.
 # Neither runs the shared fixtures. A spectator check waited 94 minutes
 # behind those fixtures (52696509416) and was obsolete before it started.
+# Both queues were renamed on 2026-12-30. The runs then waiting carry a title
+# the cleanup at the end of every run (retire-replaced-checks) cannot place, so
+# it could not start until about 37 of them had each taken a machine: 36 minutes
+# for 52852136789. They drain under the old name. Beside them stands at most one
+# run of the new one, and every job that opens an account holds its own lock.
 concurrency:
   group: >-
     ${{ github.event_name == 'repository_dispatch' &&
     (github.event.action == 'run-hero-celebration-proof' || github.event.action == 'run-desktop-table-layout-proof') &&
-    'club-arena-scoped-client-proof' || 'club-arena-public-client-window' }}
+    'club-arena-scoped-checks' || 'club-arena-browser-checks' }}
   cancel-in-progress: false
   queue: max
 
@@ -2114,12 +2119,16 @@ jobs:
           LIVE_SHA: ${{ steps.live.outputs.sha }}
         run: |
           # This account gets one first run. Align before it accepts Terms.
+          # A kept release is its own live release: without --build-info this
+          # suite asked the public address, moved on to the next publish and
+          # cost runs 52945779613 and 52959963382 their certificate.
           mkdir -p e2e-report
           report=e2e-report/first-run-iphone.json
           rm -f "$report.runtime"
           status=0
           node scripts/ci/recheck-superseded-failures.mjs --start "$report" \
-            --expected "$LIVE_SHA" -- tests/e2e/production-first-run-iphone.spec.ts \
+            --expected "$LIVE_SHA" ${CA_PINNED_CLIENT_RELEASE:+--build-info "$CA_PINNED_CLIENT_RELEASE/build-info.json"} \
+            -- tests/e2e/production-first-run-iphone.spec.ts \
             --project=webkit-first-run --reporter=line,json --workers=1 --retries=0 || status=$?
           read -r runtime < "$report.runtime" || exit 1
           [[ "$runtime" =~ ^[0-9a-f]{40}$ ]] || exit 1
@@ -5163,7 +5172,12 @@ jobs:
           # Neither lane can vouch for the other when their windows differ.
           # Only downgrade successes. A failing lane still opens its alert.
           if [[ "$WINDOW_ADVANCED" == true || ( -n "$BROWSER_SHA" && -n "$TABLE_SHA" && "$BROWSER_SHA" != "$TABLE_SHA" ) ]]; then
-            echo 'crossed=true' >> "$GITHUB_OUTPUT"
+            # `crossed` retires the whole run as superseded. A client suite kept
+            # on one release certified it whatever published meanwhile, so only a
+            # run whose client certified nothing may be retired (2026-12-30).
+            if [ "$CLIENT_NON_VERDICT" = 'true' ] || ! grep -Fxq 'success|Client browser verification' <<< "$LANES"; then
+              echo 'crossed=true' >> "$GITHUB_OUTPUT"
+            fi
             if grep -Fxq 'success|Client browser verification' <<< "$LANES"; then CLIENT_NON_VERDICT=true; fi
             if grep -Fxq 'success|Live-table and engine verification' <<< "$LANES"; then LIVE_TABLE_NON_VERDICT=true; fi
           fi

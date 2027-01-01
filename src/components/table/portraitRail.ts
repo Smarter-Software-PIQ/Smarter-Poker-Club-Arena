@@ -1,3 +1,5 @@
+import { phoneReferenceLayout } from './topChairRail';
+
 const pct = (n: number) => (100 * n).toFixed(3) + '%';
 function set(image: HTMLElement, name: string, value: string) {
   if (image.style.getPropertyValue(name) !== value) image.style.setProperty(name, value);
@@ -37,12 +39,30 @@ export function alignPortraitRail(scaler: HTMLElement) {
   if (!skin?.src) return;
   const rail = skin.getBoundingClientRect();
   if (!rail.width || !rail.height) return;
-  for (const image of scaler.querySelectorAll<HTMLElement>(
+  for (const image of scaler.querySelectorAll<HTMLImageElement>(
     '.seat-wrapper--cap .seat__avatar-img[data-portrait]'
   )) {
     const rect = image.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
 
+    // The embedded phone table starts below the tabs. Keep the crown inside
+    // that window without moving the seat or the rail's alpha mask. Desktop
+    // raises the head to the tab bar on purpose (useProtectedCardLayout).
+    const room = phoneReferenceLayout(window.innerWidth, window.innerHeight)
+      ? Math.max(0, viewport.top + 3 - rect.top)
+      : 0;
+    // Keep object-position in source percentages for the painted bounds
+    // shared by the game and its placement checks.
+    const overflow = (rect.width * image.naturalHeight) / image.naturalWidth - rect.height;
+    set(image, '--crown-inset', pct(overflow > 0 ? room / overflow : 0));
+    // Recess shoulders, never the player. Where a wider window stands the
+    // chair on the felt instead of the rail, the skin covers the whole
+    // portrait, so most of it must start above the table to be cut at all.
+    if (rail.top - rect.top < rect.height * 0.35) {
+      for (const name of ['--rail-mask', '--rail-size', '--rail-origin'])
+        image.style.removeProperty(name);
+      continue;
+    }
     set(image, '--rail-mask', 'url(' + JSON.stringify(skin.src) + ')');
     set(image, '--rail-size', pct(rail.width / rect.width) + ' ' + pct(rail.height / rect.height));
     set(

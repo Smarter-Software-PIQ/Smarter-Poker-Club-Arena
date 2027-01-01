@@ -51,8 +51,13 @@ import { reportError } from '../../utils/errorReporter';
 import { TournamentHourVpip } from './TournamentHourVpip';
 import { readCommittedTournamentBlinds } from '../../utils/committedTournamentBlinds';
 import { parseJsonCached } from '../../utils/parseJsonCached';
-import { compactChips, formatPrizeCentsAtUnit, moneySuffixAtUnit } from '../../utils/format';
-import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
+import {
+  compactChips,
+  formatBigBlinds,
+  formatPrizeCentsAtUnit,
+  moneySuffixAtUnit,
+} from '../../utils/format';
+import { displayTotalPool, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { titleCase } from '../../utils/titleCase';
 import {
   breakConsoleTitle,
@@ -106,6 +111,8 @@ export interface TournamentBreakScreenProps {
   addOnNotice?: { cost: number; chips: number; asset?: 'chips' | 'diamonds' };
   /** The owning table canvas, so the minimized clock never covers its action bar. */
   tableAnchorRef?: React.RefObject<HTMLElement | null>;
+  /** The table's chips / BB choice. Stacks follow it, at the blinds play resumes on. */
+  showStacksInBB?: boolean;
   breakTimeRemaining: number; // seconds
   /**
    * THE BREAK HAS TWO PHASES AND THE SCREEN MUST SAY WHICH (2026-08-27).
@@ -549,6 +556,18 @@ function safeWholeChips(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
 }
 
+/** The longest figure in a row, for the stylesheet to size the whole row by:
+ *  a long number is printed smaller, never broken onto a second line. */
+function longestFigure(...figures: string[]): React.CSSProperties {
+  return {
+    // "BB" is two capitals: as wide as four digits, so it is counted as four.
+    '--figure-chars': Math.max(
+      1,
+      ...figures.map((figure) => figure.length + (figure.endsWith('BB') ? 2 : 0))
+    ),
+  } as React.CSSProperties;
+}
+
 function TournamentBreakBrand() {
   return (
     <span className="break-screen__brand">
@@ -566,6 +585,7 @@ function TournamentBreakScreenImpl({
   isVisible,
   addOnNotice,
   tableAnchorRef,
+  showStacksInBB = false,
   breakTimeRemaining,
   phase = 'counting_down',
   heroHandLive = false,
@@ -1173,16 +1193,32 @@ function TournamentBreakScreenImpl({
   const topPlayers = topPlayersProp ?? currentFacts?.topPlayers ?? [];
   const myPlayer = myPlayerProp ?? currentFacts?.myPlayer;
   const rawPrizePool = prizePoolProp ?? currentFacts?.prizePool ?? 0;
-  const prizePool = Number.isFinite(rawPrizePool) && rawPrizePool >= 0 ? rawPrizePool : 0;
-  const avgStackBb = knownBigBlind ? Math.trunc(averageStack / bigBlind) : null;
+  const prizePool = wholePrizePool(rawPrizePool);
+  /* A stack in the table's own unit, and the same stack in the other one for the
+     line under it. Blinds, the prize pool and add-on chips are never stacks. */
+  const stacksInBB = showStacksInBB && knownBigBlind;
+  const stackFigure = (chips: number) =>
+    (stacksInBB && formatBigBlinds(chips, bigBlind)) || formatStack(chips);
+  const otherStackFigure = (chips: number) =>
+    stacksInBB ? `${formatStack(chips)} Chips` : (formatBigBlinds(chips, bigBlind) ?? 'N/A');
   const myPlayerStack =
     myPlayer && typeof myPlayer.stack === 'number' && Number.isFinite(myPlayer.stack)
       ? Math.max(0, Math.trunc(myPlayer.stack))
       : null;
-  const myPlayerBb =
-    knownBigBlind && myPlayerStack !== null ? Math.trunc(myPlayerStack / bigBlind) : null;
   const factsPending = Boolean(tournamentId) && currentFacts === null;
   const unknownValue = factsFailed ? 'N/A' : '...';
+  /* Every figure the card prints, spelled once: the row is sized by the
+     longest of them, so no number is ever broken onto a second line. */
+  const statFigures = [
+    factsPending && playersRemainingProp === undefined ? unknownValue : String(playersRemaining),
+    factsPending && averageStackProp === undefined ? unknownValue : stackFigure(averageStack),
+    factsPending && prizePoolProp === undefined ? unknownValue : formatStack(prizePool),
+  ];
+  const blindFigure = resumedBlinds
+    ? `${formatStack(resumedBlinds.smallBlind)} / ${formatStack(resumedBlinds.bigBlind)}`
+    : factsPending && !factsFailed
+      ? '...'
+      : 'N/A';
   /* THE TALLY FOLLOWS THE PLAYER OFF THE CARD (Dan 2026-11-11): "IT SHOULD BE
      DISPLAYING THE REAL TIME TALLY OF ADD ONS ON THE TABLE IF YOU CLOSE THE
      POP UP." The purchase feed and standings reads above stay live while the
@@ -1191,6 +1227,13 @@ function TournamentBreakScreenImpl({
   const addOnsTakenDisplay = currentFacts
     ? currentFacts.addOnsTaken.toLocaleString('en-US')
     : unknownValue;
+  const addOnFigures = addOnNotice
+    ? [
+        Number.isFinite(addOnNotice.cost) ? addOnNotice.cost.toLocaleString('en-US') : '--',
+        formatStack(addOnNotice.chips),
+        addOnsTakenDisplay,
+      ]
+    : [];
   const countingDown = phase === 'counting_down';
   const safeBreakTimeRemaining =
     typeof breakTimeRemaining === 'number' && Number.isFinite(breakTimeRemaining)
@@ -1607,17 +1650,14 @@ function TournamentBreakScreenImpl({
                 </span>
                 <span
                   className="break-screen__blind-value"
+                  style={longestFigure(blindFigure)}
                   title={
                     resumedBlinds
                       ? `${resumedBlinds.smallBlind.toLocaleString('en-US')} / ${resumedBlinds.bigBlind.toLocaleString('en-US')}`
                       : undefined
                   }
                 >
-                  {resumedBlinds
-                    ? `${formatStack(resumedBlinds.smallBlind)} / ${formatStack(resumedBlinds.bigBlind)}`
-                    : factsPending && !factsFailed
-                      ? '...'
-                      : 'N/A'}
+                  {blindFigure}
                 </span>
                 {resumedBlinds &&
                 typeof resumedBlinds.ante === 'number' &&
@@ -1633,6 +1673,7 @@ function TournamentBreakScreenImpl({
             {addOnNotice && (
               <div
                 className="break-screen__stats break-screen__stats--addon"
+                style={longestFigure(...addOnFigures)}
                 aria-label="Add-On Details"
               >
                 <div className="break-screen__stat">
@@ -1791,14 +1832,10 @@ function TournamentBreakScreenImpl({
                 : 'Play Resumes Automatically'}
             </p>
 
-            <div className="break-screen__stats">
+            <div className="break-screen__stats" style={longestFigure(...statFigures)}>
               <div className="break-screen__stat">
                 <span className="break-screen__stat-label">Players</span>
-                <span className="break-screen__stat-value">
-                  {factsPending && playersRemainingProp === undefined
-                    ? unknownValue
-                    : playersRemaining}
-                </span>
+                <span className="break-screen__stat-value">{statFigures[0]}</span>
               </div>
               <div className="break-screen__stat">
                 <span className="break-screen__stat-label">Avg Stack</span>
@@ -1810,9 +1847,7 @@ function TournamentBreakScreenImpl({
                       : averageStack.toLocaleString('en-US')
                   }
                 >
-                  {factsPending && averageStackProp === undefined
-                    ? unknownValue
-                    : formatStack(averageStack)}
+                  {statFigures[1]}
                 </span>
               </div>
               <div className="break-screen__stat">
@@ -1825,9 +1860,7 @@ function TournamentBreakScreenImpl({
                       : prizePool.toLocaleString('en-US')
                   }
                 >
-                  {factsPending && prizePoolProp === undefined
-                    ? unknownValue
-                    : formatStack(prizePool)}
+                  {statFigures[2]}
                 </span>
               </div>
             </div>
@@ -1844,7 +1877,7 @@ function TournamentBreakScreenImpl({
                   title={myPlayerStack !== null ? myPlayerStack.toLocaleString('en-US') : undefined}
                 >
                   <span className="break-screen__hero-label">Your Stack</span>
-                  {myPlayerStack !== null ? formatStack(myPlayerStack) : '--'}
+                  {myPlayerStack !== null ? stackFigure(myPlayerStack) : '--'}
                 </span>
               </div>
             )}
@@ -1867,11 +1900,7 @@ function TournamentBreakScreenImpl({
                   <span className="break-screen__stat-sub">
                     {factsPending && averageStackProp === undefined
                       ? 'Chips'
-                      : !knownBigBlind
-                        ? 'N/A'
-                        : avgStackBb !== null
-                          ? `${avgStackBb.toLocaleString('en-US')} BB`
-                          : '--'}
+                      : otherStackFigure(averageStack)}
                   </span>
                 </div>
                 <div>
@@ -1887,12 +1916,11 @@ function TournamentBreakScreenImpl({
                     Your Rank: #{Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}{' '}
                     Of {playersRemaining}
                   </span>
-                  <span className="break-screen__stat-sub" aria-label="Your Stack In Big Blinds">
-                    {!knownBigBlind
-                      ? 'N/A'
-                      : myPlayerBb !== null
-                        ? `${myPlayerBb.toLocaleString('en-US')} BB`
-                        : '--'}
+                  <span
+                    className="break-screen__stat-sub"
+                    aria-label={stacksInBB ? 'Your Stack In Chips' : 'Your Stack In Big Blinds'}
+                  >
+                    {myPlayerStack !== null ? otherStackFigure(myPlayerStack) : '--'}
                   </span>
                 </div>
               )}
@@ -1978,7 +2006,9 @@ function TournamentBreakScreenImpl({
               <section className="break-screen__leaders" aria-label="Chip Leaders">
                 <div className="break-screen__leader-heading">
                   <h2 className="break-screen__section-title">Chip Leaders</h2>
-                  <span className="break-screen__stat-sub">Chips</span>
+                  <span className="break-screen__stat-sub">
+                    {stacksInBB ? 'Big Blinds' : 'Chips'}
+                  </span>
                 </div>
                 <ol className="break-screen__leader-list">
                   {topPlayers.length > 0 ? (
@@ -2009,7 +2039,7 @@ function TournamentBreakScreenImpl({
                           }
                         >
                           {Number.isFinite(player.stack)
-                            ? formatStack(Math.trunc(player.stack))
+                            ? stackFigure(Math.trunc(player.stack))
                             : '--'}
                         </span>
                       </li>

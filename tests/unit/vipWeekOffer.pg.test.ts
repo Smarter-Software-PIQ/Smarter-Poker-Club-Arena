@@ -310,6 +310,9 @@ it('shows the card when the week runs out, once each time, and to nobody else', 
     for (const [, proof] of readFileSync(MONTH, 'utf8').matchAll(/^-- @live-proof: (.+)$/gm))
       expect(sql(`SELECT ${proof}`), proof).toBe('t');
     const LAUNCH = '2026-12-24 00:00 America/Chicago';
+    // The moments below are fixed dates, so the free week must have opened before them, not 60 days
+    // before whatever day this runs: a year on, it had "not opened yet" and the answer was week_off.
+    sql(`UPDATE public.vip_trial_program SET opened_at = '${LAUNCH}'`);
     /** Asked at a moment after launch: this proof must not depend on the day it runs. */
     const dueAt = (id: string, at = '2027-01-10 12:00+00') =>
       sql(

@@ -17,5 +17,9 @@
       "populations": "refuted"
     },
     "OMAHA_EV_VALUE_SHARE": "VALUE REGION: the share of all holdings (strongest first) the bettor bets for value at this size"
+  },
+  "rules": {
+    "OMAHA_FIVE_SIX_CARD_BIG_BET_MAX_BLUFF_SHARE": "design ceiling (0.34) on 5/6-card Omaha non-core bluff share facing >=0.65 pot bets or raises under W8E nut-density calibration",
+    "OMAHA_STRUCTURAL_FOLD_MIN_PRICE": "minimum true pot-odds floor (0.20, strictly above TOKEN_CALL_PRICE 0.15) before W8E structural bluff-catch vetoes preserve a standing reference fold"
   }
 }

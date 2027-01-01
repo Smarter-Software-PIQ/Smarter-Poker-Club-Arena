@@ -84,10 +84,9 @@ import { flattenRepeats } from '../lib/notificationRepeats';
 import {
   categoriseNotification,
   formatNotificationDisplayText,
-  isInAppClubArenaRoute,
   isSameSmarterPokerHost,
   resolveOperationalResolutionStatus,
-  stripClubArenaBasePrefix,
+  notificationArenaRoute,
   type NotificationGlyph,
 } from '../lib/notificationDisplay';
 import '../components/ops/ArenaOps.css';
@@ -1248,17 +1247,9 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         return;
       }
 
-      const strippedArenaPath = stripClubArenaBasePrefix(path);
-      if (strippedArenaPath !== null) {
-        // Strip the basename on an exact segment boundary — react-router re-applies it.
-        navigate(strippedArenaPath);
-        return;
-      }
-      if (isInAppClubArenaRoute(path)) {
-        navigate(path);
-        return;
-      }
-      leaveForHub(path);
+      const arenaRoute = notificationArenaRoute(path, n.data);
+      if (arenaRoute !== null) navigate(arenaRoute);
+      else leaveForHub(path);
     },
     [markAsRead, navigate]
   );

@@ -14,10 +14,18 @@
  *                            it, and each pull request is told once, in a comment.
  *   TestFailsByChance        a test failed and then passed on the same commit.
  *                            One row per test. scripts/ops/random-test-failures.mjs.
- *   PullRequestsLeftRed      red or conflicting, and nobody has pushed or written
- *                            for two hours. One list; a head is announced once.
+ *   PullRequestsLeftRed      red, conflicting, or passing with nobody to merge it, and
+ *                            nobody has pushed or written for two hours. One list; a
+ *                            head is announced once. The whole list is one issue:
+ *                            waiting-pull-requests.mjs.
+ *   PipelineIsSlower         a week is clearly slower than the week before it. Each
+ *                            day's figures are one issue: speed-line.mjs.
  *   ClientPublicationIsSlow  a merge is not live after 20 minutes and nothing
  *                            newer is either.
+ *   WorkflowRedOnMain        a workflow fails or never answers on main itself. The
+ *                            detector is check-main-is-green.mjs; its issue carries
+ *                            the job, step and error, and this makes each an alert,
+ *                            again every day it stays red (2026-12-31).
  *
  * WHAT DOES NOT COUNT, for the first one:
  *   - one pull request, however often it fails;
@@ -26,11 +34,16 @@
  *   - a pull request that changes the failing test itself;
  *   - a run that passed when it was started again: only a run's last answer is read;
  *   - a test known to fail by chance, until a third pull request fails it;
- *   - a test that as many unrelated pull requests pass on the same main.
+ *   - a test that as many unrelated pull requests pass on the same main. A run whose
+ *     log GitHub could not give counts as one that may have passed it (2027-01-01).
  *
- * It only watches. It starts, retries, merges, closes and publishes nothing. The
+ * It only watches. It starts, retries, merges, closes and publishes nothing; what it
+ * writes is one comment and its own issues (lib/one-issue.mjs). The
  * state is the alert rows themselves (public.fn_record_operational_alert, which
  * never rewrites a payload), so an answer it could not read changes nothing.
+ *
+ * The hourly run also says when the monthly practice of the client undo is due
+ * (undo-practice.mjs); another job, which can reach nothing, runs it.
  *
  * Run:  DATABASE_URL=... node scripts/ci/pipeline-watch.mjs event    a pull request's CI ended
  *       DATABASE_URL=... node scripts/ci/pipeline-watch.mjs hourly
@@ -39,17 +52,26 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { byChance } from '../ops/random-test-failures.mjs';
 import { newestRunPerWorkflow } from './check-open-prs-are-green.mjs';
+import { ghApiTextLater } from './lib/gh-text.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
+import { factsIn } from './lib/redWorkflowFacts.mjs';
 import { clean, fileOf, testsInALog } from './lib/testsInALog.mjs';
+import { MAIN_HEALTH_READER_LABEL } from './lib/workflowVerdicts.mjs';
 import { CLOSED, FLEET_TASK_ID } from './merge-window-watch.mjs';
 import { publisherJobKey } from './publisher-job-identity.mjs';
 import { liveInstant } from './push-to-live-record.mjs';
+import { issueRequest, readIssue, stateOf, writeIssue } from './lib/one-issue.mjs';
+import { each, patiently } from './lib/patiently.mjs';
+import * as speed from './speed-line.mjs';
+import * as practice from './undo-practice.mjs';
+import * as waiting from './waiting-pull-requests.mjs';
 
 export const ALERTS = Object.freeze({
   main: { source: 'club-arena.pipeline.main', name: 'MainBreaksPullRequests', severity: 'warning' },
@@ -60,6 +82,12 @@ export const ALERTS = Object.freeze({
     name: 'ClientPublicationIsSlow',
     severity: 'warning',
   },
+  slower: { source: 'club-arena.pipeline.speed', name: 'PipelineIsSlower', severity: 'warning' },
+});
+export const RED_WORKFLOW = Object.freeze({
+  source: 'club-arena.pipeline.red-workflow',
+  name: 'WorkflowRedOnMain',
+  severity: 'warning',
 });
 export const UNKNOWN = 3;
 /**
@@ -108,9 +136,11 @@ export function related(a, b) {
 /**
  * What main breaks. `runs`: { pr, main, failed, ran, commits, files }, each the
  * last answer of one CI run. `history`: commits of main, newest first, { sha, title }.
+ * `unread`: how many runs could not be read. Each may have passed the test, so main is
+ * named only when that could not change the answer.
  * Answers: [{ files, tests, prs, oldest, newest, after, suspects }], one per cause.
  */
-export function whatMainBreaks({ runs, history, chance = new Set() }) {
+export function whatMainBreaks({ runs, history, chance = new Set(), unread = 0 }) {
   const place = new Map(history.map(({ sha }, i) => [sha, history.length - i]));
   const placed = runs.filter((run) => place.has(run.main));
   const on = (run) => place.get(run.main);
@@ -126,7 +156,7 @@ export function whatMainBreaks({ runs, history, chance = new Set() }) {
     // Vitest names a passing file, Playwright a passing case.
     const passed = others.filter((run) => run.ran.includes(test) || run.ran.includes(file));
     const passing = passed.filter((run) => on(run) >= oldest && !prs.includes(run.pr));
-    if (unique(passing.map((run) => run.pr)).length >= prs.length) continue;
+    if (unique(passing.map((run) => run.pr)).length + unread >= prs.length) continue;
     const after = Math.max(0, ...passed.map(on).filter((p) => p < oldest));
     const seen = byFile.get(file) ?? { files: [file], tests: [], runs: [], oldest, after: 0 };
     seen.tests.push(test);
@@ -250,7 +280,8 @@ export function decideLeftRed({ left, told, open }) {
       key: `left-red:${digest.slice(0, 32)}`,
       payload: {
         pull_requests: left.map((pr) => ({ ...pr, new: fresh.includes(pr) })),
-        effect: 'nobody has pushed to or written on these for two hours; each is red or conflicts',
+        effect:
+          'nobody has pushed to or written on these for two hours; each is red, conflicts, or passes and waits for somebody to merge it',
         claim_first:
           'node scripts/agents/claim-branch.mjs claim --branch <branch> --feature "PR <number>" --pr <number>; refused means another agent has it (docs/BRANCH-CLAIMS.md)',
       },
@@ -351,49 +382,86 @@ export function decideChance({ seen, rows }) {
   return out;
 }
 
+// -- 5. A workflow that is red on main itself ----------------------------------
+
+const episode = ({ workflow, kind, event }) => [workflow, kind, event ?? ''].join('|');
+
+/**
+ * One alert for each workflow the detector names, open until it is named no more.
+ * An alert somebody closed while the workflow stays red comes back a day later.
+ * `rows`: every firing row of the last 30 days; `open`: the ones nobody has closed.
+ */
+export function decideRedWorkflows({ facts, rows, open, now }) {
+  const named = new Set(facts.map(episode));
+  const resolve = open.filter(({ payload }) => !named.has(episode(payload)));
+  const fire = [];
+  for (const fact of facts) {
+    if (open.some(({ payload }) => episode(payload) === episode(fact))) continue;
+    const last = Math.max(
+      ...rows
+        .filter(({ payload }) => episode(payload) === episode(fact) && payload.since === fact.since)
+        .map((row) => at(row.last_received_at))
+    );
+    if (now - last < 24 * HOUR) continue;
+    const digest = createHash('sha256').update(episode(fact)).digest('hex').slice(0, 24);
+    const day = Number.isFinite(last) ? `:${new Date(now).toISOString().slice(0, 10)}` : '';
+    fire.push({
+      key: `red-workflow:${digest}:${fact.since}${day}`,
+      payload: {
+        ...fact,
+        effect:
+          fact.kind === 'starved'
+            ? 'it keeps starting on main and is always ended before it answers: whatever it checks is unchecked'
+            : 'it fails on main itself: whatever it checks or does is not checked or done',
+        fix: 'read `why`, run `look`, repair the cause on main; `again` asks the audit for a new answer',
+      },
+    });
+  }
+  return { resolve, fire };
+}
+
 // -- GitHub ------------------------------------------------------------------
 
 const run = promisify(execFile);
 const REPO = process.env.GITHUB_REPOSITORY || 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 
-async function gh(args) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return (await run('gh', ['api', ...args], { maxBuffer: 1 << 28, timeout: 60_000 })).stdout;
-    } catch (error) {
-      if (attempt === 3 || !/HTTP (5\d\d|429)|timeout|reset/i.test(String(error.stderr)))
-        throw error;
-      await new Promise((done) => setTimeout(done, 2000 * attempt));
-    }
-  }
-}
+const gh = (args) =>
+  patiently(
+    async () => (await run('gh', ['api', ...args], { maxBuffer: 1 << 28, timeout: 60_000 })).stdout
+  );
 export const github = {
   json: async (path) => JSON.parse(await gh([`repos/${REPO}/${path}`])),
-  text: (path) => gh([`repos/${REPO}/${path}`]),
+  any: async (path) => JSON.parse(await gh([path])),
+  /** A file of a branch as it is, of any size. */
+  raw: (path) => gh(['-H', 'Accept: application/vnd.github.raw', `repos/${REPO}/${path}`]),
+  // A log is not JSON: the hosted gh refuses its colour codes when it is asked the plain way.
+  text: (path) => patiently(() => ghApiTextLater(`repos/${REPO}/${path}`)),
   // Asking this costs none of them.
   requestsLeft: async () => JSON.parse(await gh(['rate_limit'])).resources.core.remaining,
   comment: (pr, body) =>
     gh(['-X', 'POST', `repos/${REPO}/issues/${pr}/comments`, '-f', `body=${body}`]),
+  issues: issueRequest(REPO),
 };
-
-/** At most eight requests at a time. */
-async function each(list, work) {
-  const out = new Array(list.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < list.length) {
-      const i = next++;
-      out[i] = await work(list[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(8, list.length) }, worker));
-  return out;
-}
+const HUB = 'Smarter-Poker/Smarter-Poker-World-Hub';
 
 const instant = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
 const ENDED_RED = ['failure', 'timed_out'];
 /** Jobs that only repeat what another job said. */
-const REPEATS = /^(What this run verified|End this run|CSS Beat E2E)/;
+const REPEATS = /^(Draft run of|What this run verified|End this run|CSS Beat E2E)/;
+
+const whyUnread = (error) =>
+  String(error?.stderr || error?.message || error)
+    .trim()
+    .split('\n')[0];
+
+/** A refusal from GitHub names neither the run nor the job, so the log is named here. */
+async function readLog(api, job) {
+  try {
+    return testsInALog(await api.text(`actions/jobs/${job.id}/logs`));
+  } catch (error) {
+    throw new Error(`the log of job ${job.id} (${clean(job.name)}): ${whyUnread(error)}`);
+  }
+}
 
 /** One CI run as `whatMainBreaks` reads it, or null when it belongs to no open pull request. */
 async function readRun(api, ci, wanted) {
@@ -401,9 +469,8 @@ async function readRun(api, ci, wanted) {
     (one) => one.state === 'open' && one.base.ref === 'main'
   );
   if (!pull) return null;
-  const { jobs } = await api.json(`actions/runs/${ci.id}/jobs?per_page=100`);
-  const logs = await each(jobs.filter(wanted), (job) => api.text(`actions/jobs/${job.id}/logs`));
-  const read = logs.map(testsInALog);
+  const jobs = await runJobs(api.json, ci.id);
+  const read = await each(jobs.filter(wanted), (job) => readLog(api, job));
   const failed = unique(read.flatMap((log) => log.failed));
   const [commits, files] = await Promise.all([
     api.json(`pulls/${pull.number}/commits?per_page=100`),
@@ -435,22 +502,36 @@ async function watchMain(api, store, now) {
     title: clean(commit.message.split('\n')[0]),
   }));
 
+  // One run GitHub cannot give hides only itself. On January 1, 2027 one missing log
+  // left every pull request of the next 19 minutes without an answer.
+  const unread = [];
+  let asked = 0;
+  const readOne = async (ci, wanted) => {
+    asked += 1;
+    try {
+      return await readRun(api, ci, wanted);
+    } catch (error) {
+      unread.push(ci.id);
+      console.log(`run ${ci.id} was not read, the next one asks again: ${whyUnread(error)}`);
+      return null;
+    }
+  };
   // One at a time: each asks for up to eight things at once itself.
   const read = [];
   for (const ci of red.filter(fresh)) {
-    const one = await readRun(api, ci, failedJob);
+    const one = await readOne(ci, failedJob);
     if (one?.failed.length) read.push(one);
   }
   const paged = (test) => open.some(({ payload }) => payload.files.includes(fileOf(test)));
   if (read.some((one) => one.failed.some((test) => !paged(test)))) {
     for (const ci of red.filter((one) => !fresh(one)).slice(0, RUNS_COMPARED)) {
-      const one = await readRun(api, ci, failedJob);
+      const one = await readOne(ci, failedJob);
       if (one?.failed.length) read.push(one);
     }
     const chance = new Set(
       (await store.recent(ALERTS.chance, now - CHANCE_REMEMBERED_MS)).map((r) => r.payload.test)
     );
-    for (const cause of whatMainBreaks({ runs: read, history, chance })) {
+    for (const cause of whatMainBreaks({ runs: read, history, chance, unread: unread.length })) {
       if (cause.files.every((file) => open.some((o) => o.payload.files.includes(file)))) continue;
       if (alreadyPaged(cause, open)) continue;
       const key = `main:${cause.oldest.slice(0, 12)}:${createHash('sha256').update(cause.files.join('|')).digest('hex').slice(0, 12)}:${Math.max(...read.map((one) => one.id))}`;
@@ -503,8 +584,7 @@ async function watchMain(api, store, now) {
   for (const ci of green) {
     const left = open.filter((alert) => !alert.isNew && !alert.done);
     if (left.length === 0) break;
-    const one = await readRun(
-      api,
+    const one = await readOne(
       ci,
       (job) => job.conclusion === 'success' && /tests?\b|beat|shard|engine/i.test(job.name)
     );
@@ -521,6 +601,8 @@ async function watchMain(api, store, now) {
       await store.resolve(ALERTS.main, alert, { proved_by: `#${one.pr} on main ${one.main}` });
     }
   }
+  // What was read is recorded first. More than a quarter unread is not an answer.
+  if (unread.length * 4 > asked) throw new Error(`${unread.length} of ${asked} runs were not read`);
 }
 
 async function watchPublications(api, store, now) {
@@ -530,7 +612,7 @@ async function watchPublications(api, store, now) {
   const runs = [];
   for (const one of all) {
     if (one.conclusion === 'cancelled') continue;
-    const { jobs } = await api.json(`actions/runs/${one.id}/jobs?per_page=100`);
+    const jobs = await runJobs(api.json, one.id);
     runs.push({
       id: one.id,
       sha: one.head_sha,
@@ -552,6 +634,21 @@ async function watchPublications(api, store, now) {
   if (fire) await store.fire(ALERTS.slow, fire.key, fire.payload);
 }
 
+/** What failed in one attempt of a run and passed in the next, on the same commit. */
+async function readAttempts(api, ci, seen) {
+  const attempts = [];
+  for (let n = 1; n <= ci.run_attempt; n += 1) attempts.push(await runJobs(api.json, ci.id, n));
+  for (let n = 1; n < attempts.length; n += 1)
+    for (const job of byChance(attempts[n - 1], attempts[n])) {
+      const { failed } = await readLog(api, job);
+      for (const test of failed.slice(0, 5)) {
+        const known = seen.get(test);
+        if (!(at(known?.failedAt) >= at(job.completed_at)))
+          seen.set(test, { failedAt: job.completed_at, url: job.html_url, run: ci.id });
+      }
+    }
+}
+
 async function watchChance(api, store, now) {
   const seen = new Map();
   const all = [];
@@ -562,24 +659,23 @@ async function watchChance(api, store, now) {
     all.push(...more);
     if (more.length < 100) break;
   }
-  const again = all.filter((one) => one.run_attempt > 1);
+  // One still running has no last answer yet, and GitHub fails to list the jobs of some of them.
+  const again = all.filter((one) => one.run_attempt > 1 && one.status === 'completed');
+  const unread = [];
   await each(again, async (ci) => {
-    const attempts = [];
-    for (let n = 1; n <= ci.run_attempt; n += 1)
-      attempts.push((await api.json(`actions/runs/${ci.id}/attempts/${n}/jobs?per_page=100`)).jobs);
-    for (let n = 1; n < attempts.length; n += 1)
-      for (const job of byChance(attempts[n - 1], attempts[n])) {
-        const { failed } = testsInALog(await api.text(`actions/jobs/${job.id}/logs`));
-        for (const test of failed.slice(0, 5)) {
-          const known = seen.get(test);
-          if (!(at(known?.failedAt) >= at(job.completed_at)))
-            seen.set(test, { failedAt: job.completed_at, url: job.html_url, run: ci.id });
-        }
-      }
+    try {
+      await readAttempts(api, ci, seen);
+    } catch (error) {
+      unread.push(ci.id);
+      console.log(`run ${ci.id} was not read, the next hour asks again: ${whyUnread(error)}`);
+    }
   });
   const rows = await store.recent(ALERTS.chance, now - 60 * 24 * HOUR);
   for (const { key, payload } of decideChance({ seen, rows }))
     await store.fire(ALERTS.chance, key, payload);
+  // What was read is recorded first. More than a quarter unread is not an answer.
+  if (unread.length * 4 > again.length)
+    throw new Error(`${unread.length} of ${again.length} runs were not read`);
 }
 
 /** Live branch claims (docs/BRANCH-CLAIMS.md): branch -> when it ends. */
@@ -596,31 +692,65 @@ async function claims(api, branches) {
   return new Map(read.map((claim) => [claim.branch, claim.expiresAt]));
 }
 
+/** GitHub works out whether a pull request merges when it is asked, and answers null until it knows. */
+async function readPull(api, number) {
+  const one = await api.json(`pulls/${number}`);
+  if (one.mergeable !== null) return one;
+  await new Promise((done) => setTimeout(done, 3000));
+  return api.json(`pulls/${number}`);
+}
+
+/** When every required check of a head passed. Two requests, so it is asked last. */
+async function readGreen(api, sha, statuses, required) {
+  const checks = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const { check_runs: more } = await api.json(
+      `commits/${sha}/check-runs?per_page=100&page=${page}`
+    );
+    checks.push(...more);
+    if (more.length < 100) break;
+  }
+  return waiting.greenSince({ required, checks, statuses });
+}
+
 async function watchLeftRed(api, store, now) {
-  const pulls = (
-    await api.json('pulls?state=open&base=main&sort=updated&direction=desc&per_page=100')
-  ).filter((pr) => !pr.draft && now - at(pr.updated_at) <= LEFT_WITHIN_MS);
+  const all = [];
+  for (let page = 1; page <= 10; page += 1) {
+    const more = await api.json(
+      `pulls?state=open&base=main&sort=updated&direction=desc&per_page=100&page=${page}`
+    );
+    all.push(...more);
+    if (more.length < 100) break;
+  }
+  const recent = (pr) => now - at(pr.updated_at) <= LEFT_WITHIN_MS;
+  const pulls = all.filter((pr) => !pr.draft && recent(pr));
+  const required = (await api.json('rules/branches/main'))
+    .filter(({ type }) => type === 'required_status_checks')
+    .flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
   const claimed = await claims(
     api,
     pulls.map((pr) => pr.head.ref)
   );
   const states = await each(pulls, async (pr) => {
     const [one, { workflow_runs: runs }, status, comments] = await Promise.all([
-      api.json(`pulls/${pr.number}`),
+      readPull(api, pr.number),
       api.json(`actions/runs?head_sha=${pr.head.sha}&per_page=100`),
       api.json(`commits/${pr.head.sha}/status?per_page=100`),
       api.json(`issues/${pr.number}/comments?per_page=100&since=${instant(now - LEFT_AFTER_MS)}`),
     ]);
     const own = runs.filter((ci) => ['pull_request', 'pull_request_target'].includes(ci.event));
     const red = newestRunPerWorkflow(own).filter((ci) => ENDED_RED.includes(ci.conclusion));
-    return {
+    const state = {
       pull: pr,
       red,
       draft: pr.draft,
-      conflict: one.mergeable === false,
+      held: waiting.isHeld(pr),
+      armed: Boolean(one.auto_merge),
+      conflict: one.mergeable === null ? null : one.mergeable === false,
       running: own.some((ci) => ci.status !== 'completed'),
       failing: [
-        ...red.map((ci) => clean(ci.name)),
+        // A workflow file that is no longer on main names its run after the pull request.
+        ...red.map((ci) => clean(ci.name === pr.title ? ci.path?.split('/').pop() : ci.name)),
         ...status.statuses
           .filter((s) => ['failure', 'error'].includes(s.state) && !WAITS.has(s.context))
           .map((s) => clean(s.context)),
@@ -635,36 +765,61 @@ async function watchLeftRed(api, store, now) {
       claimedUntil: claimed.get(pr.head.ref),
       updatedAt: pr.updated_at,
     };
+    // Asked only of one that nothing else already explains.
+    const sure = { ...state, greenSince: state.pushedAt };
+    if (waiting.isWaitingToMerge(sure, now, LEFT_AFTER_MS))
+      state.greenSince = await readGreen(api, pr.head.sha, status.statuses, required);
+    return state;
   });
-  const found = states.filter((pr) => isLeftRed(pr, now));
+  const isReady = (pr) => waiting.isWaitingToMerge(pr, now, LEFT_AFTER_MS);
+  const found = states.filter((pr) => isLeftRed(pr, now) || isReady(pr));
   const told = await store.recent(ALERTS.left, now - 2 * LEFT_WITHIN_MS);
   const before = new Set(told.flatMap(({ payload }) => (payload.pull_requests ?? []).map(headKey)));
   const left = [];
-  for (const { pull, red, conflict, failing, pushedAt } of found) {
+  const listed = [];
+  for (const state of found) {
+    const { pull, red, conflict, failing, pushedAt } = state;
+    const ready = isReady(state);
+    if (!state.held)
+      listed.push({
+        pr: pull.number,
+        title: pull.title,
+        branch: clean(pull.head.ref),
+        kind: ready ? 'ready' : conflict ? 'conflict' : 'red',
+        hours: waiting.hoursSince(ready ? state.greenSince : pushedAt, now),
+        failing,
+      });
     const row = {
       pr: pull.number,
       head: pull.head.sha,
       branch: clean(pull.head.ref),
       title: clean(pull.title),
       hours_since_push: Math.round((now - at(pushedAt)) / HOUR),
-      conflict,
+      conflict: conflict === true,
+      ...(ready ? { ready: true, passed_at: state.greenSince } : {}),
       failing,
     };
     if (!before.has(headKey(row))) {
       row.jobs = [];
       for (const ci of red.slice(0, 3)) {
-        const { jobs } = await api.json(`actions/runs/${ci.id}/jobs?per_page=100`);
+        const jobs = await runJobs(api.json, ci.id);
         for (const job of jobs.filter(failedJob).slice(0, 3)) {
-          const { failed } = testsInALog(await api.text(`actions/jobs/${job.id}/logs`));
           const step = job.steps?.find((s) => s.conclusion === 'failure')?.name;
-          row.jobs.push({ job: clean(job.name), step: clean(step), tests: failed.slice(0, 3) });
+          const said = { job: clean(job.name), step: clean(step) };
+          try {
+            row.jobs.push({ ...said, tests: (await readLog(api, job)).failed.slice(0, 3) });
+          } catch (error) {
+            // The head is announced once: it is told without its tests, never not at all.
+            row.jobs.push({ ...said, tests: [], unread: whyUnread(error) });
+          }
         }
       }
     }
     left.push(row);
   }
+  const ready = listed.filter(({ kind }) => kind === 'ready').length;
   console.log(
-    `${left.length} of ${pulls.length} pull requests of the last three days are left red`
+    `${left.length - ready} of ${pulls.length} pull requests of the last three days are left red, ${ready} pass and wait to be merged`
   );
   const { resolve: over, fire } = decideLeftRed({
     left,
@@ -674,6 +829,46 @@ async function watchLeftRed(api, store, now) {
   for (const alert of over)
     await store.resolve(ALERTS.left, alert, fire ? { replaced_by: fire.key } : {});
   if (fire) await store.fire(ALERTS.left, fire.key, fire.payload);
+
+  const old = all
+    .filter((pr) => !recent(pr) && !waiting.isHeld(pr))
+    .map((pr) => ({
+      pr: pr.number,
+      title: pr.title,
+      days: Math.floor((now - at(pr.updated_at)) / (24 * HOUR)),
+    }));
+  const held = all.flatMap((pr) => {
+    const why = waiting.whyHeldIsListed(pr, now);
+    if (!why) return [];
+    return [{ pr: pr.number, title: pr.title, hours: waiting.hoursSince(pr.created_at, now), why }];
+  });
+  console.log(`${held.length} held pull requests have nobody looking at them`);
+  await store.issue(api, {
+    label: waiting.LABEL,
+    issue: await readIssue(api.issues, waiting.LABEL),
+    title: waiting.TITLE,
+    body: waiting.waitingBody({ rows: listed, held, old, repo: REPO }),
+    open: listed.length + held.length + old.length > 0,
+  });
+}
+
+async function watchRedWorkflows(api, store, now) {
+  const issues = await api.json(
+    `issues?state=open&labels=${MAIN_HEALTH_READER_LABEL}&per_page=100`
+  );
+  const mine = issues.filter(
+    ({ user, pull_request: pull }) => !pull && user?.login === 'github-actions[bot]'
+  );
+  const read = mine.map(({ body }) => factsIn(body));
+  if (read.includes(null)) throw new Error('the main-health issue could not be read');
+  const { resolve: over, fire } = decideRedWorkflows({
+    facts: read.flat(),
+    rows: await store.recent(RED_WORKFLOW, now - 30 * 24 * HOUR),
+    open: await store.open(RED_WORKFLOW),
+    now,
+  });
+  for (const alert of over) await store.resolve(RED_WORKFLOW, alert, {});
+  for (const { key, payload } of fire) await store.fire(RED_WORKFLOW, key, payload);
 }
 
 async function expireUnseen(store, now) {
@@ -683,6 +878,62 @@ async function expireUnseen(store, now) {
         reason: 'no pull request failed them for 12 hours',
       });
 }
+
+/** Yesterday's line, and any day a run missed (speed-line.mjs). */
+async function watchSpeed(api, store, now) {
+  const issue = await readIssue(api.issues, speed.LABEL);
+  const kept = stateOf(issue);
+  const { total_count: queued } = await api.json('actions/runs?status=queued&per_page=1');
+  const measured = [];
+  const unread = [];
+  for (const day of speed.daysMissing(kept?.rows ?? [], now).slice(0, speed.DAYS_AT_ONCE)) {
+    try {
+      measured.push(await speed.measureDay(api, day, { repo: REPO, hub: HUB }));
+    } catch (error) {
+      unread.push(`${day}: ${String(error?.stderr || error?.message || error).trim()}`);
+    }
+  }
+  const state = speed.addLines(kept, { measured, waiting: queued, now });
+  const today = speed.dayOf(now);
+  const compared = speed.compareWeeks(state.rows, today);
+  for (const row of measured) console.log(`speed of ${row.day}: ${JSON.stringify(row)}`);
+  await store.issue(api, {
+    label: speed.LABEL,
+    issue,
+    title: speed.TITLE,
+    body: speed.speedBody({ ...state, compared }),
+    state,
+    open: true,
+  });
+  const { resolve: over, fire } = speed.decideSlower({
+    compared,
+    open: await store.open(ALERTS.slower),
+    today,
+  });
+  for (const alert of over) await store.resolve(ALERTS.slower, alert, { compared });
+  if (fire) await store.fire(ALERTS.slower, fire.key, fire.payload);
+  // What was read is written first. The next hour asks for the rest.
+  if (unread.length) throw new Error(`not measured: ${unread.join('; ')}`);
+}
+
+/** Says that the monthly drill is due, and opens its issue when 35 days pass without a pass. */
+async function watchUndoPractice(api, store, now) {
+  const issue = await readIssue(api.issues, practice.LABEL);
+  const state = stateOf(issue);
+  store.output('undo_due', String(practice.isDue(state, now)));
+  if (practice.isOverdue(state, now) && issue.state === 'closed')
+    await store.issue(api, {
+      label: practice.LABEL,
+      issue,
+      title: practice.TITLE,
+      body: practice.practiceBody(state, true),
+      state,
+      open: true,
+    });
+}
+
+/** Asked in the hourly run after the others: what these two learn is kept in an issue. */
+const KEPT_IN_ISSUES = [watchUndoPractice, watchSpeed];
 
 // -- The production alerts ---------------------------------------------------
 
@@ -734,6 +985,12 @@ export function alertStore(query, log = console.log) {
       await api.comment(pr, body);
       log(`told #${pr}`);
     },
+    issue: async (api, spec) => log(`${spec.label}: ${await writeIssue(api.issues, spec)}`),
+    output: (name, value) => {
+      log(`${name}: ${value}`);
+      if (process.env.GITHUB_OUTPUT)
+        appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+    },
   };
 }
 
@@ -745,17 +1002,21 @@ const dryStore = {
     console.log(`WOULD FIRE ${name} ${key}\n${JSON.stringify(payload, null, 1)}`),
   resolve: async ({ name }, { event_key: key }) => console.log(`WOULD RESOLVE ${name} ${key}`),
   say: async (_api, pr, body) => console.log(`WOULD TELL #${pr}\n${body}\n`),
+  issue: async (_api, { label, open, body }) =>
+    console.log(`WOULD WRITE ${label} (${open ? 'open' : 'closed'})\n${body}\n`),
+  output: (name, value) => console.log(`WOULD SAY ${name}=${value}`),
 };
 
 export const MODES = {
   event: [watchMain, watchPublications],
-  hourly: [expireUnseen, watchPublications, watchChance, watchLeftRed],
+  hourly: [expireUnseen, watchRedWorkflows, watchPublications, watchChance, watchLeftRed],
 };
 
 /** Each question is asked even when another could not be answered. */
 export async function watch(mode, { api = github, store, now = Date.now() }) {
   let clear = true;
-  for (const question of MODES[mode]) {
+  const questions = mode === 'hourly' ? [...MODES.hourly, ...KEPT_IN_ISSUES] : MODES[mode];
+  for (const question of questions) {
     try {
       if (question !== expireUnseen && (await api.requestsLeft()) < REQUESTS_LEFT_FOR_OTHERS)
         throw new Error(
@@ -764,10 +1025,7 @@ export async function watch(mode, { api = github, store, now = Date.now() }) {
       await (question === expireUnseen ? question(store, now) : question(api, store, now));
     } catch (error) {
       clear = false;
-      const why = String(error?.stderr || error?.message || error)
-        .trim()
-        .split('\n')[0];
-      console.log(`COULD NOT TELL (${question.name}): ${why}`);
+      console.log(`COULD NOT TELL (${question.name}): ${whyUnread(error)}`);
     }
   }
   return clear;

@@ -45,6 +45,8 @@ export interface Notification {
     | 'your_turn_reminder' // Bible V8 5.19: reminder after 5s inaction
     | 'time_bank_active' // Bible V8 5.20: time bank activated
     | 'tournament_starting' // PokerBros: tournament about to start
+    | 'leaderboard_prize' // a leaderboard prize was paid, or held for review
+    | 'leaderboard_reminder' // last day of a prize week, near a paid place
     | 'tournament_cash' // a place, bubble refund, seat or satellite cash was paid
     | 'hand_won'; // Bible V8 5.21: you won the pot
   title: string;
@@ -576,6 +578,9 @@ class NotificationServiceClass {
       case 'time_bank_active':
       case 'hand_won':
         return metadata.tableId ? `/table/${metadata.tableId}` : '/';
+      case 'leaderboard_prize':
+      case 'leaderboard_reminder':
+        return '/leaderboard';
       case 'tournament_cash':
         return metadata.tournament_id || metadata.tournamentId
           ? `/tournaments/${String(metadata.tournament_id ?? metadata.tournamentId)}`

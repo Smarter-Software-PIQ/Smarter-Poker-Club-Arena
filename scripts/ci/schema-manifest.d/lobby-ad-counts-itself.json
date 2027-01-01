@@ -1,0 +1,6 @@
+{
+  "_owner": "Migration 20270101190234 (the lobby ad counts itself); installed through apply-merged-migration after merge.",
+  "tables": [],
+  "functions": ["fn_lobby_ads", "fn_ad_change_needs_approval"],
+  "columns": {}
+}

@@ -4,8 +4,16 @@
     "AOF_TIGHTEN_PER_BB": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
     "BAR_CAP": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
     "COMMITTED_STACK_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "JAM_ISO_EARLY_POS_BUMP": "a Horse persona, style or pack dial chosen by design: positional holdemPreflopScore bump for early-position all-in isolation value",
+    "JAM_ISO_FLOOR_DEEP": "a commitment, eligibility or read threshold set by design: holdemPreflopScore ladder cutoff (AKo+, QQ+) for >18bb all-in isolation",
+    "JAM_ISO_FLOOR_MID_18BB": "a commitment, eligibility or read threshold set by design: holdemPreflopScore ladder cutoff (JJ+, AKo+) for 11..18bb all-in isolation",
+    "JAM_ISO_FLOOR_SHORT_11BB": "a commitment, eligibility or read threshold set by design: holdemPreflopScore ladder cutoff (AQs+, JJ+, AKo+) for 6..11bb all-in isolation",
+    "JAM_ISO_FLOOR_TINY_6BB": "a commitment, eligibility or read threshold set by design: holdemPreflopScore ladder cutoff (TT+, AQs+, AKo+) for <=6bb all-in isolation",
+    "JAM_ISO_MULTIWAY_STEP": "a Horse persona, style or pack dial chosen by design: per-extra-limper/caller holdemPreflopScore tightening step for all-in isolation",
     "OPEN_THRESH_BUTTON": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
-    "floorMul91": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents",
-    "ploCommitZoneOwn": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+    "OVERSIZE_OPEN_CALL_PER_UNIT": "a Horse persona, style or pack dial chosen by design: per-big-blind call-bar slope above a 5.5x oversize NLH open",
+    "OVERSIZE_OPEN_THREE_BET_BASE": "a commitment, eligibility or read threshold set by design: holdemPreflopScore ladder cutoff (TT+, AQs+, AKo+) facing a >=5.5x oversize NLH open",
+    "OVERSIZE_OPEN_THREE_BET_PER_UNIT": "a Horse persona, style or pack dial chosen by design: per-big-blind value-3-bet bar slope above a 5.5x oversize NLH open",
+    "floorMul91": "a Horse persona, style or pack dial chosen by design: how a Horse plays, not a claim about opponents"
   }
 }

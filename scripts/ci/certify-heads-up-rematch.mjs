@@ -83,6 +83,46 @@ export function certificationBrowser(name) {
   return { name: key, ...CERT_BROWSERS[key] };
 }
 
+/**
+ * A reserved player's browser, signed in before its first page opens, at the
+ * table. The sign-in used to be written from a signed-out lobby that was left
+ * while it was still starting; WebKit refused that departure twice in a row on
+ * 2027-01-01 (alert 467116). Nothing is opened that this certificate does not test.
+ */
+export async function openSignedInTable(browser, { profile, player, browserId, origin, url, onContext, onPage }) {
+  const context = await browser.newContext({
+    ...profile,
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin,
+          localStorage: [
+            { name: 'ca_device_id', value: browserId },
+            {
+              name: 'smarter-poker-auth',
+              value: JSON.stringify({
+                access_token: player.token,
+                refresh_token: player.refresh,
+                token_type: 'bearer',
+                expires_in: 3600,
+                expires_at: Math.floor(Date.now() / 1000) + 3600,
+                user: player.user,
+              }),
+            },
+            { name: 'club_arena_welcome_accepted', value: 'true' },
+          ],
+        },
+      ],
+    },
+  });
+  onContext?.(context);
+  const page = await context.newPage();
+  onPage?.(page);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  return page;
+}
+
 const GAME_DEADLINE_MS = 15 * 60_000;
 
 const log = (...a) =>
@@ -145,11 +185,45 @@ export function verdict({ gate, steps, error, cleanup }) {
 }
 
 /**
+ * Close every private match still waiting in a certification club, as the player who opened it: the
+ * only one its door lets close it. Each close refunds the match. `identities` are the club's members,
+ * already proved reserved; a match opened by anyone else is refused, and nothing is closed.
+ */
+export async function closeWaitingPrivateMatches({ c, clubId, identities, note, pause = sleep }) {
+  const open = await c.svc(
+    `private_seat_first_matches?club_id=eq.${encodeURIComponent(clubId)}&status=eq.open&select=tournament_id,creator_user_id`
+  );
+  if (!Array.isArray(open)) throw new Error(`the private matches of club ${clubId} could not be read`);
+  const waiting = [];
+  for (const match of open) {
+    const game = (await c.svc(`tournaments?id=eq.${encodeURIComponent(match.tournament_id)}&select=status,started_at`))?.[0];
+    if (!['ANNOUNCED', 'REGISTERING'].includes(String(game?.status).toUpperCase()) || game.started_at) continue;
+    const creator = identities.find((i) => i.id === match.creator_user_id);
+    if (!creator) throw new Error(`private match ${match.tournament_id} was not opened by a reserved member`);
+    waiting.push({ id: match.tournament_id, creator });
+  }
+  for (const { id, creator } of waiting) {
+    const player = await c.sessionFor(creator.email);
+    let r;
+    // The hourly maintenance break refuses a close and moves nothing. It is waited out, 20 minutes at most.
+    for (let asked = 0; asked < 80; asked++) {
+      r = await c.rpc(player.token, 'fn_close_private_seat_first_match', { p_tournament_id: id });
+      if (r.body?.reason !== 'platform_frozen') break;
+      await pause(15_000);
+    }
+    note(`close private match ${id}`, r.body?.ok === true, r.body?.reason ?? r.body);
+    if (r.body?.ok !== true) throw new Error(`private match ${id} did not close`);
+  }
+  return waiting.length;
+}
+
+/**
  * A 'Cert HU' club whose run died before its cleanup is settled from its
  * record, through the run's own settle path (claim back, retire with records),
  * as the club's owner. Refuses, changing nothing, unless the club is an active
  * 'Cert HU ' club owned by `ownerId`, every member is a reserved certification
- * identity, every game in it has ended, and nobody is seated. The stale sweep
+ * identity, every game in it has ended, and nobody is seated. A private match
+ * the dead run left waiting is closed first, as its creator. The stale sweep
  * (production-e2e-account.mjs) is its caller.
  */
 export async function settleStrandedHeadsUpClub({
@@ -159,6 +233,7 @@ export async function settleStrandedHeadsUpClub({
   ownerId,
   isReserved,
   log: emit = log,
+  pause = sleep,
 }) {
   const SUPA = String(environment.SUPABASE_URL || '').replace(/\/$/, '');
   const SR = environment.SUPABASE_SERVICE_ROLE_KEY;
@@ -177,35 +252,52 @@ export async function settleStrandedHeadsUpClub({
     !String(club.name || '').startsWith(HEADS_UP_CERT_CLUB_NAME_PREFIX) || club.lifecycle_status !== 'active'
   )
     throw new Error(`Refusing to settle club ${clubId}: not an active heads-up rematch certification club owned by ${ownerId}.`);
-  const games = await c.svc(`tournaments?club_id=eq.${encodeURIComponent(clubId)}&select=id,status`);
-  if (!Array.isArray(games))
-    throw new Error(`Refusing to settle club ${clubId}: its games could not be read.`);
-  // The club's welcome board opens empty games of its own; retirement unwinds
-  // those. A game blocks settlement only while it is unfinished with players in it.
-  const live = [];
-  for (const g of games.filter((x) => !['COMPLETED', 'CANCELLED'].includes(String(x.status).toUpperCase()))) {
-    const entrants = await c.svc(`tournament_players?tournament_id=eq.${encodeURIComponent(g.id)}&select=user_id&limit=1`);
-    if (!Array.isArray(entrants) || entrants.length) live.push(g);
-  }
-  if (live.length)
-    throw new Error(`Refusing to settle club ${clubId}: ${live.length} game(s) have not ended yet.`);
-  const members = await c.svc(`club_members?club_id=eq.${encodeURIComponent(clubId)}&select=user_id,role`);
-  if (!Array.isArray(members) || !members.length)
-    throw new Error(`Refusing to settle club ${clubId}: its members could not be read.`);
-  const identities = [];
-  for (const m of members) {
-    const user = await c.adminUser(m.user_id);
-    if (!user?.email || !isReserved(user.email))
-      throw new Error(`Refusing to settle club ${clubId}: member ${m.user_id} is not a reserved certification identity.`);
-    identities.push({ id: m.user_id, email: user.email });
-  }
-  const owner = identities.find((i) => i.id === ownerId);
-  if (!owner) throw new Error(`Refusing to settle club ${clubId}: its owner is not a member.`);
   const failures = [];
   const note = (name, ok, detail) => {
     emit(ok ? 'SETTLE' : 'SETTLE FAILED', clubId, name, detail ?? '');
     if (!ok) failures.push(`${name}${detail ? ` (${JSON.stringify(detail).slice(0, 200)})` : ''}`);
   };
+  const reservedMembers = async () => {
+    const members = await c.svc(`club_members?club_id=eq.${encodeURIComponent(clubId)}&select=user_id,role`);
+    if (!Array.isArray(members) || !members.length)
+      throw new Error(`Refusing to settle club ${clubId}: its members could not be read.`);
+    const identities = [];
+    for (const m of members) {
+      const user = await c.adminUser(m.user_id);
+      if (!user?.email || !isReserved(user.email))
+        throw new Error(`Refusing to settle club ${clubId}: member ${m.user_id} is not a reserved certification identity.`);
+      identities.push({ id: m.user_id, email: user.email });
+    }
+    return identities;
+  };
+  // The club's welcome board opens empty games of its own; retirement unwinds
+  // those. A game blocks settlement only while it is unfinished with players in it.
+  const liveGames = async () => {
+    const games = await c.svc(`tournaments?club_id=eq.${encodeURIComponent(clubId)}&select=id,status`);
+    if (!Array.isArray(games))
+      throw new Error(`Refusing to settle club ${clubId}: its games could not be read.`);
+    const live = [];
+    for (const g of games.filter((x) => !['COMPLETED', 'CANCELLED'].includes(String(x.status).toUpperCase()))) {
+      const entrants = await c.svc(`tournament_players?tournament_id=eq.${encodeURIComponent(g.id)}&select=user_id&limit=1`);
+      if (!Array.isArray(entrants) || entrants.length) live.push(g);
+    }
+    return live;
+  };
+  let identities = null;
+  let live = await liveGames();
+  if (live.length) {
+    const waiting = await c.svc(`private_seat_first_matches?club_id=eq.${encodeURIComponent(clubId)}&status=eq.open&select=tournament_id&limit=1`);
+    if (Array.isArray(waiting) && waiting.length) {
+      identities = await reservedMembers();
+      await closeWaitingPrivateMatches({ c, clubId, identities, note, pause });
+      live = await liveGames();
+    }
+  }
+  if (live.length)
+    throw new Error(`Refusing to settle club ${clubId}: ${live.length} game(s) have not ended yet.`);
+  identities ??= await reservedMembers();
+  const owner = identities.find((i) => i.id === ownerId);
+  if (!owner) throw new Error(`Refusing to settle club ${clubId}: its owner is not a member.`);
   const outcome = await settleRabbitHuntClub({
     c,
     clubId,
@@ -474,9 +566,9 @@ async function main() {
     // before that is refused at once (run 42577549337: no message, one error).
     // The watcher therefore connects after the start and reconnects if it drops.
     S.stopped = false;
-    const watch = (tableId, attempt = 0) => {
+    const watch = (tableId, viewer = P.b, attempt = 0) => {
       let state = null;
-      const ws = new WebSocket(`wss://engine.smarter.poker/ws/table/${tableId}`, ['bearer', P.b.token]);
+      const ws = new WebSocket(`wss://engine.smarter.poker/ws/table/${tableId}`, ['bearer', viewer.token]);
       // Node's WebSocket reports a refused handshake as an error with no close
       // (runs 42577549337 and 42584396854: only {error:true}), so either event
       // reconnects, once per socket.
@@ -485,7 +577,7 @@ async function main() {
         diag.closes.push({ table: tableId.slice(0, 8), ...entry });
         if (retried || S.stopped || attempt >= 60) return;
         retried = true;
-        setTimeout(() => watch(tableId, attempt + 1), 2000);
+        setTimeout(() => watch(tableId, viewer, attempt + 1), 2000);
       };
       ws.onclose = (e) => retry({ code: e.code, reason: e.reason });
       ws.onerror = () => retry({ error: true });
@@ -542,27 +634,25 @@ async function main() {
     const playwright = await import('playwright');
     browser = await playwright[device.engine].launch();
     const openSeat = async (player, role) => {
-      const ctx = await browser.newContext({
-        ...device.context(playwright.devices),
-        storageState: { cookies: [], origins: [{ origin: APP_ORIGIN, localStorage: [{ name: 'ca_device_id', value: fixtureBrowserId(player.userId) }] }] },
-      });
-      const page = await ctx.newPage();
-      pages[role] = page;
       const rematchPosts = [];
-      page.on('response', (rs) => {
-        if (rs.request().method() === 'POST' && rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
-      });
-      await page.goto(`${APP_ORIGIN}/hub/club-arena/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      await page.evaluate(({ s }) => {
-        localStorage.setItem('smarter-poker-auth', JSON.stringify(s));
-        localStorage.setItem('club_arena_welcome_accepted', 'true');
-      }, {
-        s: {
-          access_token: player.token, refresh_token: player.refresh, token_type: 'bearer', expires_in: 3600,
-          expires_at: Math.floor(Date.now() / 1000) + 3600, user: player.user,
+      const receipts = [];
+      const page = await openSignedInTable(browser, {
+        profile: device.context(playwright.devices),
+        player,
+        browserId: fixtureBrowserId(player.userId),
+        origin: APP_ORIGIN,
+        url: `${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`,
+        onContext: (ctx) => ctx.on('response', (rs) => {
+          if (rs.request().method() !== 'POST') return;
+          if (rs.url().includes('/rpc/ca_heads_up_rematch_respond')) rematchPosts.push(rs.status());
+          if (rs.url().includes('/rpc/ca_result_card_step'))
+            receipts.push({ ...rs.request().postDataJSON(), status: rs.status() });
+        }),
+        onPage: (opened) => {
+          pages[role] = opened;
+          opened.on('crash', () => log('PAGE CRASHED', { role, url: opened.url() }));
         },
       });
-      await page.goto(`${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForTimeout(6000);
       if (await page.getByRole('button', { name: 'This Is A New Device' }).count())
         throw new Error('the device prompt was shown; not taking over (owner rule)');
@@ -583,7 +673,7 @@ async function main() {
         await page.waitForTimeout(3000);
         await page.goto(`${APP_ORIGIN}/hub/club-arena/table/${S.source.tableId}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       }
-      return { page, rematchPosts };
+      return { page, rematchPosts, receipts };
     };
     const [a, b] = await Promise.all([openSeat(P.a, 'a'), openSeat(P.b, 'b')]);
     evidence.client = await a.page.evaluate(async () => {
@@ -620,7 +710,7 @@ async function main() {
 
     // ---- Play Again: a real tap in the signed-in browser, and Yes from the opponent ----
     const { loser, winner } = rematchRoles(afterSeat, beforeRematch, 2 * BUY);
-    const { page, rematchPosts } = { a, b }[loser];
+    const { page, rematchPosts, receipts } = { a, b }[loser];
     const ranking = page.getByRole('dialog', { name: 'Tournament Ranking' });
     const play = ranking.getByRole('button', { name: /^Play Again$/ });
     const second = ranking.getByText(/^2nd$/i).first();
@@ -640,6 +730,14 @@ async function main() {
     await sleep(2500);
     step('the signed-in browser tapped Play Again and the database took it',
       tapped && rematchPosts.length >= 1 && rematchPosts.every((s) => s < 300), { rematchPosts });
+    // Unless the opponent has answered already, a player who said Yes can still take it back.
+    step('the waiting player can cancel',
+      await ranking.getByRole('button', { name: 'Cancel', exact: true }).isVisible().catch(() => false));
+    const wrote = (list, id, what) =>
+      list.some((x) => x.p_tournament_id === id && x.p_step === what && x.status < 300);
+    step('the card shown and the Play Again tap were both counted',
+      wrote(receipts, S.source.tournamentId, 'shown') && wrote(receipts, S.source.tournamentId, 'play_again'),
+      receipts);
     if (!tapped) await rpc(P[loser].token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
     const yes = await rpc(P[winner].token, 'ca_heads_up_rematch_respond', { p_source_tournament_id: S.source.tournamentId, p_accept: true });
     step('the opponent\'s Yes completed the rematch', yes.body?.status === 'matched', yes.body);
@@ -682,6 +780,8 @@ async function main() {
       await page.waitForURL(new RegExp(`/table/${S.target.tableId}`), { timeout: 30_000 });
     } catch {}
     step('the browser moved to the rematch table', page.url().includes(S.target.tableId), page.url());
+    // Both players close the app before the rematch ends. Nobody sees its result.
+    await Promise.all([a.page.close(), b.page.close()]);
 
     const startedRematch = await until('the engine to start the rematch', async () => {
       const t = await status(S.target.tournamentId);
@@ -689,6 +789,7 @@ async function main() {
     }, 120_000);
     step('the engine started the rematch', !!startedRematch, startedRematch?.status);
     watch(S.target.tableId);
+    watch(S.target.tableId, P.a);
     const firstHand = await until('the rematch\'s first hand', async () => {
       const h = await svc(`hand_history?table_id=eq.${S.target.tableId}&select=id,hand_number,created_at&order=hand_number.asc&limit=1`);
       return Array.isArray(h) && h.length ? h[0] : null;
@@ -717,6 +818,36 @@ async function main() {
         && (repeat.body?.status === 'expired' || repeat.body?.table_id === S.target.tableId)
         && games.filter((g) => ['RUNNING', 'COMPLETED'].includes(String(g.status).toUpperCase())).length === 2,
       repeat.body);
+
+    // ---- the app opens again: the finish nobody saw is still there, once ----
+    const away = rematchRoles(afterRematch, end, 2 * BUY).loser;
+    const seat = { a, b }[away];
+    const reopen = async () => {
+      pages[away] = await seat.page.context().newPage();
+      await pages[away].goto(`${APP_ORIGIN}/hub/club-arena/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      const card = pages[away].getByRole('dialog', { name: 'Tournament Ranking' });
+      // A player's first visit home can open the poker tutorial. The card waits
+      // its turn behind it, so end it as a player would.
+      const skip = pages[away].getByRole('button', { name: 'Skip Tour', exact: true });
+      await card.or(skip).first().waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+      if (await skip.isVisible()) await skip.click();
+      return card;
+    };
+    // A finish younger than a minute still belongs to its closing table.
+    await sleep(Math.max(0, Date.parse(rematchDone.ended_at) + 75_000 - Date.now()));
+    const returned = await reopen();
+    await returned.waitFor({ state: 'visible', timeout: 45_000 }).catch(() => {});
+    step('a result missed with the app closed comes back when it opens',
+      (await returned.isVisible()) && (await returned.getByText(/^2nd$/i).first().isVisible()), { away });
+    await returned.getByRole('button', { name: 'Close Session Results', exact: true }).click({ timeout: 15_000 });
+    await until('the closed card to be recorded',
+      async () => wrote(seat.receipts, S.target.tournamentId, 'dismissed'), 20_000);
+    await pages[away].close();
+    const again = await reopen();
+    await sleep(12_000);
+    step('a result the player closed never comes back',
+      wrote(seat.receipts, S.target.tournamentId, 'shown') && !(await again.isVisible())
+        && (await rpc(P[away].token, 'ca_my_unseen_finish', {})).body === null, seat.receipts);
     await keepPictures();
   } catch (e) {
     error = String(e?.message || e);

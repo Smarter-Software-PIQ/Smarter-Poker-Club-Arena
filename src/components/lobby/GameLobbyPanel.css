@@ -187,6 +187,10 @@ body[data-ca-pinned-bar='1'] .glp-backdrop {
     0 0.45cqw 0 #050607,
     0 0.7cqw 0.9cqw rgb(0 0 0 / 90%);
 }
+/* A number is never stacked (Dan, 2026-12-30). */
+.glp:not(.glp--cash) .glp__grid dd.glp__mono {
+  overflow-wrap: normal;
+}
 .glp__mono {
   font-family: var(--font-sans, system-ui, sans-serif);
   font-variant-numeric: tabular-nums;

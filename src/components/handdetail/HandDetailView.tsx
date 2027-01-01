@@ -89,6 +89,10 @@ export interface HandDetailViewProps {
   cardBack?: string;
   /** Authorized integrity review: labels every seat's unshown cards neutrally. */
   inspectAllCards?: boolean;
+  /** Omit the duplicate timestamp/stakes/SN header when hosted inside HandDetailModal. */
+  hideMeta?: boolean;
+  /** Mask player names (Hero / Player N) for screenshot & share privacy. */
+  maskNames?: boolean;
 }
 
 const STREET_WORD: Record<string, string> = {
@@ -238,6 +242,7 @@ function muckWidth(variant: string | null, players: ReplayModel['players']): num
 
 function ActionRow({
   row,
+  displayName,
   isYou,
   showStack,
   muckCount,
@@ -245,33 +250,44 @@ function ActionRow({
   privateOwnerTag = 'Yours',
   noteColor = null,
   cardBack,
+  sizingTag = null,
 }: {
   /** The viewer's note colour on this player; null when there is no note. */
   noteColor?: string | null;
   privateOwnerTag?: string;
   arenaAsset?: ReplayModel['arenaAsset'];
   row: ReplayRow;
+  displayName: string;
   isYou: boolean;
   showStack: boolean;
   muckCount: number;
   cardBack?: string;
+  sizingTag?: string | null;
 }) {
   const money = moneyForHand({ arenaAsset });
+  const isFold = row.verb === 'fold' || row.verb === 'muck';
+  const cardCount =
+    row.showsMuck && row.privateCards && row.privateCards.length > 0
+      ? row.privateCards.length
+      : (row.showsMuck ? muckCount : 0) +
+        (row.shownCards?.length ?? 0) +
+        (row.discardedCard ? 1 : 0);
   return (
-    <div className="hdv__row">
+    <div className={`hdv__row${isYou ? ' is-hero' : ''}${isFold ? ' is-fold' : ''}`}>
       <span className="hdv__pos">{row.position}</span>
       <span className={`hdv__name${isYou ? ' is-you' : ''}`}>
         {noteColor !== null && <PlayerNoteMarker color={noteColor} size={12} />}
-        {row.name}
+        {displayName}
       </span>
       <span className={`hdv__act hdv__act--${row.verb}`}>
         {row.label}
+        {sizingTag && <span className="hdv__sizing">{sizingTag}</span>}
         {/* Why the table acted for this seat (2026-12-06), so a fold the
             engine made never reads as a fold the player chose. */}
         {row.autoNote && <span className="hdv__auto-note">{row.autoNote}</span>}
       </span>
 
-      <span className="hdv__cards">
+      <span className="hdv__cards" data-card-count={cardCount >= 5 ? cardCount : undefined}>
         {/* YOUR OWN FOLD SHOWS YOUR OWN CARDS (2026-09-04). The record's
             hole_cards column is showdown-only, so a fold drew backs even for
             the viewer's own hand. `privateCards` is filled from the viewer's
@@ -314,6 +330,7 @@ function ActionRow({
 
 function ShowdownRow({
   row,
+  displayName,
   isYou,
   muckCount,
   isBadBeat,
@@ -325,6 +342,7 @@ function ShowdownRow({
   privateOwnerTag?: string;
   arenaAsset?: ReplayModel['arenaAsset'];
   row: ReplayShowdownRow;
+  displayName: string;
   isYou: boolean;
   muckCount: number;
   /** The hand the jackpot was paid for. It is the story; mark it. */
@@ -335,6 +353,7 @@ function ShowdownRow({
 }) {
   const money = moneyForHand({ arenaAsset });
   const net = row.net;
+  const holeCount = row.hole ? row.hole.length : muckCount;
   return (
     <div
       className={`hdv__sd${row.isWinner ? ' is-winner' : ''}${isBadBeat ? ' is-badbeat' : ''}${
@@ -344,7 +363,7 @@ function ShowdownRow({
       <div className="hdv__sd-who">
         <span className={`hdv__name${isYou ? ' is-you' : ''}`}>
           {noteColor !== null && <PlayerNoteMarker color={noteColor} size={12} />}
-          {row.name}
+          {displayName}
           {isBadBeat && <span className="hdv__sd-tag">Bad Beat</span>}
           {/* HI-LO: the half this row is for. A PLO8 scoop is two rows. */}
           {row.low && <span className="hdv__sd-tag hdv__sd-tag--low">LOW</span>}
@@ -358,7 +377,7 @@ function ShowdownRow({
         </span>
         <span className="hdv__sd-holerow">
           <span className="hdv__pos">{row.position}</span>
-          <span className="hdv__cards">
+          <span className="hdv__cards" data-card-count={holeCount >= 5 ? holeCount : undefined}>
             {row.hole
               ? sortCardsByRank(row.hole).map((c, i) => (
                   <CardImage
@@ -487,6 +506,8 @@ export function HandDetailView({
   anonymousTable = false,
   cardBack,
   inspectAllCards = false,
+  hideMeta = false,
+  maskNames = false,
 }: HandDetailViewProps) {
   const effectivePrivateTag = inspectAllCards ? 'Not Shown' : privateOwnerTag;
   /* The viewer is the signed-in player, read from the store: `currentUserId`
@@ -496,31 +517,110 @@ export function HandDetailView({
   });
   const money = moneyForHand(model);
   const equities = useStreetEquities(model);
-  const nameOf = (uid: string) => model.players.find((p) => p.userId === uid)?.username || 'Player';
   // Id first: two players can share a display name, and lighting the wrong row
   // on a money surface is not a cosmetic mistake.
   const isYou = (userId: string, name: string) => {
     if (currentUserId && userId) return userId === currentUserId;
     return !!currentUserName && name.toLowerCase() === currentUserName.toLowerCase();
   };
+  const maskedLabelByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    let n = 1;
+    for (const p of model.players) {
+      if (currentUserId && p.userId === currentUserId) {
+        map.set(p.userId, 'Hero');
+      } else {
+        map.set(p.userId, p.position ? `Player (${p.position})` : `Player ${n}`);
+        n += 1;
+      }
+    }
+    return map;
+  }, [model.players, currentUserId]);
+  const displayNameFor = (uid: string, fallback: string) => {
+    if (!maskNames) return fallback;
+    if (isYou(uid, fallback)) return 'Hero';
+    return maskedLabelByUid.get(uid) ?? 'Player';
+  };
+  const nameOf = (uid: string) =>
+    displayNameFor(uid, model.players.find((p) => p.userId === uid)?.username || 'Player');
 
   const muckCount = muckWidth(model.gameVariant, model.players);
   const showStack = model.reconciles;
 
+  const streetMetrics = useMemo(() => {
+    const map = new Map<string, { spr: string | null; rowSizings: Map<string, string | null> }>();
+    const lastStackByUser = new Map<string, number>();
+    for (const p of model.players) {
+      if (typeof p.startStack === 'number' && Number.isFinite(p.startStack)) {
+        lastStackByUser.set(p.userId, p.startStack);
+      }
+    }
+    let potBeforeStreet = 0;
+    for (const street of model.streets) {
+      let spr: string | null = null;
+      if (street.key === 'flop' && showStack && potBeforeStreet > 0) {
+        const contenderStacks: number[] = [];
+        for (const uid of street.contenders) {
+          const s = lastStackByUser.get(uid);
+          if (typeof s === 'number' && Number.isFinite(s) && s > 0) contenderStacks.push(s);
+        }
+        if (contenderStacks.length >= 2) {
+          contenderStacks.sort((a, b) => b - a);
+          const effectiveStack = contenderStacks[1];
+          const ratio = effectiveStack / potBeforeStreet;
+          if (Number.isFinite(ratio) && ratio > 0 && ratio < 1000) {
+            spr = ratio >= 10 ? String(Math.round(ratio)) : ratio.toFixed(1).replace(/\.0$/, '');
+          }
+        }
+      }
+      const rowSizings = new Map<string, string | null>();
+      let runningPot = potBeforeStreet;
+      for (const row of street.rows) {
+        let tag: string | null = null;
+        if (
+          row.amount > 0 &&
+          (row.verb === 'bet' || row.verb === 'raise' || row.verb === 'all_in')
+        ) {
+          if (street.key === 'preflop' && model.bigBlind > 0) {
+            const bb = row.amount / model.bigBlind;
+            if (Number.isFinite(bb) && bb >= 0.5) {
+              tag = `${bb >= 10 ? Math.round(bb) : bb.toFixed(1).replace(/\.0$/, '')} BB`;
+            }
+          } else if (street.key !== 'preflop' && street.key !== 'showdown' && runningPot > 0) {
+            const pct = Math.round((row.amount / runningPot) * 100);
+            if (Number.isFinite(pct) && pct > 0 && pct <= 999) {
+              tag = `${pct}%`;
+            }
+          }
+        }
+        rowSizings.set(row.key, tag);
+        if (row.amount !== 0) runningPot = Math.max(0, runningPot + row.amount);
+        if (typeof row.stackAfter === 'number' && Number.isFinite(row.stackAfter)) {
+          lastStackByUser.set(row.userId, row.stackAfter);
+        }
+      }
+      map.set(street.key, { spr, rowSizings });
+      potBeforeStreet = street.potAfter;
+    }
+    return map;
+  }, [model.players, model.streets, model.bigBlind, showStack]);
+
   return (
     <div className={`hdv${showStack ? '' : ' is-nostack'}`}>
-      <div className="hdv__meta">
-        <span className="hdv__meta-when">{stamp(model.playedAt)}</span>
-        <span className="hdv__meta-stakes">
-          {blindLabel(model.smallBlind)} / {blindLabel(model.bigBlind)}
-          {model.tournamentId ? (
-            <em className="hdv__meta-badge">Tournament Chips{badge ? ` · ${badge}` : ''}</em>
-          ) : badge ? (
-            <em className="hdv__meta-badge">{badge}</em>
-          ) : null}
-        </span>
-        <span className="hdv__meta-sn">SN: {model.handNumber ?? ''}</span>
-      </div>
+      {!hideMeta && (
+        <div className="hdv__meta">
+          <span className="hdv__meta-when">{stamp(model.playedAt)}</span>
+          <span className="hdv__meta-stakes">
+            {blindLabel(model.smallBlind)} / {blindLabel(model.bigBlind)}
+            {model.tournamentId ? (
+              <em className="hdv__meta-badge">Tournament Chips{badge ? ` · ${badge}` : ''}</em>
+            ) : badge ? (
+              <em className="hdv__meta-badge">{badge}</em>
+            ) : null}
+          </span>
+          <span className="hdv__meta-sn">SN: {model.handNumber ?? ''}</span>
+        </div>
+      )}
 
       <KillPotFacts model={model} />
 
@@ -549,6 +649,11 @@ export function HandDetailView({
                 <CardImage key={`b-${street.key}-${i}`} card={c} size="xs" />
               ))}
             </span>
+            {streetMetrics.get(street.key)?.spr && (
+              <span className="hdv__street-spr" title="Stack-To-Pot Ratio">
+                SPR {streetMetrics.get(street.key)?.spr}
+              </span>
+            )}
             <span className="hdv__street-pot">{money(street.potAfter)}</span>
           </header>
 
@@ -617,12 +722,14 @@ export function HandDetailView({
               arenaAsset={model.arenaAsset}
               key={row.key}
               row={row}
+              displayName={displayNameFor(row.userId, row.name)}
               isYou={isYou(row.userId, row.name)}
               noteColor={noteColorFor(row.userId)}
               showStack={showStack}
               muckCount={muckCount}
               privateOwnerTag={effectivePrivateTag}
               cardBack={cardBack}
+              sizingTag={streetMetrics.get(street.key)?.rowSizings.get(row.key) ?? null}
             />
           ))}
 
@@ -663,6 +770,7 @@ export function HandDetailView({
               arenaAsset={model.arenaAsset}
               key={row.key}
               row={row}
+              displayName={displayNameFor(row.userId, row.name)}
               isYou={isYou(row.userId, row.name)}
               noteColor={noteColorFor(row.userId)}
               muckCount={muckCount}

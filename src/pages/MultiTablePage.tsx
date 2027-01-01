@@ -3,7 +3,8 @@ import {
   isRetiredTournament,
   isRetiredTournamentTable,
 } from '../lib/retiredTournamentVisibility';
-import { formatBigBlinds } from '../utils/format';
+import { KEYBOARD_OWNER_SELECTOR } from '../lib/actionLane';
+import { formatBigBlinds, cutFixed } from '../utils/format';
 import PlayerFollowSubscription, {
   type FollowDestination,
 } from '../components/table/PlayerFollowSubscription';
@@ -5082,7 +5083,7 @@ export default function MultiTablePage() {
       // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, 2FA, etc.)
       // owns all keyboard traversal and shortcuts; never reorder or switch tables behind it.
       const modalOpen = () =>
-        Boolean(showSessionAgg || document.querySelector('[aria-modal="true"], dialog[open]'));
+        Boolean(showSessionAgg || document.querySelector(KEYBOARD_OWNER_SELECTOR));
       const lightningKey = lightningShortcut(e, readLightningPrefs().shortcutModifier);
       if (
         lightningKey === 'nextUrgent' ||
@@ -5118,7 +5119,7 @@ export default function MultiTablePage() {
         handleMultiTableAltShortcut(e, {
           tables: tablesRef.current,
           activeIndex: activeIndexRef.current,
-          modalOpen: Boolean(document.querySelector('[aria-modal="true"]') || modalOpen()),
+          modalOpen: modalOpen(),
           onReorder: handleReorder,
         })
       ) {
@@ -5127,7 +5128,7 @@ export default function MultiTablePage() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, Session) owns
       // Tab focus traversal and number keys; never switch tables behind it.
-      if (document.querySelector('[aria-modal="true"]') || modalOpen()) return;
+      if (modalOpen()) return;
       // Number keys 1..9 pick a tab by its place in the bar. Not MAX_TABLES: that
       // counts games, and open pages push a game past the fourth place.
       if (e.key >= '1' && e.key <= '9') {
@@ -5200,7 +5201,7 @@ export default function MultiTablePage() {
   useEffect(() => {
     if (hidden || tables.length <= 1 || !desktopPrefs.mouseSideButtonSwitch) return;
     const hasBlockingOverlay = () =>
-      Boolean(showSessionAgg || document.querySelector('[aria-modal="true"], dialog[open]'));
+      Boolean(showSessionAgg || document.querySelector(KEYBOARD_OWNER_SELECTOR));
     const onMouseSideDown = (e: MouseEvent) => {
       if (e.button !== 3 && e.button !== 4) return;
       if (hasBlockingOverlay()) return;
@@ -6480,7 +6481,7 @@ export default function MultiTablePage() {
                       const step = betSliderStep(minTo, maxTo, unit);
                       const fmt = (n: number) =>
                         formatBigBlinds(n, table.shownBigBlind) ??
-                        (Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2));
+                        (Number.isInteger(n) ? n.toLocaleString('en-US') : cutFixed(n, 2));
                       return (
                         <div
                           className="multi-table-grid__band"

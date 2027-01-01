@@ -56,6 +56,7 @@ import {
   tournamentStartsWhenFull,
 } from '../../../utils/tournamentPresentation';
 import { tournamentInPlay } from '../../../utils/tournamentEntryWindow';
+import { sortTournamentsByStart } from '../../../lib/tournamentStartOrder';
 import { totalBuyIn, type BookedBuyInContext } from '../../../utils/buyIn';
 import { TOURNAMENT_ARENA_EMBED } from '../../../services/TournamentService';
 import type { TournamentArenaEmbed } from './types';
@@ -308,8 +309,15 @@ export function useSatellites(
         if (!Array.isArray(data)) throw new Error('Satellite list response is unavailable');
         if (cancelled || request !== liveRequest.current) return;
 
-        const sats = (data as unknown as SatelliteRow[]).filter(
-          (row) => !isRetiredTournament(row.id)
+        /* The shared start order (owner 2027-01-01,
+           src/lib/tournamentStartOrder.ts): a satellite whose late registration
+           is open leads, then strictly by start time, name, id. The read's own
+           `start_time` order left two satellites on one minute in whatever
+           order the database returned them. */
+        const sats = sortTournamentsByStart(
+          (data as unknown as SatelliteRow[]).filter((row) => !isRetiredTournament(row.id)),
+          Date.now(),
+          tournamentStartsWhenFull
         );
         setRows(sats);
 

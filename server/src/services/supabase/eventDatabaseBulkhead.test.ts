@@ -14,6 +14,7 @@ import {
   EVENT_DB_NON_HIGH_FRACTION,
   EVENT_DB_REBUY_MAX_IN_FLIGHT,
   EVENT_DB_SERIALIZED_REBUY_RPCS,
+  EVENT_DB_SLOW_CALL_MS,
   EventDatabaseBulkhead,
   classifyEventDbConcurrencyLane,
   classifyEventDbFailure,
@@ -61,6 +62,13 @@ function ask(
     call.sync = true;
   }
   return call;
+}
+
+/** A 'slow' answer the bulkhead's own clock agrees with: the call was out for
+ * the slow mark. A 'slow' label on a call it saw out for less is not believed. */
+function releaseSlow(bulkhead: EventDatabaseBulkhead, permit: EventDbPermit): void {
+  permit.admittedAt = now() - EVENT_DB_SLOW_CALL_MS;
+  bulkhead.release(permit, 'slow');
 }
 
 beforeEach(() => {
@@ -169,13 +177,13 @@ describe('a stuck event', () => {
     const bulkhead = quiet();
     // Sustained slowness (slowStreak >= 2) halves 24 -> 12, then after 1 s -> 6.
     let call = ask(bulkhead, STUCK);
-    bulkhead.release(call.permit!, 'slow');
+    releaseSlow(bulkhead, call.permit!);
     call = ask(bulkhead, STUCK);
-    bulkhead.release(call.permit!, 'slow');
+    releaseSlow(bulkhead, call.permit!);
     expect(bulkhead.snapshot().events[0].limit).toBe(Math.floor(EVENT_DB_MAX_IN_FLIGHT / 2));
     await vi.advanceTimersByTimeAsync(1_000);
     call = ask(bulkhead, STUCK);
-    bulkhead.release(call.permit!, 'slow');
+    releaseSlow(bulkhead, call.permit!);
     expect(bulkhead.snapshot().events[0].limit).toBe(EVENT_DB_MIN_IN_FLIGHT);
     for (let i = 0; i < 400; i++) {
       call = ask(bulkhead, STUCK);
@@ -190,7 +198,7 @@ describe('a stuck event', () => {
     const bulkhead = quiet();
     // Single slow call at inFlight=0 (e.g. vacuum tick or single rebuy): keeps full bound 24.
     const quietSlow = ask(bulkhead, 'quiet-slow');
-    bulkhead.release(quietSlow.permit!, 'slow');
+    releaseSlow(bulkhead, quietSlow.permit!);
     expect(bulkhead.snapshot().events.find((e) => e.key === 'quiet-slow')!.limit).toBe(
       EVENT_DB_MAX_IN_FLIGHT
     );
@@ -201,19 +209,19 @@ describe('a stuck event', () => {
 
     // Single slow call on an active 40-table tournament (20 inFlight): keeps full bound 24.
     const active = Array.from({ length: 20 }, () => ask(bulkhead, 'active-40-tables'));
-    bulkhead.release(active[0].permit!, 'slow');
+    releaseSlow(bulkhead, active[0].permit!);
     expect(bulkhead.snapshot().events.find((e) => e.key === 'active-40-tables')!.limit).toBe(
       EVENT_DB_MAX_IN_FLIGHT
     );
     // An ok answer resets the slow streak so another isolated outlier later still does not halve.
     bulkhead.release(active[1].permit!, 'ok');
-    bulkhead.release(active[2].permit!, 'slow');
+    releaseSlow(bulkhead, active[2].permit!);
     expect(bulkhead.snapshot().events.find((e) => e.key === 'active-40-tables')!.limit).toBe(
       EVENT_DB_MAX_IN_FLIGHT
     );
 
     // Two consecutive slow answers DO halve 24 -> 12.
-    bulkhead.release(active[3].permit!, 'slow');
+    releaseSlow(bulkhead, active[3].permit!);
     expect(bulkhead.snapshot().events.find((e) => e.key === 'active-40-tables')!.limit).toBe(
       Math.floor(EVENT_DB_MAX_IN_FLIGHT / 2)
     );
@@ -373,7 +381,10 @@ describe('what an answer says about the lane', () => {
     expect(classifyEventDbOutcome(200, undefined, 2_500)).toBe('slow');
     expect(classifyEventDbOutcome(400, 'P0001', 10)).toBe('ok');
     expect(classifyEventDbOutcome(500, 'XX000', 10)).toBe('neutral');
-    expect(classifyEventDbFailure(new Error('supabase_timeout'), 10)).toBe('congested');
+    // Our own deadline is congestion only when the database held the call
+    // (queueWaitIsNotDatabaseSlowness.law.test.ts).
+    expect(classifyEventDbFailure(new Error('supabase_timeout'), 10)).toBe('neutral');
+    expect(classifyEventDbFailure(new Error('supabase_timeout'), 15_000)).toBe('congested');
     expect(classifyEventDbFailure(new TypeError('fetch failed'), 10)).toBe('neutral');
     // A caller's own short AbortSignal.timeout (e.g. 1500 ms on an observe-only
     // memory read) is below EVENT_DB_SLOW_CALL_MS and must not halve the
@@ -650,9 +661,9 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     // Sustained slowness halves the full bound.
     const half = Math.floor(EVENT_DB_MAX_IN_FLIGHT / 2);
     let call = ask(bulkhead, STUCK);
-    bulkhead.release(call.permit!, 'slow');
+    releaseSlow(bulkhead, call.permit!);
     call = ask(bulkhead, STUCK);
-    bulkhead.release(call.permit!, 'slow');
+    releaseSlow(bulkhead, call.permit!);
     expect(bulkhead.snapshot().events[0].limit).toBe(half);
     expect(bulkhead.toPrometheusLines().join('\n')).toContain(
       'poker_event_db_bulkhead_throttled_events 1'
@@ -842,9 +853,9 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     bulkhead.release(actionMid.permit!, 'ok');
 
     // Slow (200 OK) serialized rebuys must NOT halve the event's hand-path bound down to 6.
-    bulkhead.release(rebuys[0].permit!, 'slow');
+    releaseSlow(bulkhead, rebuys[0].permit!);
     await vi.advanceTimersByTimeAsync(0);
-    bulkhead.release(rebuys[1].permit!, 'slow');
+    releaseSlow(bulkhead, rebuys[1].permit!);
     await vi.advanceTimersByTimeAsync(0);
     expect(bulkhead.snapshot().events[0].limit).toBe(EVENT_DB_MAX_IN_FLIGHT);
     // Next two parked rebuys took the freed rebuy slots in FIFO order (3 in flight total: indices 2, 3, 4).

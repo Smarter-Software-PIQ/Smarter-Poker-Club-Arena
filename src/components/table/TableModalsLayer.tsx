@@ -281,6 +281,8 @@ export interface TableModalsLayerProps {
   ritPotAmount: number | null;
   /** The big blind the table prints its figures against, 0 when it prints chips. */
   shownBigBlind: number;
+  /** The table's chips / BB choice, for a card that has its own blinds (the break). */
+  showStacksInBB: boolean;
   ritTotalSeconds: number;
   ritHeroAccepted: boolean;
   ritCurrency: string;
@@ -702,6 +704,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     ritPanelPlayers,
     ritPotAmount,
     shownBigBlind,
+    showStacksInBB,
     ritTotalSeconds,
     ritHeroAccepted,
     ritCurrency,
@@ -1659,6 +1662,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
         <Suspense fallback={null}>
           <TournamentBreakScreen
             tableAnchorRef={tableAnchorRef}
+            showStacksInBB={showStacksInBB}
             isVisible={
               (tournamentBreak.active || !!addOnBreakNotice) &&
               (tableVisibleProp ?? isActive) &&

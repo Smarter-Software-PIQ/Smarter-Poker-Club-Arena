@@ -574,8 +574,16 @@ export function seatPodPx(
   };
 }
 
-/** A user-expanded dashboard takes vertical room. The seated six-seat phone
- * table keeps its approved portraits by using the available side lanes. */
+/** The seated six-seat tournament keeps its full width on a phone while its
+ * height gives way, so a felt this much taller than wide, or less, cannot hold
+ * the upper side name boxes above the board. */
+export const COMPRESSED_TOURNAMENT_FELT_RATIO = 1.2;
+
+/** A dashboard the player opened takes vertical room, and so does a short
+ * phone page with it closed. The seated six-seat phone table keeps its approved
+ * portraits by standing its side chairs in the screen's outer lanes, clear of
+ * the board. On a felt that is short either way the chairs keep those lanes
+ * when the dashboard closes; a taller felt returns them to the rail. */
 export function tournamentPortraitSideLanes(options: {
   tournament: boolean;
   seated: boolean;
@@ -583,11 +591,15 @@ export function tournamentPortraitSideLanes(options: {
   seats: number;
   viewportWidth: number;
   portraitViewport: boolean;
+  /** The measured felt. Its height is reserved, never set by a hand or turn. */
+  canvas: { w: number; h: number };
 }): boolean {
+  const { w, h } = options.canvas;
+  const compressed = w > 0 && h > 0 && h < w * COMPRESSED_TOURNAMENT_FELT_RATIO;
   return (
     options.tournament &&
     options.seated &&
-    options.expanded &&
+    (options.expanded || compressed) &&
     options.seats === 6 &&
     options.viewportWidth > 480 &&
     options.viewportWidth <= 640 &&
@@ -643,7 +655,15 @@ export function fitSeatToViewport(
     // Eight-max has three side chairs on each rail. The unfitted oval's
     // middle station reserves the board lane and crowds the lower portrait
     // into its neighbour's plate. On the outboard rail split the gap evenly.
-    const y = maxPlayers === 8 && seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
+    // Nine-max leaves its middle chair clear of the board, so its corner chair
+    // comes down instead (Dan 2026-12-30: the corner avatar touched the name
+    // box above it).
+    const y =
+      maxPlayers === 8 && seat.y === 58
+        ? (25 + 82.5) / 2
+        : maxPlayers === 9 && seat.y === 82.5
+          ? DESKTOP_NINE_CORNER_CHAIR_Y
+          : seat.y;
     return { x: Math.max(minX, Math.min(maxX, target)), y };
   }
   // Side pods belong in the screen's outboard lanes, independently of the
@@ -734,6 +754,11 @@ export function fitSeatToViewport(
         : seat.y;
   return x === seat.x && y === seat.y ? seat : { ...seat, x, y };
 }
+
+/** The lower corner chairs of an upright desktop nine-max ring (points of the
+ * scaler's height). The ring's own 82.5 left 24.5 points under the middle
+ * chair, less than one whole pod. See `fitSeatToViewport`. */
+export const DESKTOP_NINE_CORNER_CHAIR_Y = 87;
 
 /** How far a phone lifts the lower side chair to even its column (points of
  * the scaler's height). See `fitSeatToViewport`. */

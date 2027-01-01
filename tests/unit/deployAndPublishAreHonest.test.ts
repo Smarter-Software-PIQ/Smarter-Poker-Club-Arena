@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { parse, stringify } from 'yaml';
 import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
+import { checkName, admission } from '../helpers/ciShards';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
 const uncommented = (source: string) =>
@@ -69,9 +70,9 @@ describe('the required server check joins independent accounting and engine work
     expect([...needs].sort()).toEqual([...prerequisites].sort());
   };
   it('starts independent jobs together and retains both complete prerequisites', () => {
-    expect(aggregate).toMatch(/^ {4}name: Server Engine \(typecheck \+ tests\)$/m);
+    expect(checkName(parse(ci).jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     expectPrerequisites(ci);
-    expect(aggregate).toMatch(/^ {4}if: always\(\)$/m);
+    expect(admission(parse(ci).jobs.server.if)).toBe('always()');
     expect(shards).toMatch(/^ {4}needs: changes$/m);
     expect(shards).not.toContain('needs.accounting_postgres');
     expect(shards).toMatch(
@@ -115,7 +116,9 @@ describe('the required server check joins independent accounting and engine work
       it(`joins engine=${matrix || 'missing'} and accounting=${accounting || 'missing'}`, () => {
         const run = spawnSync('bash', ['-euo', 'pipefail', '-c', script!], {
           encoding: 'utf8',
-          timeout: 2000,
+          // Only a kill switch for a hung script. Two seconds killed a healthy
+          // one on a busy runner (status null, #15420, 2026-12-31).
+          timeout: 15000,
           env: {
             PATH: process.env.PATH,
             MATRIX_RESULT: matrix,

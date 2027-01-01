@@ -715,9 +715,9 @@ export default function UnionMinCashoutPanel({
                     style={{
                       background:
                         club.source === 'club'
-                          ? 'rgba(245, 158, 11, 0.2)'
+                          ? 'rgba(134, 218, 255, 0.2)'
                           : 'rgba(69, 153, 255, 0.16)',
-                      color: club.source === 'club' ? '#FBBF24' : '#7DD3FC',
+                      color: club.source === 'club' ? '#f4f8ff' : '#7DD3FC',
                     }}
                   >
                     {club.source === 'club' ? 'Custom Override' : 'Union Standard'}

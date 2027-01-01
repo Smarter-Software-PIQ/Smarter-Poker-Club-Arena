@@ -291,7 +291,7 @@ test('the audit reports a skin-scoped gold, a shared-class uppercase and #4a5462
   expect(kinds('contrast').length, '#4a5462 on navy not reported').toBeGreaterThan(0);
 });
 
-test('the final-rebuy ink exception preserves every other rendered guard', async ({ page }) => {
+test('the final-rebuy notice passes, and no yellow passes on it or beside it', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 393, height: 852 });
   await page.route('**/*', (route) => route.abort());
@@ -331,11 +331,12 @@ test('the final-rebuy ink exception preserves every other rendered guard', async
     {
       label: 'a deeper descendant',
       html: notice('<em>Nested</em>'),
-      css: '',
+      css: '.table-tab-bar__rebuy-notice em { color: #ffe98a; }',
       kind: 'banned-hue',
       detail: /^color /,
     },
     ...[
+      ['the old amber', 'color: #ffe98a', /^color /],
       ['another hue', 'color: #ffd700', /^color /],
       ['translucent ink', 'color: rgb(255 233 138 / 50%)', /^color /],
       ['a fill', 'background: #ffe98a', /^background-color /],

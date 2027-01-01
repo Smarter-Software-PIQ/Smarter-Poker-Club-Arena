@@ -685,8 +685,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          grep -Fq "OK - every workflow's latest VERDICT on main is green." /tmp/main-green.log \
-            || { echo 'At least one failure is fresh or already tracked; retaining the alarm.'; exit 0; }
+          ALL_GREEN=yes
+          grep -Fq "OK - every workflow's latest VERDICT on main is green." /tmp/main-green.log || ALL_GREEN=no
           TITLE="A workflow has been failing on main with nobody watching"
           LABEL="main-health-reader"
           OWNER_MARKER='<!-- club-arena:production-integrity-main-health:v1 -->'
@@ -719,7 +719,24 @@ jobs:
           }
 
           EXISTING="$(owned_issue_number)"
-          if [ -n "$EXISTING" ]; then
+          if [ -n "$EXISTING" ] && [ "$ALL_GREEN" = no ]; then
+            # Nothing alarms, and not everything is green. The issue stays, and says
+            # what is true now: on 2026-12-31 it went on naming two workflows that had
+            # been repaired, and each alert is read from this text (pipeline-watch.mjs).
+            BODY="$RUNNER_TEMP/main-health-body.md"
+            {
+              echo "$OWNER_MARKER"
+              echo
+              echo 'Nothing on `main` is past the threshold now. This issue stays open until every latest workflow verdict is green.'
+              echo
+              echo '```'
+              cat /tmp/main-green.log
+              echo '```'
+              echo
+              echo 'Detector: `scripts/ci/check-main-is-green.mjs`.'
+            } > "$BODY"
+            gh issue edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file "$BODY"
+          elif [ -n "$EXISTING" ]; then
             gh issue close "$EXISTING" --repo "$GITHUB_REPOSITORY" \
               --comment "Every workflow's latest verdict on main is green again."
           fi
@@ -861,14 +878,23 @@ jobs:
   # At 2:20 PM Chicago on December 30 several agents hit a usage limit and left
   # their pull requests red; other agents found them an hour later by looking.
   # The list of tests that fail by chance was made only when somebody asked.
-  # Both are read here, once an hour, and go to the production alerts. It starts,
+  # Both are read here, once an hour, and go to the production alerts, and so does
+  # each workflow that is red on main (2026-12-31). It starts,
   # retries, merges and closes nothing: scripts/ci/pipeline-watch.mjs. The same
   # script answers "is main broken?" on each finished CI run, in
   # a-machine-without-the-code.yml. Exit 3 (could not read) is red, never a pass.
   # Law: tests/the-pipeline-says-what-is-wrong-with-it.law.test.ts
+  #
+  # Since 2026-12-31 it also keeps two issues of its own, one list of the pull
+  # requests nobody is moving and one line a day of how fast the pipeline was, and
+  # says when the monthly practice of the client undo is due. `issues: write` is for
+  # those (scripts/ci/lib/one-issue.mjs names every request it can make).
+  # Law: tests/the-pull-requests-are-looked-after.law.test.ts
   # ───────────────────────────────────────────────────────────────────────────
   pipeline_watch:
-    if: github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    # After the detector, so what it names this hour is an alert this hour.
+    needs: main_is_green
+    if: always() && github.event.client_payload.tournament_log_observation == null && github.event.client_payload.release_recovery_observation == null && !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     name: No pull request is left red and no test fails by chance unseen
     runs-on: ubuntu-latest
     environment: ci-main
@@ -878,6 +904,10 @@ jobs:
       contents: read
       pull-requests: read
       statuses: read
+      checks: read
+      issues: write
+    outputs:
+      undo_due: ${{ steps.watch.outputs.undo_due }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -898,11 +928,86 @@ jobs:
           PG=$(node -p "require('./package-lock.json').packages['node_modules/pg'].version")
           npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pgc" "pg@$PG"
       - name: Read the pull requests, the runs started again and the last publications
+        id: watch
         env:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NODE_PATH: ${{ runner.temp }}/pgc/node_modules
         run: node scripts/ci/pipeline-watch.mjs hourly
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # THE UNDO OF A BAD CLIENT IS PRACTISED ONCE A MONTH (2026-12-31)
+  #
+  # The undo is needed once in months, on the worst day. The first hourly run of a
+  # Chicago month without a pass runs its drill: the real choice and the real origin
+  # script on a throwaway origin in the machine's temporary folder. A missed run loses
+  # nothing: the question is whether this month has passed, not what day it is.
+  #
+  # IT CANNOT TOUCH THE LIVE SITE OR A RELEASE. No environment, so no secret; a token
+  # that only reads code, and that is not left in the checkout; and the drill runs in a
+  # network of its own that holds nothing but this machine's loopback address. The
+  # origin script refuses any folder but the live one's path, which does not exist here,
+  # and the drill's. Nothing here dispatches, publishes or certifies anything.
+  # Law: tests/the-pull-requests-are-looked-after.law.test.ts
+  # ───────────────────────────────────────────────────────────────────────────
+  undo_practice:
+    needs: pipeline_watch
+    if: ${{ !cancelled() && needs.pipeline_watch.outputs.undo_due == 'true' }}
+    name: The undo of a bad client passes its monthly practice
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Undo a bad client on a throwaway origin, with no network
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- env PATH="$PATH" HOME="$HOME" TMPDIR="$RUNNER_TEMP" bash -c '
+            set -e
+            ip link set lo up
+            if curl -sS -m 5 -o /dev/null https://ca-static.smarter.poker/ 2>/dev/null; then
+              echo "::error::the drill could reach the live origin; it was not run"
+              exit 1
+            fi
+            exec setpriv --reuid="$1" --regid="$2" --clear-groups \
+              node_modules/.bin/vitest run tests/a-bad-client-is-undone-while-others-publish.law.test.ts \
+              --reporter=default --reporter=json --outputFile.json="$TMPDIR/undo.json"
+          ' _ "$(id -u)" "$(id -g)"
+          node scripts/ci/undo-practice.mjs prove "$RUNNER_TEMP/undo.json"
+
+  undo_practice_is_recorded:
+    needs: [pipeline_watch, undo_practice]
+    # After a drill that failed, was cancelled or got no machine too: that is a failure.
+    if: ${{ always() && needs.pipeline_watch.outputs.undo_due == 'true' }}
+    name: The practice is written down, and a failure opens its issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: One issue, open only while the practice is not passing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRILL: ${{ needs.undo_practice.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci/undo-practice.mjs record
 
   # ───────────────────────────────────────────────────────────────────────────
   # DID WHAT MERGED ACTUALLY REACH THE DATABASE? (2026-09-19)
@@ -947,6 +1052,8 @@ jobs:
         id: live
         env:
           SUPABASE_DB_URL: ${{ secrets.DATABASE_URL }}
+          # Read only: a file whose sender or installer is still running is not missing (install-in-progress.mjs).
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Audit 52719806105 sampled 16s before install 52719777487 finished.
           # Confirm missing objects once. No grace pass, dispatch or database write.

@@ -73,7 +73,7 @@ import {
 import { diamondBonusFloor } from '../utils/diamondBonusPayout';
 import { diamondGameTitle } from '../utils/diamondGameTitles';
 import { randomClientSeed } from '../utils/wheelFairness';
-import { compactChips } from '../utils/format';
+import { compactChips, cutFixed } from '../utils/format';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
 import { triggerHaptic } from '../services/HapticService';
@@ -89,7 +89,7 @@ interface Ticket {
   hash: string;
 }
 /** "1.10x" and "20.00x": the road's multipliers always read with two decimals. */
-const multiplierCopy = (cents: number) => `${(cents / 100).toFixed(2)}x`;
+const multiplierCopy = (cents: number) => `${cutFixed(cents / 100, 2)}x`;
 /** The fixed road of contracts 4 and 5, for a quote that does not name the
  * coin contract. A round already on the board paints its own, from its receipt;
  * a contract-6 quote paints the ladder its own floor was dealt. */
@@ -1485,6 +1485,7 @@ function DiamondChoiceGame({
           mines={sceneRound?.proof?.mine_cells ?? null}
           roadEnd={sceneRound ? roadEnd : null}
           busy={busy || uncertain || (game === 'mines' && !open && (blocked || !ticket))}
+          notWon={!open && !earned.ready && !earned.loading && !earned.error}
           pendingMine={pendingMine}
           onPick={async (cell) => {
             if (game === 'mines' && phase !== 'open' && phase !== 'idle') return;
@@ -1592,6 +1593,7 @@ function DiamondChoiceGame({
           clubUuid={uuid}
           awardId={round.award_id ?? null}
           chips={round.payout_chips}
+          prizeSplit={round.prize_split}
           stakeChips={round.bet_chips}
           // Neither game's receipt sings: each scene has already said what
           // happened in its own beat (the crossing's landing, the Mines board's

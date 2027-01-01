@@ -63,6 +63,7 @@ describe('the path is read from the source', () => {
       'src/components/tournament/TournamentRankingCard.css',
       'src/services/pendingSessionSummary.ts',
       'src/services/headsUpRematch.ts',
+      'src/services/headsUpRematchView.ts',
       NEXT_GAME,
       'src/pages/TablePage.tsx',
       'src/services/tournamentSeatExitReport.ts',

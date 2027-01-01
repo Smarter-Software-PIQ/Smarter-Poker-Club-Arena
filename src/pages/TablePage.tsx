@@ -1,3 +1,4 @@
+import { wholePrizePool } from '../utils/tournamentPrizeFunding';
 import { setOwnTurnActive } from '../lib/actionLane';
 import { STILL_HERE_MESSAGE, noteHeroTapped, noteHeroTimeout } from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
@@ -59,7 +60,7 @@ import {
 } from '../hooks/usePreActionBoundary';
 import { winnerViewportPoint, potViewportPoint } from '../lib/chipAwardGeometry';
 import { observeDealPresentationTiming } from '../utils/dealPresentationTiming';
-import { formatBigBlinds, formatWalletChips } from '../utils/format';
+import { formatBigBlinds, formatWalletChips, cutFixed } from '../utils/format';
 import {
   getTournamentFormatKind,
   getTournamentEntryCapacity,
@@ -84,6 +85,12 @@ import { WaitlistCallToAction } from '../components/table/WaitlistCallToAction';
 import { TournamentLateRegCallToAction } from '../components/table/TournamentLateRegCallToAction';
 import type { HeadsUpWaitMode } from '../components/table/HeadsUpWaitingModal';
 import type { PrivateGameInviteStep } from '../components/table/PrivateGameInviteModal';
+import type {
+  PrivateWaitEnding,
+  PrivateWaitStep,
+} from '../components/table/PrivateMatchWaitScreen';
+import { usePrivateMatchWait } from '../hooks/usePrivateMatchWait';
+import { readPrivateMatchPromise } from '../lib/privateMatchWait';
 import {
   acceptPrivateGameInvite,
   cancelPrivateGameHold,
@@ -95,7 +102,11 @@ import {
   readPrivateGameHold,
   type PrivateGameHold,
 } from '../lib/privateGameInvite';
-import { closePrivateSeatFirstMatch } from '../lib/privateSeatFirstMatch';
+import {
+  closePrivateSeatFirstMatch,
+  type ClosePrivateMatchResult,
+  type PrivateMatchFormat,
+} from '../lib/privateSeatFirstMatch';
 import {
   appendHeadsUpInviteToken,
   fromHeadsUpWaitModeDb,
@@ -381,6 +392,7 @@ import {
 import { askToSignInAgain, isDeadSessionRefusal } from '../lib/deadSessionRefusal';
 import { useTableWebSocket } from '../services/TableWebSocket';
 import { supabase, getAuthUser } from '../lib/supabase';
+import { setPresenceScene } from '../lib/presenceLocation';
 import * as ownProfileMod from '../lib/ownProfile';
 const { ownProfile } = ownProfileMod;
 import { playableLevelSeconds } from '../utils/tournamentPlayableClock';
@@ -408,6 +420,9 @@ import {
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
 import { resolveHandForHandState, selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import { tournamentHoldsSettlementPopup } from '../utils/tournamentPausedNotice';
+import { useTournamentPausedNotice } from '../hooks/useTournamentPausedNotice';
+import TournamentPausedNotice from '../components/table/TournamentPausedNotice';
 import { heroHasLiveHandForBreakPopup } from '../utils/liveHandBreakGuard';
 import { useActiveHeroTurnLease, useHoldPromptLane } from '../lib/promptLane';
 import { useTopBannerSlotClaim, type TopBannerCategory } from '../lib/topBannerSlot';
@@ -917,6 +932,7 @@ import { CASH_TEMPLATES, cashTemplateKey } from '../config/cashGames';
 import HeroVpipTracker from '../components/table/HeroVpipTracker';
 import { useHeroHandCount } from '../hooks/useHeroHandCount';
 import { useActorGapBridge } from '../hooks/useActorGapBridge';
+import { effectiveStack } from '../lib/effectiveStack';
 import { useChipDisplaySwitch, useChipDisplayTip } from '../hooks/useChipDisplaySwitch';
 import HitRunCountPill from '../components/table/HitRunCountPill';
 import {
@@ -991,6 +1007,11 @@ const HeadsUpWaitingModal = lazyWithRetry(() =>
 const PrivateGameInviteModal = lazyWithRetry(() =>
   import('../components/table/PrivateGameInviteModal').then((m) => ({
     default: m.PrivateGameInviteModal,
+  }))
+);
+const PrivateMatchWaitScreen = lazyWithRetry(() =>
+  import('../components/table/PrivateMatchWaitScreen').then((m) => ({
+    default: m.PrivateMatchWaitScreen,
   }))
 );
 const TournamentInfoPanel = lazyWithRetry(
@@ -1221,6 +1242,9 @@ interface TableState {
    */
   maxPlayers: number;
   pot: number;
+  /** The bets in front of the players on the snapshot `pot` came from. Written
+      wherever `pot` is, never from the felt (hooks/useCollectedPot.ts). */
+  potStreetBets: number;
   sidePots: SidePot[];
   communityCards: Card[];
   /** DOUBLE-BOARD BOMB POT 2026-08-20: board 2, empty unless active. */
@@ -1322,6 +1346,8 @@ interface TableState {
   spinPrizePool?: number;
   handForHand?: boolean;
   pauseOwners?: string[];
+  /** The engine's verdict that the live hand is not advancing; see mapEngineSnapshot. */
+  engineNoProgressSinceMs?: number | null;
   bubbleInfo?: { playersRemaining: number; paidPositions: number };
   /** Authoritative MTT milestone; activates the event-only broadcast skin. */
   isFinalTable?: boolean;
@@ -3388,6 +3414,7 @@ function LiveTablePage({
       maxBuyIn: init?.maxBuyIn || 0,
       maxPlayers: warmed ? Math.max(maxP, warmed.length) : maxP,
       pot: live?.pot ?? 0,
+      potStreetBets: (live?.lastBetAmounts ?? []).reduce((sum, bet) => sum + (bet || 0), 0),
       sidePots: [],
       communityCards: (live?.communityCards ?? []) as Card[],
       communityCards2: (live?.communityCards2 ?? []) as Card[],
@@ -4259,6 +4286,7 @@ function LiveTablePage({
           : {}),
         maxPlayers: mapped.maxSeats || prev.maxPlayers,
         pot: mapped.pot,
+        potStreetBets: mapped.lastBetAmounts.reduce((sum, bet) => sum + (bet || 0), 0),
         communityCards: nextCards,
         communityCards2: nextCards2,
         communityCards3: nextCards3,
@@ -4367,6 +4395,7 @@ function LiveTablePage({
         postBBDeferredUserIds: mapped.postBBDeferredUserIds,
         postingBBUserIds: mapped.postingBBUserIds,
         pauseOwners: mapped.pauseOwners ?? [],
+        engineNoProgressSinceMs: mapped.engineNoProgressSinceMs,
         ...(tableId && (!('table_id' in engineSnapshot) || engineSnapshot.table_id === tableId)
           ? { tableId }
           : {}),
@@ -5271,6 +5300,13 @@ function LiveTablePage({
   /* A PAUSED TABLE SAYS SO (2026-10-15): the one "this table is paused" notice
      per pause, claimed by the 4404 effect, released when the socket connects. */
   const tablePausedToastShownRef = useRef(false);
+  /* The engine's own "this tournament table is paused" answer, held for as
+     long as it stands so the felt can keep saying so (2026-12-30). It used to
+     be one popup that expired while the table was still stopped. */
+  const [tournamentTablePaused, setTournamentTablePaused] = useState(false);
+  /* When the engine last said a tournament hand is not recorded yet. The calm
+     felt line reads it; see utils/tournamentPausedNotice. */
+  const [handNotRecordedAtMs, setHandNotRecordedAtMs] = useState<number | null>(null);
   /* The heartbeat asked the `tables` row after a 404 and the row said closed
      (2026-10-24, src/lib/heartbeatTarget.ts). Cleared when the engine socket
      connects, exactly like the verdict above, so a table that comes back is
@@ -5282,6 +5318,7 @@ function LiveTablePage({
   /* Read by the heartbeat effect without joining its dependency list. */
   const deadTableFollowRef = useRef<(tableId: string) => void>(() => {});
   const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
+  const privateWaitEndingRef = useRef<PrivateWaitEnding | null>(null);
   const deadTableExitRef = useRef<() => void>(() => {});
   const heartbeatRecoveryGuardRef = useRef(createHeartbeatRecoveryGuard());
   /* Read by the heartbeat below without joining its dependency list, which
@@ -5385,6 +5422,9 @@ function LiveTablePage({
         .onNotRunning()
         .then((verdict) => {
           if (!heartbeatAlive || !verdictStillCurrent() || verdict.kind === 'wait') return;
+          // A private match that was closed or refunded is telling the player
+          // what came back. It stays until they leave (Back To Lobby).
+          if (privateWaitEndingRef.current) return;
           actOnDeadTable(verdict);
         })
         .catch(() => undefined);
@@ -5738,10 +5778,9 @@ function LiveTablePage({
         notFoundCountRef.current = 0;
         if (!tablePausedToastShownRef.current) {
           tablePausedToastShownRef.current = true;
-          heartbeatToastRef.current?.info?.(
-            'This Table Is Paused. Your Seat And Stack Are Safe And The Floor Has Been Alerted',
-            { vital: true }
-          );
+          /* The felt says it for as long as it is true (TournamentPausedNotice,
+             2026-12-30) instead of one popup that expires mid-pause. */
+          setTournamentTablePaused(true);
         }
         return;
       }
@@ -5884,6 +5923,7 @@ function LiveTablePage({
       notFoundCountRef.current = 0;
       tableClosedToastShownRef.current = false;
       tablePausedToastShownRef.current = false;
+      setTournamentTablePaused(false);
       heartbeatRowClosedRef.current = false;
       deadTableRecoveryRef.current?.onRunning();
       heartbeatRecoveryGuardRef.current.invalidate();
@@ -7535,7 +7575,14 @@ function LiveTablePage({
   const [privateStep, setPrivateStep] = useState<PrivateGameInviteStep | null>(null);
   const [privateBusy, setPrivateBusy] = useState(false);
   const [privateError, setPrivateError] = useState<string | null>(null);
+  /* THE PRIVATE MATCH WAIT (2026-12-31, PrivateMatchWaitScreen). null is the
+     default: the page stands over the table, except in the tiled grid, where a
+     tile keeps its footer bar and opens the page when asked. */
+  const [privateWaitOpen, setPrivateWaitOpen] = useState<boolean | null>(null);
+  const [privateWaitStep, setPrivateWaitStep] = useState<PrivateWaitStep>('waiting');
+  const [privateWaitEnding, setPrivateWaitEnding] = useState<PrivateWaitEnding | null>(null);
   privateHoldRef.current = privateHold;
+  privateWaitEndingRef.current = privateWaitEnding;
   headsUpWaitModeRef.current = headsUpWaitMode;
   headsUpInviteTokenRef.current = headsUpInviteToken;
   headsUpHoldExpiresAtMsRef.current = headsUpHoldExpiresAtMs;
@@ -7553,6 +7600,9 @@ function LiveTablePage({
     setPrivateHold(null);
     setPrivateStep(null);
     setPrivateError(null);
+    setPrivateWaitOpen(null);
+    setPrivateWaitStep('waiting');
+    setPrivateWaitEnding(null);
   }, [tableId]);
 
   const handleCloseHeadsUpPrompt = useCallback(() => {
@@ -7703,6 +7753,11 @@ function LiveTablePage({
     const preStart = tableStateRef.current;
     if (seatFirstOpenRef.current && preStart.tournamentId && (await privateGameHoldsSupported())) {
       const held = privateHoldRef.current;
+      if (held?.permanentPrivate && heroSeatRef.current > 0) {
+        setPrivateWaitStep('waiting');
+        setPrivateWaitOpen(true);
+        return;
+      }
       setPrivateError(null);
       setPrivateStep(held?.isCreator && held.live ? 'held' : 'start');
       return;
@@ -7768,7 +7823,8 @@ function LiveTablePage({
       setPrivateHold(hold);
       if (!hold?.live) return;
       if (hold.isCreator && privateHeldParam) {
-        setPrivateStep((step) => step ?? 'held');
+        // A player-created private match waits on its own page, never in the pop-up.
+        if (!hold.permanentPrivate) setPrivateStep((step) => step ?? 'held');
       } else if (!hold.isCreator && hold.tokenValid && tableState.heroSeat <= 0) {
         setPrivateStep((step) => step ?? 'invitee');
       }
@@ -8219,27 +8275,6 @@ function LiveTablePage({
     if (!tournId || privateBusy) return;
     setPrivateBusy(true);
     try {
-      if (privateHold?.permanentPrivate && privateHold?.isCreator) {
-        const res = await closePrivateSeatFirstMatch(tournId);
-        if (res.ok) {
-          heroSeatRef.current = 0;
-          setPendingSeat(null);
-          setSeatFirstConfirm(null);
-          setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-          setPrivateHold((prev) => (prev ? { ...prev, live: false, outcome: 'closed' } : prev));
-          setPrivateStep(null);
-          toast?.success?.('Private Match Closed. Your Buy-In Has Been Refunded.', { vital: true });
-          if (tableId && userId) {
-            masterBus.emit('SESSION_ENDED', { tableId, userId });
-            playerStatusService.clearPlayingAt(userId);
-          }
-          const backTo = lobbyClubIdRef.current;
-          if (backTo) navigate(`/clubs/${backTo}`);
-        } else {
-          setPrivateError(privateGameRefusalText(res.reason));
-        }
-        return;
-      }
       if (await cancelPrivateGameHold(tournId)) {
         setPrivateHold((prev) => (prev ? { ...prev, live: false, outcome: 'cancelled' } : prev));
         setHeadsUpWaitMode(null);
@@ -8253,15 +8288,136 @@ function LiveTablePage({
     } finally {
       setPrivateBusy(false);
     }
-  }, [
-    navigate,
-    privateBusy,
-    privateHold?.isCreator,
-    privateHold?.permanentPrivate,
-    tableId,
-    toast,
-    userId,
-  ]);
+  }, [privateBusy, toast]);
+
+  /* What the private match page says about the match. Kept from the last render
+     that had a waiting seat, because a match that ends takes the seat sheet and
+     the hero's chair off this page before the player has read the result. */
+  const privateWaitFactsRef = useRef<{
+    tournamentId: string;
+    format: PrivateMatchFormat;
+    eventName: string;
+    buyIn: number;
+    seats: number;
+    isCreator: boolean;
+    inviterName: string | null;
+    inviteToken: string | null;
+    tableId: string;
+  } | null>(null);
+  const privateWaitActive = Boolean(
+    privateHold?.permanentPrivate &&
+    (privateHold.isCreator || privateHold.admitted) &&
+    seatFirstBuyIn &&
+    tableId &&
+    tableState.tournamentId &&
+    // A creator who gave up the seat can still close the match for the friends in it.
+    (tableState.heroSeat > 0 ||
+      (privateHold.isCreator && privateHold.outcome === 'creator_left')) &&
+    !playHasBegun
+  );
+  if (privateWaitActive && privateHold && seatFirstBuyIn && tableId && tableState.tournamentId) {
+    privateWaitFactsRef.current = {
+      tournamentId: tableState.tournamentId,
+      format: seatFirstBuyIn.label === 'Heads Up' ? 'heads_up' : 'spin',
+      eventName: tournamentEventNameRef.current || tableState.tableName || 'Private Match',
+      buyIn: tableState.heroSeat > 0 ? Number(seatFirstBuyIn.cost) || 0 : 0,
+      seats: seatFirstBuyIn.seats,
+      isCreator: privateHold.isCreator,
+      inviterName: privateHold.inviterName,
+      inviteToken: privateHold.inviteToken,
+      tableId: privateHold.tableId ?? tableId,
+    };
+  }
+  const privateWait = usePrivateMatchWait(
+    tableState.tournamentId,
+    privateWaitActive && isVisible,
+    tableState.players.filter(Boolean).length,
+    maintenanceBreak.active
+  );
+
+  /* The lobby's Close And Refund opens this page on its question (?close=1), so
+     closing asks and answers the same way everywhere. Asked once per visit. */
+  const privateCloseAsked = useMemo(
+    () => new URLSearchParams(location.search).get('close') === '1',
+    [location.search]
+  );
+  useEffect(() => {
+    if (!privateCloseAsked || !privateWaitActive) return;
+    setPrivateWaitStep('confirm');
+    setPrivateWaitOpen(true);
+  }, [privateCloseAsked, privateWaitActive]);
+
+  /* The match was cancelled under this player. Say so at once, then ask the
+     server which way it ended. A result this player already has is kept. */
+  const notePrivateMatchCancelled = useCallback((): boolean => {
+    const facts = privateWaitFactsRef.current;
+    if (!facts || !privateHoldRef.current?.permanentPrivate) return false;
+    const known = privateWaitEndingRef.current;
+    if (known && known.kind !== 'cancelled') return true;
+    setPrivateWaitEnding((prev) => prev ?? { kind: 'cancelled' });
+    void readPrivateMatchPromise(facts.tournamentId).then((read) => {
+      if (!read.ok) return;
+      const state = read.promise.state;
+      setPrivateWaitEnding((prev) => {
+        if (prev?.kind !== 'cancelled') return prev;
+        if (state === 'refunded') return { kind: 'refunded' };
+        if (state !== 'closed_by_creator') return prev;
+        return { kind: facts.isCreator ? 'already_closed' : 'closed_by_creator' };
+      });
+    });
+    return true;
+  }, []);
+  const notePrivateMatchCancelledRef = useRef(notePrivateMatchCancelled);
+  notePrivateMatchCancelledRef.current = notePrivateMatchCancelled;
+
+  /** The page's one exit: the creator closes the match, a friend leaves the seat. */
+  const endPrivateSeat = useCallback(async (): Promise<ClosePrivateMatchResult> => {
+    const facts = privateWaitFactsRef.current;
+    if (!facts || !tableId || !userId)
+      return { ok: false, reason: 'close_refused', alreadyClosed: false, refundedCount: 0 };
+    let result: ClosePrivateMatchResult;
+    let leftWords = '';
+    if (facts.isCreator) {
+      result = await closePrivateSeatFirstMatch(facts.tournamentId);
+    } else {
+      try {
+        const left = await tournamentService.leaveTournamentSeatAndRefund(tableId, userId);
+        leftWords = tournamentUnregisterSuccessText(left);
+        result = { ok: true, reason: null, alreadyClosed: false, refundedCount: 1 };
+      } catch (err) {
+        const reason = tournamentUnregisterWasAlreadyStarted(err)
+          ? 'game_already_started'
+          : String(
+              (err as { reason?: unknown; message?: unknown })?.reason ?? (err as Error)?.message
+            );
+        result = { ok: false, reason, alreadyClosed: false, refundedCount: 0 };
+      }
+    }
+    if (!result.ok) {
+      reportError(
+        new Error(`private match exit refused: ${result.reason ?? 'unknown'}`),
+        'TablePage.private_match_exit',
+        { tableId, tournamentId: facts.tournamentId, isCreator: facts.isCreator }
+      );
+      return result;
+    }
+    setPrivateWaitEnding(
+      !facts.isCreator
+        ? { kind: 'left', detail: leftWords }
+        : result.alreadyClosed
+          ? { kind: 'already_closed' }
+          : { kind: 'closed', refundedCount: result.refundedCount }
+    );
+    heroSeatRef.current = 0;
+    setPendingSeat(null);
+    setSeatFirstConfirm(null);
+    setTableState((prev) => ({ ...prev, heroSeat: 0 }));
+    if (facts.isCreator)
+      setPrivateHold((prev) => (prev ? { ...prev, live: false, outcome: 'closed' } : prev));
+    masterBus.emit('SESSION_ENDED', { tableId, userId });
+    playerStatusService.clearPlayingAt(userId);
+    return result;
+  }, [tableId, userId]);
   /* The same value as state, for the things that RENDER off it. A ref does not
      re-render, and the diamonds-to-chips door on a buy-in modal has to appear
      the moment the club resolves, not on whatever render happens next. */
@@ -9188,6 +9344,45 @@ function LiveTablePage({
     ),
     pauseOwners: tableState.pauseOwners,
     breakActive,
+  });
+  const tournamentPausedNotice = useTournamentPausedNotice({
+    isActive,
+    tableId: tableId || undefined,
+    handNumber: tableState.handNumber ?? 0,
+    handNotRecordedAtMs,
+    isTournament: Boolean(tableState.isTournament && tableState.tournamentId),
+    tournamentRunning: dockForBoundaryBanner ? dockForBoundaryBanner.isRunning === true : null,
+    heroSeated: tableState.heroSeat > 0,
+    isHandInProgress: tableState.isHandInProgress,
+    breakActive,
+    handForHand: resolveHandForHandState(
+      dockForBoundaryBanner?.handForHand,
+      tableState.handForHand
+    ),
+    pauseOwners: tableState.pauseOwners,
+    seatsWithChips: tableState.players.filter((p) => p && (p.stack ?? 0) > 0).length,
+    connected: engineWsStatus === 'connected',
+    enginePausedTable: tournamentTablePaused,
+    // A table frozen in the middle of a hand (2026-12-31): the engine's own
+    // verdict, and everything here that means somebody is being waited for.
+    engineNoProgressSinceMs: tableState.engineNoProgressSinceMs,
+    tableChangeKey: [
+      tableState.boardStage,
+      tableState.communityCards?.length ?? 0,
+      tableState.currentPlayerSeat,
+      tableState.pot,
+      tableState.actionContext ?? '',
+      tableState.actionTimerStartTime ?? 0,
+    ].join(':'),
+    decisionClockEndsAtMs:
+      Math.max(tableState.actionTimerDeadline ?? 0, tableState.discardDeadline ?? 0) || null,
+    // A time bank with a deadline is judged by that deadline, so a stale
+    // flag cannot hold the line back for good.
+    decisionOfferOpen:
+      showRIT ||
+      insuranceOffer !== null ||
+      insuranceWaitingOn !== null ||
+      (tableState.isTimeBankActive === true && !((tableState.actionTimerDeadline ?? 0) > 0)),
   });
   const boundaryHoldSlotCategory: TopBannerCategory =
     holdBanner?.kind === 'hand_for_hand' ? 'tournament-status' : 'maintenance-break';
@@ -12170,16 +12365,17 @@ function LiveTablePage({
     setAlias: setV8TableAlias,
   } = useUserTableSettings(userId !== 'guest' ? userId : null);
   /* Dan 2026-12-25: cash and tournaments each keep their own chips / BB choice,
-     and a click (or hold) on any chip amount at the table switches this one. */
+     and a click on any chip amount at the table switches this one. */
   const bbKey = stackDisplayKey(Boolean(tableState.isTournament || tableState.tournamentId));
-  const showStacksInBB = v8Settings[bbKey];
   const chipDisplaySwitch = useChipDisplaySwitch({
-    showBB: showStacksInBB,
+    showBB: v8Settings[bbKey],
     askFirst: v8Settings.confirm_bb_switch,
     active: isVisible,
     onSwitch: () => void toggleV8Setting(bbKey),
     onStopAsking: () => void toggleV8Setting('confirm_bb_switch'),
   });
+  /* The saved choice, or the other unit while a figure is held (a peek). */
+  const showStacksInBB = chipDisplaySwitch.shown;
   autoTimeBankPreferenceRef.current = v8SettingsLoading ? undefined : v8Settings.auto_time_bank;
   /* The live value behind the inbound reaction/throwable gate (see
      emojiEnabledRef). While the row is still loading the cached value from
@@ -14639,33 +14835,28 @@ function LiveTablePage({
        * footer's Leave Seat button has always called. Route both doors to it so
        * there is ONE way out of a reserved seat rather than two that disagree.
        */
+      if (privateWaitActive && privateHold?.isCreator) {
+        /* Leaving a match you created closes it for everyone, so every door
+           asks on the private match page (2026-12-31) and nothing ends unasked. */
+        setLeaveAttentionSuppressed(false);
+        setPrivateWaitStep('confirm');
+        setPrivateWaitOpen(true);
+        toast?.info?.('Confirm Close And Refund To End This Private Match', { vital: true });
+        return;
+      }
       if (seatFirstBuyIn && tableState.heroSeat > 0) {
         // The lobby first (rule above); the refund resolves behind it and its
         // toast lands over the lobby.
         showLobbyNow();
         try {
-          if (privateHold?.permanentPrivate && privateHold?.isCreator && tableState.tournamentId) {
-            const closed = await closePrivateSeatFirstMatch(tableState.tournamentId);
-            if (!closed.ok) {
-              throw new Error(closed.reason || 'close_refused');
-            }
-            heroSeatRef.current = 0;
-            setPendingSeat(null);
-            setSeatFirstConfirm(null);
-            setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-            toast?.success?.('Private Match Closed. Your Buy-In Has Been Refunded.', {
-              vital: true,
-            });
-          } else {
-            const result = await tournamentService.leaveTournamentSeatAndRefund(tableId, userId);
-            heroSeatRef.current = 0;
-            setPendingSeat(null);
-            setSeatFirstConfirm(null);
-            setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-            toast?.success?.(`Seat Released. ${tournamentUnregisterSuccessText(result)}`, {
-              vital: true,
-            });
-          }
+          const result = await tournamentService.leaveTournamentSeatAndRefund(tableId, userId);
+          heroSeatRef.current = 0;
+          setPendingSeat(null);
+          setSeatFirstConfirm(null);
+          setTableState((prev) => ({ ...prev, heroSeat: 0 }));
+          toast?.success?.(`Seat Released. ${tournamentUnregisterSuccessText(result)}`, {
+            vital: true,
+          });
           masterBus.emit('SESSION_ENDED', { tableId, userId });
           playerStatusService.clearPlayingAt(userId);
           showLobbyNow();
@@ -15769,8 +15960,8 @@ function LiveTablePage({
           const noun = clientDebited ? 'Add-On' : 'Rebuy';
           toast.info(
             applied > 0
-              ? `${noun} Adjusted: ${applied.toFixed(2)} Added, ${refunded.toFixed(2)} Returned To Your Wallet. Your Stack Is At The Table Maximum.`
-              : `${noun} Returned: ${refunded.toFixed(2)} Is Back In Your Wallet. The Purchase Must Meet The Table Minimum And Fit Below Its Maximum.`,
+              ? `${noun} Adjusted: ${cutFixed(applied, 2)} Added, ${cutFixed(refunded, 2)} Returned To Your Wallet. Your Stack Is At The Table Maximum.`
+              : `${noun} Returned: ${cutFixed(refunded, 2)} Is Back In Your Wallet. The Purchase Must Meet The Table Minimum And Fit Below Its Maximum.`,
             { vital: true }
           );
         }
@@ -18028,7 +18219,7 @@ function LiveTablePage({
   // Load table info from Supabase on mount
   useEffect(() => {
     let isMounted = true;
-    let flushSngLoss: (() => void) | null = null;
+    let flushReplayableLoss: (() => void) | null = null;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
     let bountyMapVisibilityHandler: (() => void) | null = null;
@@ -18220,7 +18411,7 @@ function LiveTablePage({
         let loadedTournamentStatus: string | null = null;
         let tournamentCreatedAt: string | null = null;
         let loadedSatelliteTarget: string | null = null;
-        let loadedReplayableSng = false;
+        let loadedReplayKind: 'sng' | 'spin' | null = null;
         let loadedFinishedReportReady = false;
         let durableParticipantWitnessed = false;
         rememberTableIsTournament(
@@ -18806,10 +18997,14 @@ function LiveTablePage({
           tournamentCreatedAt = tournData?.created_at ?? null;
           loadedTournamentStatus = typeof tournData?.status === 'string' ? tournData.status : null;
           const satelliteTarget = tournData?.satellite_target_id ?? tournData?.satellite_target;
-          loadedReplayableSng =
-            tournData?.format_contract === 'sng-v1' &&
-            !tournData.satellite_target_id &&
-            !tournData.satellite_target;
+          loadedReplayKind =
+            tournData?.satellite_target_id || tournData?.satellite_target
+              ? null
+              : tournData?.format_contract === 'sng-v1'
+                ? 'sng'
+                : tournData?.format_contract === 'spin-v1'
+                  ? 'spin'
+                  : null;
           loadedSatelliteTarget =
             typeof satelliteTarget === 'string' && isUUID(satelliteTarget) ? satelliteTarget : null;
 
@@ -19353,10 +19548,10 @@ function LiveTablePage({
                player who closes this tab (or is moved off it) inside the 20s
                winner beat is force-navigated out of wherever they went next —
                which, in multi-table, is somebody else's live table. */
-            const confirmedSngLoss =
-              loadedReplayableSng && Number.isInteger(position) && position > 1;
+            const confirmedReplayableLoss =
+              loadedReplayKind !== null && Number.isInteger(position) && position > 1;
             const finishExit = () => {
-              if (flushSngLoss === finishExit) flushSngLoss = null;
+              if (flushReplayableLoss === finishExit) flushReplayableLoss = null;
               void (async () => {
                 /* Result detail is optional enrichment, not permission to
                    leave a table the settlement has already closed. A browser
@@ -19371,7 +19566,10 @@ function LiveTablePage({
                 if (cancellationExitStarted) return;
                 // Leave Table and the tab X can unmount a busted seat during
                 // the display delay. Only its signed-in owner keeps the card.
-                if (!isMounted && (!confirmedSngLoss || readLocalSession()?.userId !== userId))
+                if (
+                  !isMounted &&
+                  (!confirmedReplayableLoss || readLocalSession()?.userId !== userId)
+                )
                   return;
                 if (isUnrankedTournamentCancellation(full)) {
                   if (!isMounted) return;
@@ -19417,11 +19615,12 @@ function LiveTablePage({
                       finishPlace: null,
                     }),
                     // An optional result read can time out even though bootstrap
-                    // already identified this ordinary Sit & Go.
+                    // already identified this ordinary Sit & Go or Spin.
                     formatKind:
-                      loadedReplayableSng && (!full?.formatKind || full.formatKind === 'unknown')
-                        ? 'sng'
+                      loadedReplayKind && (!full?.formatKind || full.formatKind === 'unknown')
+                        ? loadedReplayKind
                         : full?.formatKind,
+                    isSpin: full?.isSpin ?? loadedReplayKind === 'spin',
                     name: full?.name || tableStateRef.current.tableName || 'Tournament',
                     /* The broadcast is authoritative for these two: it is what
                        the engine just decided, whereas the row may not have
@@ -19517,7 +19716,7 @@ function LiveTablePage({
               }
               finishExit();
             };
-            flushSngLoss = confirmedSngLoss ? runFinishExitOnce : null;
+            flushReplayableLoss = confirmedReplayableLoss ? runFinishExitOnce : null;
             flushWinnerExitRef.current = runFinishExitOnce;
             tournamentExitTimerRef.current = setTimeout(runFinishExitOnce, delayMs);
           };
@@ -19946,6 +20145,9 @@ function LiveTablePage({
           let cancellationExitInFlight = false;
           async function exitFromDurableCancellation(status: unknown): Promise<void> {
             if (!isMounted || durableCompletionHandled || cancellationExitInFlight) return;
+            // A private match says on its own page who ended it and what came
+            // back. Sending the player to the lobby here took that away.
+            if (notePrivateMatchCancelledRef.current()) return;
             cancellationExitInFlight = true;
             try {
               const exited = await exitCancelledTournament({
@@ -21376,7 +21578,7 @@ function LiveTablePage({
 
     return () => {
       isMounted = false;
-      flushSngLoss?.();
+      flushReplayableLoss?.();
       if (durableCompletionRetryTimer) {
         clearTimeout(durableCompletionRetryTimer);
         durableCompletionRetryTimer = null;
@@ -21772,7 +21974,7 @@ function LiveTablePage({
     if (payload.tableId !== tableId) return;
     if (payload.distributions && payload.distributions[userId]) {
       toast?.success?.(
-        `Received +${payload.distributions[userId].toFixed(2)} ${moneyWordAtUnit(arenaAssetUnitCents(tableStateRef.current.arenaAsset))} Rakeback!`,
+        `Received +${cutFixed(payload.distributions[userId], 2)} ${moneyWordAtUnit(arenaAssetUnitCents(tableStateRef.current.arenaAsset))} Rakeback!`,
         { vital: true }
       );
     }
@@ -22631,6 +22833,19 @@ function LiveTablePage({
         break;
       }
       case 'SETTLEMENT_STATUS': {
+        /* On a tournament table a slow settlement is the event being
+           recovered. The popup came up after every hand on December 30; the
+           felt's calm line says it once and stays (2026-12-30). A voided hand
+           still gets its own popup. */
+        if (
+          tournamentHoldsSettlementPopup(
+            tableStateRef.current.isTournament === true,
+            evt.data as { reason?: string; voided?: boolean }
+          )
+        ) {
+          setHandNotRecordedAtMs(Date.now());
+          break;
+        }
         const notice = settlementNotice(
           evt.data as { reason?: string; hand_number?: number; voided?: boolean },
           seatUnits(tableStateRef.current.arenaAsset)
@@ -22847,6 +23062,10 @@ function LiveTablePage({
             postBBDeferredUserIds: syncData.post_bb_deferred_user_ids ?? prev.postBBDeferredUserIds,
             postingBBUserIds: syncData.posting_bb_user_ids ?? prev.postingBBUserIds,
             pot: syncData.pot || 0,
+            potStreetBets: serverPlayers.reduce(
+              (sum: number, sp: { bet?: number }) => sum + (sp.bet || 0),
+              0
+            ),
             communityCards: normalizeCards(syncData.community_cards) as Card[],
             communityCards2: normalizeCards(syncData.community_cards2 || []) as Card[],
             communityCards3: normalizeCards((syncData as any).community_cards3 || []) as Card[],
@@ -24522,6 +24741,7 @@ function LiveTablePage({
             boardStage: 'preflop',
             engineStage: 'preflop',
             pot: 0,
+            potStreetBets: 0,
             sidePots: [],
           }));
           setIsAllInMode(false);
@@ -26770,15 +26990,13 @@ function LiveTablePage({
     (tableState.arenaAsset !== 'diamonds' || Boolean(diamondJackpot?.enabled));
   const desktopHeroStack =
     tableState.heroSeat > 0 ? Number(tableState.players[tableState.heroSeat - 1]?.stack) || 0 : 0;
-  const desktopMaxOppStack = tableState.players.reduce((max, p, idx) => {
-    if (!p || idx + 1 === tableState.heroSeat || p.status === 'sitting_out') return max;
-    const st = Number(p.stack) || 0;
-    return st > max ? st : max;
-  }, 0);
-  const desktopEffectiveStack =
-    desktopHeroStack > 0 && desktopMaxOppStack > 0
-      ? Math.min(desktopHeroStack, desktopMaxOppStack)
-      : null;
+  /* One number for the desktop dock and the bet-sizing panel on a phone. */
+  const heroEffectiveStack = effectiveStack(
+    tableState.heroSeat,
+    tableState.players,
+    tableState.lastBetAmounts,
+    [...(tableState.waitingForBBUserIds ?? []), ...(tableState.postBBDeferredUserIds ?? [])]
+  );
   const parsedSmallBlind = parseFloat(String(tableState.blinds || '').split('/')[0]);
   const desktopSmallBlind =
     Number.isFinite(parsedSmallBlind) && parsedSmallBlind > 0
@@ -26873,6 +27091,16 @@ function LiveTablePage({
     heroSeat: tableState.heroSeat,
   });
   heroAtTableRef.current = heroAtTable;
+
+  /* Player Management's "where is this member" (2026-12-31): the table on
+     screen says whether this account holds a seat at it, so a watcher is
+     never reported as playing (src/lib/presenceLocation.ts). */
+  useEffect(() => {
+    if (!tableId || !isActive || !isVisible) return;
+    const owner = `table:${tableId}`;
+    setPresenceScene(owner, { kind: 'table', tableId, seated: heroAtTable });
+    return () => setPresenceScene(owner, null);
+  }, [tableId, isActive, isVisible, heroAtTable]);
 
   // Canonical UUID of the player's last COMPLETED participated hand at this table
   // (never mid-hand, never synthetic, never spectator/observer/sat-out, never another
@@ -27007,6 +27235,7 @@ function LiveTablePage({
     seats: seatRotationMap.length,
     viewportWidth: seatStageWidth,
     portraitViewport: isPortraitViewport,
+    canvas: scalerSize,
   });
   const seatCanvasSize = useMemo(
     () => ({
@@ -27282,14 +27511,8 @@ function LiveTablePage({
   }, [shownBigBlind, onTableInfoUpdate]);
   useChipDisplayTip({
     userId: userId !== 'guest' ? userId : null,
-    showBB: showStacksInBB,
-    ready:
-      isActive &&
-      isVisible &&
-      !v8SettingsLoading &&
-      v8Settings.confirm_bb_switch &&
-      seatBigBlind > 0 &&
-      !heroPromptedToAct,
+    showBB: v8Settings[bbKey],
+    ready: isActive && isVisible && !v8SettingsLoading && seatBigBlind > 0 && !heroPromptedToAct,
   });
   const engineHudSnapshot = useMemo(
     () => extractTournamentEngineHudSnapshot(engineSnapshot as EngineSnapshot | null),
@@ -27871,11 +28094,20 @@ function LiveTablePage({
     const offer = liveCashSeatOffer(arrival, tableId, userId);
     const offerKey = offer ? cashSeatOfferKey(offer) : null;
     const freshOffer = offerKey !== null && !consumedSeatOffersRef.current.has(offerKey);
-    if (autoBuyInFiredRef.current && !freshOffer) return;
+    // A Join pressed in the lobby (cashSeatJoinArrival) is its own invitation,
+    // once per press. Pressing again while the chair is still held refreshes
+    // the SAME offer, which the listener never delivers twice.
+    const join = location.pathname.endsWith(`/table/${tableId}`)
+      ? location.state?.cashSeatJoin
+      : undefined;
+    const joinKey = typeof join === 'string' ? `join:${join}` : null;
+    const freshJoin = joinKey !== null && !consumedSeatOffersRef.current.has(joinKey);
+    const freshArrival = freshOffer || freshJoin;
+    if (autoBuyInFiredRef.current && !freshArrival) return;
     // A deep-link invitation was consumed by the seat we have now left.
-    // Only a new committed offer can authorize another automatic arrival.
-    if (leftSeatPendingRef.current && !freshOffer) return;
-    let wantsBuyIn = openBuyInOnArrival || acceptedChair > 0 || freshOffer;
+    // Only a new committed offer or Join can authorize another automatic arrival.
+    if (leftSeatPendingRef.current && !freshArrival) return;
+    let wantsBuyIn = openBuyInOnArrival || acceptedChair > 0 || freshArrival;
     try {
       wantsBuyIn ||=
         arrival === undefined &&
@@ -27913,8 +28145,9 @@ function LiveTablePage({
     );
     const openIdx = tableState.players.findIndex((p, index) => !p && !occupied.has(index + 1));
     if (openIdx < 0) return;
-    if (freshOffer && offerKey) {
-      consumedSeatOffersRef.current.add(offerKey);
+    if (freshArrival) {
+      if (offerKey) consumedSeatOffersRef.current.add(offerKey);
+      if (joinKey) consumedSeatOffersRef.current.add(joinKey);
       setShowMustMoveLobby(false);
     }
     autoBuyInFiredRef.current = true;
@@ -28665,10 +28898,12 @@ function LiveTablePage({
         if (status === 'CANCELLED' && heroHeldSeat && !cancelNoticeShown) {
           cancelNoticeShown = true;
           const label = seatFirstBuyIn?.label ?? 'Game';
-          heartbeatToastRef.current?.info?.(
-            `This ${label} Did Not Fill And Was Cancelled. Your Buy-In Was Refunded.`,
-            { vital: true }
-          );
+          // A private match says it on its own page, with who ended it.
+          if (!notePrivateMatchCancelledRef.current())
+            heartbeatToastRef.current?.info?.(
+              `This ${label} Did Not Fill And Was Cancelled. Your Buy-In Was Refunded.`,
+              { vital: true }
+            );
         }
         setPlayHasBegun(true);
         setLevelClock(null);
@@ -32334,7 +32569,7 @@ function LiveTablePage({
       const result = lastAddChipsResultRef.current;
       if (result && !result.queued && result.applied >= requested)
         toast.success(
-          `Auto Top Up: Added ${result.applied.toFixed(2)} ${seatUnits(tableStateRef.current.arenaAsset)}`,
+          `Auto Top Up: Added ${cutFixed(result.applied, 2)} ${seatUnits(tableStateRef.current.arenaAsset)}`,
           { vital: true }
         );
     },
@@ -32561,7 +32796,7 @@ function LiveTablePage({
                     toast?.success?.(
                       tableState.arenaAsset === 'diamonds'
                         ? `Auto Top Up: Added ${landed} ${landed === 1 ? 'Diamond' : 'Diamonds'}`
-                        : `Auto Top Up: Added ${landed.toFixed(2)} Chips`,
+                        : `Auto Top Up: Added ${cutFixed(landed, 2)} Chips`,
                       { vital: true }
                     );
                   }
@@ -33609,15 +33844,22 @@ function LiveTablePage({
             {/* Sits directly above the wordmark, in felt coordinates, and
                     paints over everything on the surface. See the note in
                     .table-container above for why it moved off the top rail. */}
-            <TableConnectionBanner
-              status={engineWsStatus}
-              isActive={isActive}
-              authRefused={engineRefusedAuth}
-              accessRefusal={engineAccessRefusal}
-              /* A dealt hand number proves the felt is showing real state,
+            {/* A tournament table that is being recovered says so here, in
+                    place of the connection line: the link is not what is
+                    wrong, and two lines never share this spot (2026-12-30). */}
+            {tournamentPausedNotice ? (
+              <TournamentPausedNotice message={tournamentPausedNotice.message} />
+            ) : (
+              <TableConnectionBanner
+                status={engineWsStatus}
+                isActive={isActive}
+                authRefused={engineRefusedAuth}
+                accessRefusal={engineAccessRefusal}
+                /* A dealt hand number proves the felt is showing real state,
                      which silences 'connecting' — see the prop's own doc. */
-              hasLiveState={(tableState.handNumber ?? 0) > 0}
-            />
+                hasLiveState={(tableState.handNumber ?? 0) > 0}
+              />
+            )}
             {/* The engine's verdict on THIS seat's presence, on the same
                     line. Defers to the socket banner whenever the socket is
                     down (Dan 2026-09-04: every connection message lives on
@@ -33739,14 +33981,13 @@ function LiveTablePage({
               className="table-brand"
               aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
             >
-              {!tableState.isTournament && (
-                <img
-                  className="table-brand__logo"
-                  src={smarterPokerLetterLogo}
-                  alt=""
-                  draggable={false}
-                />
-              )}
+              {/* Owner 2026-12-30: every table reads Smarter.Poker, game title, hand number. */}
+              <img
+                className="table-brand__logo"
+                src={smarterPokerLetterLogo}
+                alt=""
+                draggable={false}
+              />
               <div className="table-brand__meta">
                 {(() => {
                   if (tableState.isTournament) {
@@ -34478,10 +34719,12 @@ function LiveTablePage({
               showChipsFallbackLabel={showStacksInBB && !effectiveShowStackInBB}
               onToggleDisplayMode={() => toggleV8Setting(bbKey)}
               collectTo={potCollectTo}
-              /* Dan 2026-08-20: live bets still in front of players — shown as
-                 a second thin pill under the POT pill; they merge into the pot
-                 total when the street's chips sweep to the middle. */
-              streetBets={(tableState.lastBetAmounts || []).reduce((s, a) => s + (a || 0), 0)}
+              /* The live bets of the snapshot the pot came from, not the ones on
+                 the felt: the felt runs ahead of the snapshot and the pot in
+                 the middle fell to 0 on every all-in (Dan 2026-12-18). They
+                 join the pot when the street's chips have swept in. */
+              streetBets={potShipView ? 0 : tableState.potStreetBets}
+              sweeping={collectingChipSeats.some(Boolean)}
               /* Expires the carried pot amount when the hand changes. Without it
                  a folded-around blind hand shows the PREVIOUS hand's pot sliding
                  to the winner - see lastNonZeroPotRef in PotDisplay. */
@@ -34859,7 +35102,7 @@ function LiveTablePage({
                      keeps its action tag below the plate on a phone, so it is
                      never cut off above the head (SeatSlot.css). */
                   pos.y < 20 ? ' seat-wrapper--cap' : ''
-                }${
+                }${pos.y > 50 && pos.y < 100 ? ' seat-wrapper--low' : ''}${
                   /* Dan 2026-08-23: "you can never see the hero's stack, it's
                      always cut off by the footer." Hero sits at y:100 in every
                      ring in tableSeatGeometry.ts - avatar CENTRE on the
@@ -36191,9 +36434,9 @@ function LiveTablePage({
               type="button"
               className="spectator-footer-bar__cta spectator-footer-bar__cta--invite"
               onClick={() => {
-                if (privateHold?.permanentPrivate && privateHold?.isCreator) {
-                  setPrivateError(null);
-                  setPrivateStep('held');
+                if (privateWaitActive) {
+                  setPrivateWaitStep('waiting');
+                  setPrivateWaitOpen(true);
                 } else if (seatFirstBuyIn.label === 'Heads Up') {
                   setHeadsUpPromptStep(headsUpWaitMode === null ? 'choice' : 'invite');
                   setHeadsUpPromptOpen(true);
@@ -36202,7 +36445,7 @@ function LiveTablePage({
                 }
               }}
             >
-              Invite
+              {privateWaitActive ? 'Match Details' : 'Invite'}
             </button>
             <button
               type="button"
@@ -36210,39 +36453,25 @@ function LiveTablePage({
               disabled={seatFirstPending}
               onClick={() => {
                 if (!tableId || seatFirstPending) return;
+                if (privateWaitActive) {
+                  setPrivateWaitStep('confirm');
+                  setPrivateWaitOpen(true);
+                  return;
+                }
                 setSeatFirstPending(true);
                 void (async () => {
                   try {
-                    if (
-                      privateHold?.permanentPrivate &&
-                      privateHold?.isCreator &&
-                      tableState.tournamentId
-                    ) {
-                      const closed = await closePrivateSeatFirstMatch(tableState.tournamentId);
-                      if (!closed.ok) {
-                        throw new Error(closed.reason || 'close_refused');
-                      }
-                      heroSeatRef.current = 0;
-                      setPendingSeat(null);
-                      setSeatFirstConfirm(null);
-                      setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-                      toast?.success?.('Private Match Closed. Your Buy-In Has Been Refunded.', {
-                        vital: true,
-                      });
-                    } else {
-                      const result = await tournamentService.leaveTournamentSeatAndRefund(
-                        tableId,
-                        userId!
-                      );
-                      heroSeatRef.current = 0;
-                      setPendingSeat(null);
-                      setSeatFirstConfirm(null);
-                      setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-                      toast?.success?.(
-                        `Seat Released. ${tournamentUnregisterSuccessText(result)}`,
-                        { vital: true }
-                      );
-                    }
+                    const result = await tournamentService.leaveTournamentSeatAndRefund(
+                      tableId,
+                      userId!
+                    );
+                    heroSeatRef.current = 0;
+                    setPendingSeat(null);
+                    setSeatFirstConfirm(null);
+                    setTableState((prev) => ({ ...prev, heroSeat: 0 }));
+                    toast?.success?.(`Seat Released. ${tournamentUnregisterSuccessText(result)}`, {
+                      vital: true,
+                    });
                     // UNION LAW (Dan 2026-08-23): the union-filtered lobby club,
                     // not actualClubIdRef — that is the union's hub club on a
                     // union game and must never be a player destination.
@@ -36267,9 +36496,7 @@ function LiveTablePage({
                 })();
               }}
             >
-              {privateHold?.permanentPrivate && privateHold?.isCreator
-                ? 'Unregister & Close'
-                : 'Leave Seat'}
+              {privateWaitActive && privateHold?.isCreator ? 'Close And Refund' : 'Leave Seat'}
             </button>
           </div>
         ) : /* STATE, NOT A REF READ AT RENDER TIME.
@@ -36586,6 +36813,8 @@ function LiveTablePage({
                            printed chips. Same setting the seats and pot read. */
                         showStackInBB={effectiveShowStackInBB}
                         displayBigBlind={seatBigBlind}
+                        isDiamondTable={tableState.arenaAsset === 'diamonds'}
+                        effectiveStack={heroEffectiveStack}
                         isMyTurn={true}
                         /* 2026-09-04 (audit item 6): the row is marked while
                            the socket is down. See ActionPanel.connectionStale. */
@@ -37266,7 +37495,8 @@ function LiveTablePage({
             isVisible &&
             Boolean(incomingTableInvite.inviteCode || incomingTableInvite.inviteToken) &&
             tableState.isTournament &&
-            !heroSeatedOnTable
+            !heroSeatedOnTable &&
+            !privateWaitEnding
           }
           tableId={tableId}
           tournamentId={tableState.tournamentId}
@@ -37361,7 +37591,7 @@ function LiveTablePage({
       )}
       {spinHeadsUpNote && (
         <div className="spin-heads-up-note" role="status" aria-live="polite">
-          Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
+          Heads Up · Playing For {wholePrizePool(tableState.spinPrizePool).toLocaleString()}
         </div>
       )}
       {/* Dan 2026-08-19, bug list item 2: "no winner banner at showdown - just
@@ -37561,7 +37791,7 @@ function LiveTablePage({
         bigBlind={safeBB(tableState.blinds)}
         smallBlind={desktopSmallBlind}
         heroStack={desktopHeroStack}
-        effectiveStack={desktopEffectiveStack}
+        effectiveStack={heroEffectiveStack}
         seatedCount={tableState.players.filter(Boolean).length}
         maxPlayers={Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS}
         pot={Number(tableState.pot) || 0}
@@ -37605,6 +37835,7 @@ function LiveTablePage({
            during the round to this seat's own deadline. */
         timeBanksRemaining={timeBankUnlimited ? 1 : (timeBanksRemaining ?? 0)}
         onTimeBank={handleActivateTimeBank}
+        allIn={tableState.players[tableState.heroSeat - 1]?.status === 'all_in'}
         cards={heroPineappleCards ?? []}
         onDiscard={handlePineappleDiscard}
         deadline={pineappleDeadline}
@@ -37722,6 +37953,67 @@ function LiveTablePage({
           of each other. The break is platform-wide, so the foreground tile
           speaks for all of them. */}
       {(() => {
+        /* THE PRIVATE MATCH WAIT (2026-12-31). After a result it stays until the
+           player leaves, whatever the table underneath has done. */
+        const facts = privateWaitFactsRef.current;
+        if (!facts || !isVisible || !userId || !(privateWaitEnding || privateWaitActive))
+          return null;
+        if (!privateWaitEnding && !(privateWaitOpen ?? !isTiledGrid)) return null;
+        const hero = tableState.players.find((player) => player?.id === userId);
+        return (
+          <Suspense fallback={null}>
+            <PrivateMatchWaitScreen
+              key={facts.tournamentId}
+              format={facts.format}
+              eventName={facts.eventName}
+              buyIn={facts.buyIn}
+              isCreator={facts.isCreator}
+              inviterName={facts.inviterName}
+              seats={facts.seats}
+              players={tableState.players.flatMap((player) =>
+                player ? [{ id: String(player.id), name: player.name, avatar: player.avatar }] : []
+              )}
+              heroId={userId}
+              heroName={hero?.name || 'A Friend'}
+              promise={privateWait.promise}
+              promiseStatus={privateWait.status}
+              onRetryPromise={privateWait.reload}
+              maintenance={maintenanceBreak.active}
+              online={privateWait.online}
+              inviteUrl={privateGameInviteUrl({
+                tableId: facts.tableId,
+                tournamentId: facts.tournamentId,
+                inviteToken: facts.inviteToken,
+                inviteCode: senderInviteCode,
+              })}
+              invite={{
+                tableId: facts.tableId,
+                tournamentId: facts.tournamentId,
+                clubId: lobbyClubId ?? (actualClubIdRef.current || null),
+                inviteCode: senderInviteCode,
+                inviteToken: facts.inviteToken,
+              }}
+              ending={privateWaitEnding}
+              step={privateWaitStep}
+              onStep={setPrivateWaitStep}
+              onEndSeat={endPrivateSeat}
+              onSeeTable={() => setPrivateWaitOpen(false)}
+              onBackToLobby={() => {
+                masterBus.emit('TABLE_MENU_ACTION', {
+                  tableId: tableId ?? '',
+                  action: 'CLOSE_TABLE_TAB',
+                });
+                showLobbyNow();
+              }}
+              onNotify={(kind, message) => {
+                if (kind === 'success') toast?.success?.(message);
+                else toast?.info?.(message);
+              }}
+            />
+          </Suspense>
+        );
+      })()}
+      {(() => {
         const heroSeatPlayer =
           tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
         const heroHasLiveHand = heroHasLiveHandForBreakPopup({
@@ -37782,7 +38074,7 @@ function LiveTablePage({
               zIndex: 45,
               pointerEvents: 'none',
               background: 'rgba(12, 18, 28, 0.88)',
-              border: '1px solid rgba(250, 204, 21, 0.55)',
+              border: '1px solid rgba(134, 218, 255, 0.55)',
               borderRadius: '999px',
               padding: '8px 18px',
               textAlign: 'center',
@@ -37795,7 +38087,7 @@ function LiveTablePage({
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: '#facc15',
+                color: '#86daff',
                 letterSpacing: '0.02em',
               }}
             >
@@ -38058,6 +38350,7 @@ function LiveTablePage({
         }
         ritPotAmount={ritPotAmount}
         shownBigBlind={shownBigBlind}
+        showStacksInBB={showStacksInBB}
         ritTotalSeconds={ritTotalSeconds}
         ritHeroAccepted={ritHeroAccepted}
         ritCurrency=""
@@ -38820,8 +39113,6 @@ function LiveTablePage({
           onClose={() => setShowAvatarGallery(false)}
           userId={userId}
           currentAvatarUrl={heroAvatarUrl}
-          isVip={viewerIsVip}
-          vipUnknown={!viewerVipKnown}
         />
       )}
       {showIdentityModal && userId && userId !== 'guest' && (

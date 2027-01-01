@@ -181,7 +181,7 @@
 .seriesGroup {
   margin: 0 0 14px;
   padding: 0 0 4px 10px;
-  border-left: 2px solid rgb(245 197 66 / 45%);
+  border-left: 2px solid rgb(90 169 240 / 45%);
 }
 
 .seriesHeader {
@@ -309,11 +309,11 @@
 }
 
 .fadeInUp[data-final-table] {
-  border: 2px solid #d7ae5c;
+  border: 2px solid #5aa9f0;
   border-radius: 12px;
   box-sizing: border-box;
   padding: 6px;
-  background: linear-gradient(165deg, #392b12, #07182a 18%);
+  background: linear-gradient(165deg, #16385f, #07182a 18%);
 }
 
 /* The loading skeleton's grid. Without it the four CardSkeletons stacked in a

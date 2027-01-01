@@ -32,6 +32,7 @@ import {
   vipSignupRowCopy,
   vipSignupRowHref,
   vipSignupRowVisible,
+  VIP_SYNC_CHANNEL,
 } from '../src/lib/vipMenuOffer';
 import { VIP_MENU_OFFER_MAX_AGE_MS } from '../src/hooks/useVipMenuOffer';
 import { sliceEnclosingBlock } from './helpers/sourceWindow';
@@ -79,10 +80,10 @@ describe('2. whether the row shows comes from live, expiry-aware state and a fre
     expect(vipSignupRowVisible({ offer: answer('regular', 2000), localVip: true })).toBe(false);
     expect(HOOK).toContain('useHeaderDataStore.subscribe((state) => {');
     expect(HOOK).toContain('new BroadcastChannel(VIP_SYNC_CHANNEL)');
-    expect(HOOK).toContain("export const VIP_SYNC_CHANNEL = 'smarter_poker_vip_sync';");
+    expect(VIP_SYNC_CHANNEL).toBe('smarter_poker_vip_sync');
     // Expiry is judged against the clock when the row renders, not when the profile was read.
     expect(HOOK).toContain(
-      'localVip: userId && loaded ? resolveActiveVip(vipFlag, vipExpiresAt) : null,'
+      'localVip: userId && loaded && vipKnown ? resolveActiveVip(vipFlag, vipExpiresAt) : null,'
     );
   });
 
@@ -130,7 +131,7 @@ describe('3. the words are the shared contract (World Hub VipSignupMenuRow says 
     ]);
     expect(w('regular', 2000)).toEqual([
       'Sign Up For VIP',
-      '20 Promo Chips And 500 Diamonds Every Month',
+      '25 Promo Chips And 500 Diamonds Every Month',
       '$20/Month',
     ]);
     expect(w('update_card', null)).toEqual([

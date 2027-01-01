@@ -7,7 +7,11 @@ import {
   withReducedTournamentGuarantee as apply,
   GUARANTEE_REDUCTION_START_MS as start,
 } from './TournamentGuaranteePolicy.js';
+const MIDWAY = 'fade0000-0000-0000-0000-000000000001';
+const DIAMOND_ARENA = '002c2d27-9584-4e52-835a-bb2be148fc81';
 const base = {
+  club_id: MIDWAY,
+  union_id: MIDWAY as string | null,
   name: 'Nightly 10K (NLH)',
   guaranteed_prize: 10000,
   buy_in_amount: 32,
@@ -73,7 +77,17 @@ describe('November midnight tournament guarantee reduction', () => {
       guaranteed_prize: 500,
     };
     expect(apply(freeBuy)).toBe(freeBuy);
-    expect(apply({ ...freeBuy, union_id: null, club_id: 'arena' }).guaranteed_prize).toBe(250);
+    expect(apply({ ...freeBuy, union_id: null, club_id: DIAMOND_ARENA }).guaranteed_prize).toBe(
+      250
+    );
+  });
+  it('puts the guarantee a club owner typed on the board, in a union or on its own', () => {
+    const club_id = '11111111-2222-4333-8444-555555555555';
+    for (const union_id of [null, '99999999-2222-4333-8444-555555555555']) {
+      const owned = { ...base, club_id, union_id, name: 'Friday 1K GTD', guaranteed_prize: 1000 };
+      expect(apply(owned)).toBe(owned);
+    }
+    expect(apply({ ...base, club_id }).guaranteed_prize).toBe(5000);
   });
   it('updates guarantee labels without changing entry prices or stack amounts', () => {
     const result = apply({

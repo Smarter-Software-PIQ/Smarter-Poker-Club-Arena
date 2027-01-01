@@ -1,4 +1,5 @@
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { describeDecisionWait } from './decisionWait';
 
 type FoldFrame = {
   at: number;
@@ -17,8 +18,14 @@ type FoldFrame = {
 
 declare global {
   interface Window {
-    lightningFoldProof?: { frames: FoldFrame[]; running: boolean };
+    lightningFoldProof?: {
+      frames: FoldFrame[];
+      running: boolean;
+      /** Resolves after this many frames the browser painted, whatever the page's clock is doing. */
+      painted: (count: number) => Promise<void>;
+    };
     lightningDecisionArrivals?: Array<{ at: number; turnStart: number }>;
+    lightningNextFrame?: (paint: FrameRequestCallback) => number;
   }
 }
 
@@ -38,6 +45,7 @@ export async function recordDecisionArrivals(target: Page | BrowserContext): Pro
   await target.addInitScript(() => {
     const arrivals: Array<{ at: number; turnStart: number }> = [];
     window.lightningDecisionArrivals = arrivals;
+    window.lightningNextFrame = window.requestAnimationFrame.bind(window);
     const stamped = new WeakSet<object>();
     const stamp = (Base: typeof WebSocket): typeof WebSocket => {
       if (stamped.has(Base)) return Base;
@@ -68,6 +76,64 @@ export async function recordDecisionArrivals(target: Page | BrowserContext): Pro
   });
 }
 
+/** What presentation may take of the turn: the whole budget, on the app's own clock. */
+export const PRESENTATION_BUDGET_MS = 1000;
+const STEP_MS = 50;
+
+/**
+ * Hand the page its turn with the app's clock stopped, then give the app that clock back a step at a time until the
+ * decision can be tapped, and never more than the budget. Call `recordDecisionArrivals(page.context())` and
+ * then `page.clock.install()` before the page loads, so every timer the app sets, before the turn or after it, is on this
+ * clock and the frames that are recorded are the browser's.
+ *
+ * WHY (2026-12-31). The budget was read from the wall between the frame's arrival and the first tappable painted
+ * frame, so it also charged the app for the machine: with nothing on the app's side but a render, a busy runner took
+ * 1043 ms over it and the gate failed on changes that touched no client code (job 164301602663). What the app decides
+ * is how long it makes the player wait: its holds, its animation timers, its animation frames. Those all run on the
+ * page's clock, so that clock is what is measured, and a machine that draws slowly is only waited for. An app that
+ * holds the controls back for more than a second never shows them here, on any machine.
+ */
+export async function turnOnTheAppsClock(
+  page: Page,
+  send: (decisionAt: number) => void
+): Promise<number> {
+  // The clock can only be stopped ahead of where it is, and a busy machine takes a while to reach it.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 2000);
+  // Everything the page already has to do is done before it is given more time: two frames the browser really painted.
+  const painted = () => page.evaluate(() => window.lightningFoldProof?.painted(2));
+  // They are the browser's own only if they go on with the clock stopped. Said here, not by the test running out of time.
+  const went = await Promise.race([
+    painted().then(() => true),
+    new Promise<boolean>((done) => setTimeout(() => done(false), 30_000)),
+  ]);
+  expect(went, 'frames are painted while the page clock is stopped').toBe(true);
+  const decisionAt = await page.evaluate(() => Date.now());
+  // The engine's clock, which is this process's, catches up, so the turn is not one from the future.
+  await page.waitForTimeout(Math.max(0, decisionAt - Date.now()));
+  send(decisionAt);
+  const tappable = () =>
+    page.evaluate(
+      (from) => window.lightningFoldProof?.frames.some((f) => f.at >= from && f.canAct) ?? false,
+      decisionAt
+    );
+  await page.waitForFunction(
+    (turn) => window.lightningDecisionArrivals?.some((arrival) => arrival.turnStart === turn),
+    decisionAt,
+    { polling: 50 }
+  );
+  await painted();
+  for (let given = 0; given < PRESENTATION_BUDGET_MS && !(await tappable()); given += STEP_MS) {
+    await page.clock.runFor(STEP_MS);
+    await painted();
+  }
+  expect(
+    await tappable(),
+    'the decision can be tapped within one second of the turn, on the app clock'
+  ).toBe(true);
+  await page.clock.resume();
+  return decisionAt;
+}
+
 /** Capture the touch itself and each following painted opportunity, including blank and dealing frames. */
 export async function tapLightningFold(page: Page, room: string, handId: string) {
   const fold = page.locator('.pre-action-btn.fold');
@@ -77,7 +143,16 @@ export async function tapLightningFold(page: Page, room: string, handId: string)
     button.addEventListener(
       'pointerdown',
       () => {
-        const proof = { frames: [] as FoldFrame[], running: true };
+        // The browser's own frames: they are painted whether or not the page's clock is stopped.
+        const nextFrame = window.lightningNextFrame ?? window.requestAnimationFrame.bind(window);
+        const proof = {
+          frames: [] as FoldFrame[],
+          running: true,
+          painted: async (count: number) => {
+            for (let n = 0; n < count; n++)
+              await new Promise<void>((done) => nextFrame(() => done()));
+          },
+        };
         window.lightningFoldProof = proof;
         const sample = () => {
           if (!proof.running) return;
@@ -108,7 +183,7 @@ export async function tapLightningFold(page: Page, room: string, handId: string)
             feltTop: felt?.top ?? null,
             feltHeight: felt?.height ?? null,
           });
-          requestAnimationFrame(sample);
+          nextFrame(sample);
         };
         sample();
       },
@@ -199,7 +274,7 @@ export async function verifyLightningFoldFrames(
   ).toBeGreaterThanOrEqual(0);
   expect(
     durationMs - presentationMs!,
-    'presentation consumed at most one second of the turn after the frame arrived'
+    `presentation consumed at most one second of the turn after the frame arrived (${describeDecisionWait(frames, arrivedAt, first, handLabel)})`
   ).toBeGreaterThanOrEqual(durationMs - 1000);
   expect([...decision.faces].sort()).toEqual([...expectedCards].sort());
   expect(decision.faces).not.toEqual(frames[0].faces);

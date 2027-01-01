@@ -1,0 +1,55 @@
+{
+  "about": "Every way /api/offerwall/launch tells a page to open a task. World Hub proves the route gives exactly these; Club Arena (tests/fixtures/micro-task-launch-answers.json, the same bytes) proves each one opens. Add a way in both repositories.",
+  "clickUrl": "https://offerwall.gg/wall/p/click/1?userId=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  "answers": [
+    {
+      "way": "frame",
+      "body": {
+        "ok": true,
+        "mode": "frame",
+        "frameUrl": "https://offerwall.gg/wall/p/click/1?userId=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "frameBlocked": false,
+        "openIn": "frame"
+      }
+    },
+    {
+      "way": "tab",
+      "redirectsTo": "https://app.adjust.com/abc",
+      "body": {
+        "ok": true,
+        "mode": "frame",
+        "frameUrl": "https://offerwall.gg/wall/p/click/1?userId=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        "frameBlocked": true,
+        "openIn": "tab",
+        "tabUrl": "https://offerwall.gg/wall/p/click/1?userId=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+      }
+    },
+    {
+      "way": "store",
+      "redirectsTo": "market://details?id=com.blast.it&referrer=adjust_reftag%3Dx1",
+      "body": {
+        "ok": true,
+        "mode": "store",
+        "storeUrl": "https://play.google.com/store/apps/details?id=com.blast.it&referrer=adjust_reftag%3Dx1"
+      }
+    },
+    {
+      "way": "store",
+      "redirectsTo": "https://play.google.com/store/apps/details?id=com.blast.it",
+      "body": {
+        "ok": true,
+        "mode": "store",
+        "storeUrl": "https://play.google.com/store/apps/details?id=com.blast.it"
+      }
+    },
+    {
+      "way": "store",
+      "redirectsTo": "itms-apps://apps.apple.com/us/app/blast-it/id123456?mt=8",
+      "body": {
+        "ok": true,
+        "mode": "store",
+        "storeUrl": "https://apps.apple.com/us/app/blast-it/id123456?mt=8"
+      }
+    }
+  ]
+}

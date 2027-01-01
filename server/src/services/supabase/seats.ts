@@ -13,7 +13,14 @@ import { noteCashSeatVacated } from '../../cluster/cashSeatCommittedSignal.js';
 import { supabase } from './client.js';
 import { runInBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
 import { bindToProcessRoot } from './dataActorContext.js';
-import { isOccupancyEnded, recordEndedOccupancy } from './endedOccupancies.js';
+import {
+  holdOccupancyInDoubt,
+  isOccupancyEnded,
+  OCCUPANCY_IN_DOUBT_MS,
+  occupancyAsked,
+  recordEndedOccupancy,
+} from './endedOccupancies.js';
+import { isRolledBackStatementError } from '../../tournament/settlementRefusal.js';
 import { pushFinancialUpdate } from '../financialPush.js';
 import { pushWaitlistSeatOpen } from '../waitlistSeatPush.js';
 import { reportError } from '../errorReporter.js';
@@ -199,6 +206,20 @@ export async function requestLightningRoomDeparture(
   )
     throw new Error(error?.message ?? 'Lightning departure unconfirmed');
   return data;
+}
+
+/**
+ * Whether this table belongs to a tournament, read from the table itself for a
+ * caller that has no engine to ask. An unreadable row throws: it is not a "no".
+ */
+export async function tableBelongsToTournament(tableId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('tables')
+    .select('tournament_id')
+    .eq('id', tableId)
+    .maybeSingle();
+  if (error) throw new Error(error.message || 'Table Could Not Be Read');
+  return data?.tournament_id != null;
 }
 
 export async function requestSeatDeparture(
@@ -429,6 +450,9 @@ export async function atomicCashout(
   //
   // The RPC verifies the captured occupancy before crediting or exiting.
   // Its durable receipt makes a lost-response retry independent of later seats.
+  let answered: (() => void) | null = null;
+  /** True from the moment the request leaves until the database has answered it. */
+  let inDoubt = false;
   try {
     const occupancyId = opts.occupancyId;
     if (
@@ -449,11 +473,15 @@ export async function atomicCashout(
       p_occupancy_id: occupancyId,
       p_leave_mode: opts?.leaveMode ?? null,
     };
+    answered = occupancyAsked(occupancyId);
+    inDoubt = true;
     const { data, error } = opts.requireUnfunded
       ? await supabase.rpc('fn_cashout_unfunded_seat_occupancy', cashoutArgs)
       : await supabase.rpc('fn_cashout_seat_occupancy', cashoutArgs);
 
     if (error) {
+      // A refusal the database rolled back is an answer: nothing of this request is left.
+      inDoubt = !isRolledBackStatementError(error);
       const locked = LEAVE_LOCKED_RE.exec(String(error.message || ''));
       if (locked && opts?.onLocked) {
         // Refused by the stay clock. Not a failure: the player is still in
@@ -478,6 +506,7 @@ export async function atomicCashout(
     }
 
     const receipt = confirmedCashout(data, { userId, tableId, seatNumber, occupancyId });
+    inDoubt = false;
     recordEndedOccupancy(occupancyId);
     clearCashoutDestinationMissingBackoff(occupancyId);
     void notifyWaitlistSeatOpen(tableId);
@@ -498,6 +527,12 @@ export async function atomicCashout(
     if (!opts?.onFailed) throw err;
     opts.onFailed(String(err?.message || 'transport failure'));
     return 0;
+  } finally {
+    // A lost answer may still commit. Every sender leaves the same note, before its
+    // caller goes on: the table's engine, and the sweeps of tables that have none.
+    if (inDoubt && opts.occupancyId)
+      holdOccupancyInDoubt(tableId, opts.occupancyId, Date.now() + OCCUPANCY_IN_DOUBT_MS);
+    answered?.();
   }
 }
 

@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { Page } from '@playwright/test';
 import { remainingObservationMs } from './observationDeadline';
 import { readinessReadTimeout } from './readinessReadAdmission';
+import { createPasswordGrantFetch } from './passwordGrantSession';
 import type { TournamentBoardFacts } from './tournamentBoardEnding';
 
 type Row = Record<string, unknown>;
@@ -533,13 +534,7 @@ export async function createHudClockReader() {
   const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: {
-      fetch: (input, init) => {
-        const requestTimeout = AbortSignal.timeout(15_000);
-        const signal = init?.signal
-          ? AbortSignal.any([init.signal, requestTimeout])
-          : requestTimeout;
-        return fetch(input, { ...init, signal });
-      },
+      fetch: createPasswordGrantFetch({ requestTimeoutMs: 15_000 }),
     },
   });
   const { data, error } = await client.auth.signInWithPassword({

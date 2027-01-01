@@ -11,11 +11,20 @@ const event = felt.slice(felt.indexOf('if (tableState.isTournament)'));
 
 /* Dan 2026-12-30: "for mtt's sit n go's spins and satellites, The Title, And
    Hand Nunber have to be there. the rest can all be removed ... just the
-   title, Midway Free Buy". Names below are read from production. */
-describe('a tournament felt shows only its title and hand number (owner 2026-12-30)', () => {
-  it('draws exactly those two lines, with no logo, for every format', () => {
+   title, Midway Free Buy". Later that day: "the Smarter.Poker logo was removed
+   from the tables. That needs to be put back. Tables should read:
+   Smarter.Poker, Game Title, Hand #". Names below are read from production. */
+describe('a tournament felt shows Smarter.Poker, its title and hand number (owner 2026-12-30)', () => {
+  it('draws the wordmark first, on every table, with no condition around it', () => {
+    expect(felt.match(/<img\b/g)).toHaveLength(1);
+    expect(felt).toMatch(
+      /^className="table-brand"[^>]*>\s*(?:\{\/\*[^*]*\*\/\}\s*)?<img\s+className="table-brand__logo"\s+src=\{smarterPokerLetterLogo\}/
+    );
+    expect(felt.indexOf('table-brand__logo')).toBeLessThan(felt.indexOf('table-brand__meta'));
+  });
+
+  it('draws exactly those two lines under it for every format', () => {
     expect(event.length).toBeGreaterThan(0);
-    expect(felt).toMatch(/!tableState\.isTournament && \(\s*<img/);
     expect(event.match(/className="table-brand__line /g)).toHaveLength(2);
     expect(event).toContain('{tournamentEventName}</span>');
     expect(event).toContain('Hand #{tableState.handNumber}');

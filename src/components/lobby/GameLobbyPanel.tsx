@@ -1,5 +1,5 @@
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
-import { payoutSharePercent } from '../../utils/tournamentPrizeFunding';
+import { payoutSharePercent, wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1059,6 +1059,8 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
         buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
         buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
         started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+        clubId,
+        inviteCode,
       });
       if (taken) return;
     }
@@ -1077,7 +1079,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
     } else if (outcome === 'failed') {
       setInviteFallbackUrl(url);
     }
-  }, [entry, inviteCode, privateInvite]);
+  }, [clubId, entry, inviteCode, privateInvite]);
 
   const inviteButton = entry.status !== 'completed' && entry.status !== 'closed' && (
     <button
@@ -1563,7 +1565,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                         <div>
                           <dt>Prize Pool</dt>
                           <dd className="glp__mono">
-                            {Math.round(
+                            {wholePrizePool(
                               effectivePrizePool(
                                 tournament.prize_pool,
                                 tournament.guaranteed_prize,
@@ -1579,7 +1581,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                       <div>
                         <dt>Bounty Pool</dt>
                         <dd className="glp__mono">
-                          {Math.round(Number(tournament.bounty_pool)).toLocaleString()}
+                          {wholePrizePool(tournament.bounty_pool).toLocaleString()}
                         </dd>
                       </div>
                     )}

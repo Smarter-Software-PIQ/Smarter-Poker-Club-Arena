@@ -38,6 +38,11 @@ export const FINANCIAL_ADMIN_SHELL_READ_ONLY_RPC_PATHS = Object.freeze([
   // no DML (pg_proc, 2026-10-17). Unlisted, it refused every Financial Admin
   // certificate after #7292 (post-deploy run 39069001820).
   '/rest/v1/rpc/fn_ca_club_data_scope',
+  // TournamentRankingHost asks once, on every page, for a Sit & Go or Spin
+  // finish its player never saw (#15254). STABLE, SELECT-only (pg_proc,
+  // 2026-12-30). Unlisted, it refused the Financial Admin certificate in the
+  // first full run after it shipped (52889164144).
+  '/rest/v1/rpc/ca_my_unseen_finish',
 ] as const);
 
 /**
@@ -49,6 +54,10 @@ export const FINANCIAL_ADMIN_QUARANTINED_SHELL_POST_PATHS = Object.freeze([
   '/rest/v1/client_shell_telemetry',
   '/rest/v1/bus_event_log',
   '/rest/v1/rpc/fn_update_presence',
+  // The presence heartbeat also says which page is open (#15509). Unlisted, it
+  // refused the Financial Admin certificate on the first release that had it
+  // (post-deploy run 53038209608).
+  '/rest/v1/rpc/fn_report_presence_location',
   '/rest/v1/rpc/fn_report_client_errors',
   // IdentityDNA's signed-in shell records the server-owned login streak and
   // may award achievement diamonds. Abort it during read-only certification;
@@ -90,6 +99,8 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   // reads before the certificate can stop the page. All STABLE, no DML
   // (pg_proc, 2026-10-07).
   '/rest/v1/rpc/fn_batch_club_realtime_active_counts',
+  // The lobby's rotating ad (20270101190234): STABLE, SELECT-only.
+  '/rest/v1/rpc/fn_lobby_ads',
   // Same fallback's union census: SQL STABLE, SELECT-only (live pg_proc, 2026-11-13).
   '/rest/v1/rpc/fn_batch_union_realtime_active_counts',
   // Same fallback: union floor players and Horses among them. SQL STABLE,
@@ -104,6 +115,11 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   KINGS_DISPLAY_TOTALS_PATH,
   '/rest/v1/rpc/fn_get_club_entry_flags',
   '/rest/v1/rpc/get_club_players_playing',
+  // The same lobby reads each of the player's clubs' message and settings
+  // through its own door (#15648). SQL STABLE, one SELECT, and its permission
+  // checks are STABLE too (pg_proc, 2027-01-01). Unlisted, it refused the
+  // certificate on the first release that had it (post-deploy run 53123178513).
+  '/rest/v1/rpc/fn_club_private_details',
 ] as const);
 
 export type FinancialReadOnlyAction = 'allow' | 'ignore' | 'quarantine' | 'block';

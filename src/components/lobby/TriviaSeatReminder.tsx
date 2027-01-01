@@ -17,7 +17,6 @@ function playable(snapshot: TriviaBannerSnapshot | null) {
     ...snapshot,
     nowMs: Date.now() + snapshot.serverOffsetMs,
     signedIn: true,
-    includeDismissed: true,
   });
   return model?.kind === 'round_open' ? model : null;
 }

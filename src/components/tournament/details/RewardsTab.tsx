@@ -1,6 +1,10 @@
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import rewardChips from '../../lobby/console-art/reward-chips.webp';
-import { payoutSharePercent, pendingHouseShare } from '../../../utils/tournamentPrizeFunding';
+import {
+  payoutSharePercent,
+  pendingHouseShare,
+  wholePrizePool,
+} from '../../../utils/tournamentPrizeFunding';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  REWARDS — what this event pays, and what is left to be pulled out of it
@@ -131,7 +135,7 @@ import {
   tournamentRowUnitCents,
   type PayoutSubject,
 } from './types';
-import { formatPrizeAtUnit, moneySuffixAtUnit } from '../../../utils/format';
+import { formatPrizeAtUnit, moneySuffixAtUnit, cutFixed } from '../../../utils/format';
 import {
   CHIP_UNIT_CENTS,
   normalizeUnitCents,
@@ -200,7 +204,7 @@ function bandLabel(band: PayoutBand): string {
 /** Percentages print without a trailing ".0" but keep a real decimal. */
 function pct(n: number): string {
   if (!Number.isFinite(n)) return '0%';
-  return `${Number.isInteger(n) ? n : Number(n.toFixed(2))}%`;
+  return `${Number.isInteger(n) ? n : Number(cutFixed(n, 2))}%`;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -874,10 +878,12 @@ export default function RewardsTab({
   /* Places plus the bounty pool: every buy-in, rebuy and add-on net of rake.
      46 x 40-chip entries (26 / 10 / 4) read 1,656, never 1,656 + overlay. */
   const totalPrizePool = effectivePool + bountyShare;
-  const poolFigure =
+  /* A pool is whole numbers; the places paid out of it keep their cents. */
+  const wholePool = (n: number) =>
     normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
-      ? exactChips(totalPrizePool)
-      : unitMoney(totalPrizePool);
+      ? exactChips(wholePrizePool(n))
+      : unitMoney(wholePrizePool(n));
+  const poolFigure = wholePool(totalPrizePool);
 
   const composition = useMemo(() => {
     let rebuyCount = 0;
@@ -1223,7 +1229,7 @@ export default function RewardsTab({
           <dl className="console-ledger">
             <div>
               <dt>Contributed (Prize Pool)</dt>
-              <dd>{collectedPool === null ? '-' : chips(collectedPool)}</dd>
+              <dd>{collectedPool === null ? '-' : chips(wholePrizePool(collectedPool))}</dd>
             </div>
             <div>
               <dt>Overlay</dt>
@@ -1233,11 +1239,11 @@ export default function RewardsTab({
               <>
                 <div>
                   <dt>Place Prize Pool</dt>
-                  <dd>{effectivePool > 0 ? unitMoney(effectivePool) : '--'}</dd>
+                  <dd>{effectivePool > 0 ? wholePool(effectivePool) : '--'}</dd>
                 </div>
                 <div>
                   <dt>{isMystery ? 'Mystery Bounty Pool' : 'Bounty Pool'}</dt>
-                  <dd>{bountyShare > 0 ? unitMoney(bountyShare) : '--'}</dd>
+                  <dd>{bountyShare > 0 ? wholePool(bountyShare) : '--'}</dd>
                 </div>
               </>
             )}
@@ -1292,7 +1298,7 @@ export default function RewardsTab({
               <div className="tl-stat">
                 <span className="tl-stat__label">Place Prize Pool</span>
                 <span className="tl-stat__value">
-                  {effectivePool > 0 ? unitMoney(effectivePool) : '--'}
+                  {effectivePool > 0 ? wholePool(effectivePool) : '--'}
                 </span>
                 <span className="tl-stat__sub">Paid By Finish Place</span>
               </div>
@@ -1301,7 +1307,7 @@ export default function RewardsTab({
                   {isMystery ? 'Mystery Bounty Pool' : 'Bounty Pool'}
                 </span>
                 <span className="tl-stat__value">
-                  {bountyShare > 0 ? unitMoney(bountyShare) : '--'}
+                  {bountyShare > 0 ? wholePool(bountyShare) : '--'}
                 </span>
                 <span className="tl-stat__sub">
                   {bounty && bounty.available > 0
@@ -1507,13 +1513,13 @@ export default function RewardsTab({
               <div className="rw-mix__split">
                 <span className="rw-mix__part">
                   <span className="rw-mix__part-label">Place Prizes</span>
-                  <span className="rw-mix__part-value">{chips(effectivePool)}</span>
+                  <span className="rw-mix__part-value">{chips(wholePrizePool(effectivePool))}</span>
                 </span>
                 <span className="rw-mix__part">
                   <span className="rw-mix__part-label">
                     {isMystery ? 'Mystery Bounty Pool' : 'Bounty Pool'}
                   </span>
-                  <span className="rw-mix__part-value">{chips(bountyShare)}</span>
+                  <span className="rw-mix__part-value">{chips(wholePrizePool(bountyShare))}</span>
                 </span>
               </div>
             )}
