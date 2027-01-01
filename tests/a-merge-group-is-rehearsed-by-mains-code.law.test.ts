@@ -680,7 +680,8 @@ describe('the workflow', () => {
     );
     expect(doc.on.pull_request_target).toEqual({
       branches: ['main'],
-      types: ['opened', 'synchronize', 'reopened', 'ready_for_review'],
+      // Not ready_for_review: a-finished-run-never-waits-for-a-draft-run.law.test.ts.
+      types: ['opened', 'synchronize', 'reopened'],
     });
     const run: string = doc.jobs.scope.steps.find((s: any) => s.id === 'files').run;
     expect(run).toContain(

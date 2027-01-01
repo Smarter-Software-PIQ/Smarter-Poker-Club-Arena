@@ -116,9 +116,26 @@ on:
 # key here is unchanged, so nothing can ever cancel the run for the current
 # head, and the heavy jobs below are `!cancelled()` so that a cancelled run
 # actually stops. tests/superseded-ci-stops-at-the-push.law.test.ts.
+#
+# ── A DRAFT RUN HAS A GROUP AND CHECK NAMES OF ITS OWN (2027-01-01) ────────
+#
+# From December 30 a draft's run and the complete run that `ready_for_review`
+# starts shared this group, so that no draft result could land on top of a
+# complete one. A push to a draft followed seconds later by `gh pr ready` is the
+# ordinary way to work, so the complete run stood pending behind a run nobody
+# needed, for as long as that run's jobs waited for machines: 15 to 30 minutes
+# on January 1 (pull requests 15629, 15660, 15685, 15696).
+#
+# The order of the two results no longer matters, because they no longer share a
+# name. A run that began as a draft reports the five checks that wait for other
+# jobs as "Draft run of <check>", which no rule
+# requires. Until the complete run reports, the required names do not exist on
+# the commit, and GitHub refuses a merge whose required check is missing. Marking
+# the pull request ready cancels the draft run from ci-supersede.yml.
+# tests/a-finished-run-never-waits-for-a-draft-run.law.test.ts.
 # ═══════════════════════════════════════════════════════════════════════════
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: false
 
 # A FETCH THAT GOES SILENT IS ABANDONED AND ASKED FOR AGAIN (2026-12-25).
@@ -1572,7 +1589,7 @@ jobs:
   # Keep the existing required check name, but never allow a skipped native
   # prerequisite to masquerade as successful verification of affected source.
   typecheck:
-    name: TypeScript Check
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of TypeScript Check' || 'TypeScript Check' }}
     needs:
       [
         typecheck_compile,
@@ -1582,7 +1599,7 @@ jobs:
         fixture_native,
         credential_gate,
       ]
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    if: always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -3055,7 +3072,7 @@ jobs:
     # starts: skipped, or cancelled before it, a matrix job shows this text as it stands,
     # which is no required name, and `unit` answers instead.
     # A narrowed run says so: publish-club-arena.yml counts only "shard 8" as every test having run.
-    name: ${{ needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || format('Client Unit Tests shard {0}{1}', matrix.shard, needs.changes.outputs.engine_shards != '' && ' (chosen)' || '') }}
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && needs.changes.outputs.tier == 'simple' && 'Draft run of Client Unit Tests (vitest)' || needs.changes.outputs.tier == 'simple' && 'Client Unit Tests (vitest)' || format('Client Unit Tests shard {0}{1}', matrix.shard, needs.changes.outputs.engine_shards != '' && ' (chosen)' || '') }}
     # Use up to eight workers; Vitest clamps this to the actual VM CPU budget.
     env:
       VITEST_MAX_THREADS: 8
@@ -3226,9 +3243,10 @@ jobs:
   unit:
     needs: [changes, unit_shards]
     if: >-
-      always() && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
       (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure'))
-    name: ${{ needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure') && 'Client unit tests answered by their one machine' || 'Client Unit Tests (vitest)' }}
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of Client Unit Tests (vitest)' || needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure') && 'Client unit tests answered by their one machine' || 'Client Unit Tests (vitest)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -6447,8 +6465,8 @@ jobs:
         native_qualification_image,
         server_dockerfile_smoke,
       ]
-    if: always()
-    name: Server Engine (typecheck + tests)
+    if: always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false')
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of Server Engine (typecheck + tests)' || 'Server Engine (typecheck + tests)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -6621,14 +6639,15 @@ jobs:
   # loud which suites ran and which did not. A warning is an ANNOTATION, so it
   # surfaces in the run header without anyone thinking to open the logs.
   verdict:
-    name: What this run verified
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of What this run verified' || 'What this run verified' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # A simple change that passed has nothing left to say: its tests ran in the job named
     # after them, and "What changed" says which suites it does not reach. This was the
     # fourth machine it queued for in a row (2026-12-31).
     if: >-
-      always() && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
       needs.typecheck.result == 'success' && needs.unit_shards.result == 'success' &&
       (needs.server.result == 'success' || needs.server.result == 'skipped'))
     needs: [changes, typecheck, typecheck_compile, fixture_native, unit_shards, unit, server]
@@ -6754,7 +6773,7 @@ jobs:
     # For a simple change this is the whole of `Production Build` and says so itself; see
     # `build_gate`. The matrix of one is for the name: GitHub shows a matrix job that never
     # started under this text as it stands, never under the required name.
-    name: ${{ needs.changes.outputs.tier == 'simple' && matrix.machine == 1 && 'Production Build' || 'Client build, bundle and performance checks' }}
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && needs.changes.outputs.tier == 'simple' && matrix.machine == 1 && 'Draft run of Production Build' || needs.changes.outputs.tier == 'simple' && matrix.machine == 1 && 'Production Build' || 'Client build, bundle and performance checks' }}
     strategy:
       matrix:
         machine: [1]
@@ -6990,11 +7009,12 @@ jobs:
   build_gate:
     needs: [changes, build]
     if: >-
-      always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
       needs.changes.outputs.head_current != 'false' &&
       !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' &&
       (needs.build.result == 'success' || needs.build.result == 'failure'))
-    name: ${{ needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.build.result == 'success' || needs.build.result == 'failure') && 'Production build answered by the build' || 'Production Build' }}
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of Production Build' || needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && (needs.build.result == 'success' || needs.build.result == 'failure') && 'Production build answered by the build' || 'Production Build' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -8651,19 +8671,21 @@ jobs:
   # FAILS CLOSED, for the reason css-beats-e2e spells out. `always()` makes it
   # evaluate even when a half failed, was cancelled or was skipped by `needs:`;
   # without it a failed half would skip this job, and a ruleset counts a
-  # skipped required check as SATISFIED. Its admission is the halves' own, so
-  # it is skipped exactly when they are meant to be (no src change, a
-  # superseded head) and runs, and judges, whenever they were meant to run.
+  # skipped required check as SATISFIED. It runs, and judges, on every current
+  # head. Until 2027-01-01 it was skipped when no client file changed; its name is
+  # now an expression (a draft's run answers under a name of its own), and a skipped
+  # job publishes an expression unread, which would leave the required name missing
+  # (build_gate met this on December 31). So it starts and says that nothing was due.
   # tests/the-css-beat-gate-requires-both-halves.law.test.ts pins all of it.
   # ───────────────────────────────────────────────────────────────────────────
   css-beats-gate:
     needs: [changes, css-beats-e2e, css-beats-components, diamond-playfield-e2e]
     if: >-
-      always() && ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
+      always() && !(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false') &&
+      ((github.event_name == 'schedule' && github.event.schedule == '35 6 * * *') ||
        ((github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-        needs.changes.outputs.head_current != 'false' &&
-        (needs.changes.result != 'success' || needs.changes.outputs.src == 'true')))
-    name: CSS Beat E2E (multi-table + animations)
+        needs.changes.outputs.head_current != 'false'))
+    name: ${{ github.event.pull_request.draft && needs.changes.outputs.draft != 'false' && 'Draft run of CSS Beat E2E (multi-table + animations)' || 'CSS Beat E2E (multi-table + animations)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -8676,12 +8698,18 @@ jobs:
           BEATS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.browser_tier != 'simple' }}
           COMPONENTS_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}
           PLAYFIELD_DUE: ${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}
+          # The one answer that lets all three be skipped: the diff was read and holds no client file.
+          NO_CLIENT_FILE: ${{ needs.changes.result == 'success' && needs.changes.outputs.src == 'false' }}
           # 'true' only on a light pull request run: the suites a draft holds back run in the merge queue.
           LIGHT_DEFERRED: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.light == 'true' && needs.changes.outputs.draft != 'true' && needs.changes.outputs.head_current != 'false' }}
         run: |
           echo "CSS Beat suites: $BEATS_RESULT"
           echo "CSS Beat components: $COMPONENTS_RESULT"
           echo "Diamond playfield: $PLAYFIELD_RESULT"
+          if [ "${NO_CLIENT_FILE:-}" = true ] && [ "$BEATS_RESULT$COMPONENTS_RESULT$PLAYFIELD_RESULT" = skippedskippedskipped ]; then
+            echo "Intentionally omitted by complete component classification (src=false)."
+            exit 0
+          fi
           passed() { [ "$1" = success ] || { [ "$2" = false ] && [ "$1" = skipped ]; }; }
           if [ "$LIGHT_DEFERRED" = true ]; then
             # Held back is "skipped" and nothing else: a part that failed or was cancelled is judged below.

@@ -30,6 +30,7 @@ import {
   gitEnvironmentForCwd,
 } from '../../scripts/ci/classify-ci-changes.mjs';
 import { pinned } from '../support/pinnedActions';
+import { checkName, admission } from '../helpers/ciShards';
 
 const root = resolve(__dirname, '../..');
 // accounting_postgres runs as nine matrix shards (2026-12-02,
@@ -136,7 +137,7 @@ describe('Stable Admin owning transactions retain native qualification', () => {
       expect(steps[0].env.TMPDIR).toBe('${{ runner.temp }}');
     }
     expect(ci.jobs.server.needs).toContain('accounting_postgres');
-    expect(ci.jobs.server.name).toBe('Server Engine (typecheck + tests)');
+    expect(checkName(ci.jobs.server.name)).toBe('Server Engine (typecheck + tests)');
     const joinStep = ci.jobs.server.steps.find(
       (step: { env?: Record<string, string> }) => step.env?.ACCOUNTING_RESULT
     );
@@ -1271,7 +1272,7 @@ describe('required CI owns native fixture verification', () => {
   });
 
   it('binds the required result to compilation and the native dependency without serializing compilation', () => {
-    expect(ci.jobs.typecheck.name).toBe('TypeScript Check');
+    expect(checkName(ci.jobs.typecheck.name)).toBe('TypeScript Check');
     expect(ci.jobs.typecheck.needs).toEqual([
       'typecheck_compile',
       'typecheck_chip_journal',
@@ -1282,7 +1283,7 @@ describe('required CI owns native fixture verification', () => {
       // runs beside compilation and is carried by this required check.
       'credential_gate',
     ]);
-    expect(ci.jobs.typecheck.if).toBe(
+    expect(admission(ci.jobs.typecheck.if)).toBe(
       "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
     expect(ci.jobs.typecheck_compile.needs).toBeUndefined();
@@ -1807,7 +1808,7 @@ describe('required CI owns funded Spin expiry PostgreSQL qualification', () => {
     const gate = ci.jobs.server.steps.find(
       (step: { name?: string }) => step.name === 'Every shard and real PostgreSQL accounting passed'
     );
-    expect(ci.jobs.server.if).toBe('always()');
+    expect(admission(ci.jobs.server.if)).toBe('always()');
     expect(gate.env.ACCOUNTING_RESULT).toBe('${{ needs.accounting_postgres.result }}');
     expect(gate.run).toContain('"accounting:$ACCOUNTING_RESULT"');
     expect(gate.run).toContain('exit 1');
