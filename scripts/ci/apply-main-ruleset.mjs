@@ -52,7 +52,9 @@
  *                       answer on a merge group, proven on this tree, and this
  *                       tree's workflows and CI scripts are main's.
  *   --merge-queue=off   Removes the queue rule. Queued entries return to open
- *                       pull requests.
+ *                       pull requests. The variable goes to `off` first, and the
+ *                       rule is not removed while any open pull request is
+ *                       green only from a light run (below).
  *   (neither)           The queue is left exactly as it is live: a live queue
  *                       rule is sent back unchanged, with its live parameters.
  *
@@ -64,13 +66,46 @@
  *
  * Every run prints the exact difference between the live ruleset and what it
  * would send. --dry-run stops there. A dry run reads; it never writes.
+ *
+ * THE RULE AND THE VARIABLE ARE ONE SWITCH (2026-12-31, later the same day)
+ *
+ * ci.yml reads the repository variable MAIN_MERGE_QUEUE to know the queue is on
+ * (scripts/ci/pull-request-run-mode.mjs): while it is `on` and main really has
+ * a merge_queue rule, a finished pull request runs the quick part and is green
+ * without the heavy suites, which then run once on the merge-group commit.
+ * --merge-queue=on|off moves both, with one token that needs "Variables: Read
+ * and write" beside "Administration: Read and write", and "Pull requests: Read"
+ * and "Checks: Read" to switch off.
+ *
+ *   on    1. a variable write that changes nothing CI can read proves the token
+ *            can write variables (refused here: nothing is changed);
+ *         2. the rule; 3. the variable to `on`.
+ *   off   1. the variable to `off`: every run that starts now is complete;
+ *         2. every finished open pull request is read. While one is green only
+ *            from a light run, or cannot be told yet, the rule STAYS and the run
+ *            exits 2, naming each with the command that re-runs it. The variable
+ *            is left `off` on purpose: that state is slow, never unsafe, and
+ *            putting it back to `on` would make more light heads;
+ *         3. only with none left, the rule.
+ *   No argument skips step 2 of `off`. A pull request that went green from a
+ *   light run must never merge after the queue that tested for it is gone.
+ *
+ * Exit codes: 0 done (or a dry run), 1 refused or failed with nothing changed
+ * unless the message says what is live, 2 held by light pull requests.
  */
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  DECIDING_CHECK,
+  headStateAsync,
+  lightHeadsAsync,
+  rerunCommand,
+} from './light-pull-request-heads.mjs';
 import { mergeGroupCoverage } from './merge-group-required-checks.mjs';
+import { OFF, ON, SWITCH } from './pull-request-run-mode.mjs';
 
 const OWNER = 'Smarter-Software-PIQ';
 const REPO = 'Smarter-Poker-Club-Arena';
@@ -141,17 +176,17 @@ export const MERGE_QUEUE_RULE = Object.freeze({
 });
 
 /**
- * EXTENSION POINT: THE REPOSITORY VARIABLE THAT TELLS CI THE QUEUE IS ON.
+ * THE REPOSITORY VARIABLE THAT TELLS CI THE QUEUE IS ON.
  *
- * The step "light pull requests, heavy merge groups" (docs/MERGE-QUEUE-READINESS.md
- * section 6) reads one repository variable to know whether the queue is on. On
- * 2026-12-31 that step was being built and the variable's name and values were
- * not yet written in the design, so this is null and no variable is read or
- * written. When the design names it, set it here and nothing else changes:
+ * Its name and its two values are not written here. They are the constants the
+ * reader exports (scripts/ci/pull-request-run-mode.mjs: SWITCH, ON, OFF), the
+ * same ones the law holds ci.yml to, so the writer cannot write a name or a
+ * value that ci.yml does not read. Until 2026-12-31 (later the same day) this
+ * was null: the writer and the reader were built in parallel and met only at a
+ * name in the design, so `--merge-queue=on` wrote the rule alone and
+ * `--merge-queue=off` removed it without looking at a single pull request.
  *
- *   export const MERGE_QUEUE_VARIABLE = { name: '<NAME>', on: '<value>', off: '<value>' };
- *
- * The rule and the variable then change in one operation or not at all
+ * The rule and the variable change in one operation or not at all
  * (applyQueueAndVariable below), in the order that is safe if the run dies
  * between the two writes:
  *   on    the rule first, then the variable. In between, pull requests still
@@ -160,9 +195,14 @@ export const MERGE_QUEUE_RULE = Object.freeze({
  * The other order would leave pull requests running light with no queue behind
  * them, which merges untested code. If the second write fails the first is put
  * back; if that fails too the run says exactly what is live.
- * Writing a variable needs "Variables: Read and write" on the token as well.
  */
-export const MERGE_QUEUE_VARIABLE = null;
+export const MERGE_QUEUE_VARIABLE = Object.freeze({ name: SWITCH, on: ON, off: OFF });
+
+/**
+ * How long `off` waits for a "What changed" that has not finished, before it
+ * holds: 8 readings 15 seconds apart. The job takes about a minute.
+ */
+export const PENDING_WAIT = Object.freeze({ rounds: 8, ms: 15_000 });
 
 /** What the command line asks for. `problems` is non-empty for an argument this file does not understand. */
 export function parseArgs(args) {
@@ -408,7 +448,10 @@ const ok = (res) => res.status >= 200 && res.status < 300;
 /**
  * The rule and the variable, changed together or not at all. `variable` is
  * MERGE_QUEUE_VARIABLE; `before` is the variable's value read at the start
- * (null when it did not exist). Returns { code, lines }.
+ * (null when it did not exist). `holdForLightHeads({ reread })` answers true
+ * when the rule must stay because a pull request is green only from a light
+ * run; it is asked after the variable is off and before the rule is touched.
+ * Returns the exit code.
  */
 export async function applyQueueAndVariable({
   api,
@@ -417,61 +460,100 @@ export async function applyQueueAndVariable({
   before,
   writeRuleset,
   restoreRuleset,
+  holdForLightHeads = async () => false,
   log,
   err,
 }) {
   const want = choice === 'on' ? variable.on : variable.off;
   const path = `/actions/variables/${variable.name}`;
-  const setVariable = (value, existed) =>
-    existed
-      ? api(path, { method: 'PATCH', body: JSON.stringify({ name: variable.name, value }) })
-      : api('/actions/variables', {
-          method: 'POST',
-          body: JSON.stringify({ name: variable.name, value }),
-        });
-  const restoreVariable = () =>
-    before === null
-      ? api(path, { method: 'DELETE' })
-      : api(path, {
-          method: 'PATCH',
-          body: JSON.stringify({ name: variable.name, value: before }),
-        });
+  const create = (value) =>
+    api('/actions/variables', {
+      method: 'POST',
+      body: JSON.stringify({ name: variable.name, value }),
+    });
+  const patch = (value) =>
+    api(path, { method: 'PATCH', body: JSON.stringify({ name: variable.name, value }) });
+  const restoreVariable = () => (before === null ? api(path, { method: 'DELETE' }) : patch(before));
   const variableMoves = before !== want;
+  const said = (res) => `HTTP ${res.status}: ${res.body?.message ?? 'no message'}`;
 
   if (choice === 'on') {
+    if (variableMoves) {
+      // THE TOKEN MUST BE ABLE TO WRITE VARIABLES BEFORE THE RULE IS TOUCHED.
+      // GitHub has no question "may this token write a variable", so the proof
+      // is a write that changes nothing CI can read: the value it already has,
+      // or, when it does not exist, `off`, which ci.yml reads exactly as unset.
+      const proof = before === null ? await create(variable.off) : await patch(before);
+      if (!ok(proof)) {
+        err(
+          `\n  REFUSED: this token cannot write the repository variable ${variable.name} (${said(proof)}).`
+        );
+        err(
+          '  The queue is switched on with the rule and the variable together, so the token needs "Variables: Read and write"'
+        );
+        err(
+          '  beside "Administration: Read and write". The ruleset was not touched. Nothing is changed.\n'
+        );
+        return 1;
+      }
+    }
     const rule = await writeRuleset();
-    if (!rule.ok) return 1;
+    if (!rule.ok) {
+      if (variableMoves && before === null) {
+        const back = await restoreVariable();
+        if (ok(back))
+          err(
+            `  The variable ${variable.name} made to prove the token was removed again. Nothing is changed.\n`
+          );
+        else
+          err(
+            `  REMOVING THE VARIABLE AGAIN FAILED (HTTP ${back.status}). LIVE NOW: the ruleset is as it was and ${variable.name} is "${variable.off}", which CI reads exactly as not set. Nothing else is changed.\n`
+          );
+      }
+      return 1;
+    }
     if (!variableMoves) return 0;
-    const res = await setVariable(want, before !== null);
+    const res = await patch(want);
     if (ok(res)) {
       log(`  Repository variable ${variable.name} is now "${want}".`);
       return 0;
     }
-    err(
-      `\n  The queue rule was written but the variable ${variable.name} was not (HTTP ${res.status}: ${res.body?.message ?? 'no message'}).`
-    );
+    err(`\n  The queue rule was written but the variable ${variable.name} was not (${said(res)}).`);
     const back = await restoreRuleset();
-    if (back.ok)
+    const holds = before === null ? variable.off : before;
+    if (!back.ok) {
       err(
-        '  The ruleset was put back as it was. Nothing is changed: the queue is as it was before this run.\n'
+        `  PUTTING THE RULESET BACK FAILED TOO (HTTP ${back.status}). LIVE NOW: the merge queue rule is ON and ${variable.name} is "${holds}". Pull requests still run everything, so this is slow, not unsafe. Run --merge-queue=off, or run --merge-queue=on again.\n`
       );
-    else
-      err(
-        `  PUTTING THE RULESET BACK FAILED TOO (HTTP ${back.status}). LIVE NOW: the merge queue rule is ON and ${variable.name} is ${before === null ? 'not set' : `"${before}"`}. Pull requests still run everything, so this is slow, not unsafe. Run --merge-queue=off, or set the variable by hand.\n`
-      );
+      return 1;
+    }
+    if (before === null) {
+      const gone = await restoreVariable();
+      if (!ok(gone)) {
+        err(
+          `  The ruleset was put back as it was. REMOVING THE VARIABLE AGAIN FAILED (HTTP ${gone.status}). LIVE NOW: the queue is as it was before this run and ${variable.name} is "${variable.off}", which CI reads exactly as not set.\n`
+        );
+        return 1;
+      }
+    }
+    err(
+      '  The ruleset was put back as it was. Nothing is changed: the queue is as it was before this run.\n'
+    );
     return 1;
   }
 
   if (variableMoves) {
-    const res = await setVariable(want, before !== null);
+    const res = before === null ? await create(want) : await patch(want);
     if (!ok(res)) {
       err(
-        `\n  The variable ${variable.name} could not be set to "${want}" (HTTP ${res.status}: ${res.body?.message ?? 'no message'}). The ruleset was not touched. Nothing is changed.\n`
+        `\n  The variable ${variable.name} could not be set to "${want}" (${said(res)}). The ruleset was not touched. Nothing is changed.\n`
       );
       return 1;
     }
     log(`  Repository variable ${variable.name} is now "${want}".`);
   }
+  // The variable is off. The rule goes only when no pull request is green from a light run.
+  if (await holdForLightHeads({ reread: variableMoves })) return 2;
   const rule = await writeRuleset();
   if (rule.ok) return 0;
   if (!variableMoves) return 1;
@@ -500,6 +582,8 @@ export async function run({
   law = mergeGroupLawOnThisTree,
   differsFromMain = treeDiffersFromMain,
   variable = MERGE_QUEUE_VARIABLE,
+  sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+  pendingWait = PENDING_WAIT,
 } = {}) {
   const { stage, dryRun, allowDrop, mergeQueue, problems } = parseArgs(args);
   if (!token) {
@@ -667,6 +751,40 @@ export async function run({
     else return unread(`repository variable ${variable.name}`, res);
   }
 
+  // 4b. Switching off: the pull requests that are green only from a light run,
+  // read before anything is written. A token that cannot read them is refused
+  // here, not after the variable has moved.
+  const removesLiveQueue = mergeQueue === 'off' && Boolean(liveQueue);
+  const repository = `${OWNER}/${REPO}`;
+  const ask = async (path) => {
+    if (!path.startsWith(`repos/${repository}/`)) return null;
+    try {
+      const res = await api(path.slice(`repos/${repository}`.length));
+      return ok(res) ? res.body : null;
+    } catch {
+      return null;
+    }
+  };
+  const readLightHeads = () => lightHeadsAsync({ repository }, ask);
+  const of = (reading, state) => reading.heads.filter((head) => head.state === state);
+  let lightNow = null;
+  if (removesLiveQueue) {
+    lightNow = await readLightHeads();
+    if (!lightNow.listRead || of(lightNow, 'unread').length > 0) {
+      err(
+        '\n  REFUSED: the open pull requests and their "What changed" checks could not all be read, so this run cannot tell'
+      );
+      err(
+        '  whether one is green only from a light run. The queue is not removed on "could not tell". The token needs'
+      );
+      err('  "Pull requests: Read" and "Checks: Read" to switch off.');
+      for (const head of of(lightNow, 'unread'))
+        err(`    UNREAD #${head.number ?? '?'} ${head.sha ?? ''}`);
+      err('  Nothing was sent.\n');
+      return 1;
+    }
+  }
+
   // 5. Say exactly what would change.
   log(`Ruleset "${NAME}" on ${OWNER}/${REPO}, stage ${stage}:`);
   for (const r of payload.rules) log(`  - ${r.type}`);
@@ -688,14 +806,24 @@ export async function run({
   if (touchesVariable) {
     const want = mergeQueue === 'on' ? variable.on : variable.off;
     log(
-      `Repository variable ${variable.name}: ${variableBefore === null ? 'not set' : `"${variableBefore}"`} -> "${want}"${variableBefore === want ? ' (no change)' : ''}, in the same operation as the rule.`
+      `Repository variable ${variable.name}: ${variableBefore === null ? 'not set' : `"${variableBefore}"`} -> "${want}"${variableBefore === want ? ' (no change)' : ''}, in the same operation as the rule${mergeQueue === 'on' ? ' (the rule first, then the variable)' : ' (the variable first, then the rule)'}.`
     );
   } else if (!variable) {
-    log(
-      'No repository variable is tied to the queue yet (MERGE_QUEUE_VARIABLE is null): only the rule is written.'
-    );
+    log('No repository variable is tied to the queue in this run: only the rule is written.');
   } else {
     log(`Repository variable ${variable.name}: not touched (no --merge-queue argument).`);
+  }
+  if (lightNow) {
+    const [light, pending] = [of(lightNow, 'light'), of(lightNow, 'pending')];
+    log(
+      `Open pull requests green only from a light run, read just now (${lightNow.heads.length} finished open pull request(s)): ${light.length === 0 ? 'none' : light.length}${pending.length > 0 ? `; ${pending.length} with a "${DECIDING_CHECK}" that has not finished` : ''}.`
+    );
+    for (const head of light) log(`  #${head.number} ${head.sha}  re-run: ${rerunCommand(head)}`);
+    for (const head of pending)
+      log(`  #${head.number} ${head.sha}  not finished: ${head.url ?? ''}`);
+    log(
+      '  The rule is removed only when none is left. They are read again once the variable is off, and that reading decides.'
+    );
   }
   if (dryRun) {
     log('\n--dry-run: nothing sent.\n');
@@ -727,7 +855,76 @@ export async function run({
     );
     return { ok: true, status: res.status };
   };
-  if (!touchesVariable) return (await writeRuleset()).ok ? 0 : 1;
+  /**
+   * True when the rule must stay: an open pull request is green only from a
+   * light run, or it cannot be told yet. `reread` is true when the variable was
+   * just set to off, so the reading made before that write no longer decides.
+   */
+  const holdForLightHeads = async ({ reread }) => {
+    if (!removesLiveQueue) return false;
+    let reading = reread ? await readLightHeads() : lightNow;
+    const settled = () => of(reading, 'pending').length === 0;
+    const waitable = () =>
+      reading.listRead && of(reading, 'light').length === 0 && of(reading, 'unread').length === 0;
+    let waited = 0;
+    // A "What changed" that is queued or running says nothing yet. It takes about a minute: wait for it.
+    for (let round = 0; round < pendingWait.rounds && !settled() && waitable(); round++) {
+      await sleep(pendingWait.ms);
+      waited += pendingWait.ms;
+      const heads = [];
+      for (const head of reading.heads)
+        heads.push(
+          head.state === 'pending'
+            ? { ...head, ...(await headStateAsync({ repository, sha: head.sha }, ask)) }
+            : head
+        );
+      reading = { ...reading, heads };
+    }
+    const [light, pending, unread] = ['light', 'pending', 'unread'].map((s) => of(reading, s));
+    if (reading.listRead && light.length + pending.length + unread.length === 0) {
+      log(
+        `  No open pull request is green only from a light run (${reading.heads.length} finished open pull request(s) read${reread ? ' after the variable was set' : ''}).`
+      );
+      return false;
+    }
+    const wrote = reread && touchesVariable;
+    err(`\n  ${wrote ? 'HELD' : 'REFUSED'}: the merge queue rule was NOT removed.`);
+    if (light.length > 0) {
+      err(
+        `  ${light.length} open pull request(s) are green only from a light run. With the queue gone each could merge on checks that never ran its tests:`
+      );
+      for (const head of light)
+        err(`    #${head.number} ${head.sha}  re-run: ${rerunCommand(head)}`);
+      const runs = light.map((head) => head.run).filter(Boolean);
+      if (runs.length > 1)
+        err(
+          `  All of them: for run in ${runs.join(' ')}; do env -u GH_TOKEN -u GITHUB_TOKEN gh run rerun "$run"; done`
+        );
+    }
+    if (pending.length > 0) {
+      err(
+        `  ${pending.length} open pull request(s) have a "${DECIDING_CHECK}" that has not finished${waited ? ` after ${Math.round(waited / 1000)} seconds` : ''}, so it cannot be told yet whether they are light:`
+      );
+      for (const head of pending) err(`    #${head.number} ${head.sha}  ${head.url ?? ''}`);
+    }
+    if (!reading.listRead || unread.length > 0) {
+      err(
+        '  The open pull requests or their checks could not all be read. Could not tell is not "none":'
+      );
+      for (const head of unread) err(`    UNREAD #${head.number ?? '?'} ${head.sha ?? ''}`);
+    }
+    err(
+      `  LIVE NOW: the merge queue rule is ON${touchesVariable ? ` and ${variable.name} is "${variable.off}"${wrote ? ' (set by this run and left there on purpose)' : ''}` : ''}. Every run that starts now is complete and the queue still tests every merge: slow, never unsafe.`
+    );
+    err(
+      `  Re-run each run named above, give its "${DECIDING_CHECK}" a minute to finish, then run this same command again. No argument skips this.\n`
+    );
+    return true;
+  };
+  if (!touchesVariable) {
+    if (await holdForLightHeads({ reread: false })) return 2;
+    return (await writeRuleset()).ok ? 0 : 1;
+  }
   // Put the ruleset back as it was read: the same fields this file sends, with the live rules.
   const restoreRuleset = async () => {
     const res = await api(`/rulesets/${existing.id}`, {
@@ -749,6 +946,7 @@ export async function run({
     before: variableBefore,
     writeRuleset,
     restoreRuleset,
+    holdForLightHeads,
     log,
     err,
   });
