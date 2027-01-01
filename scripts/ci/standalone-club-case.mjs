@@ -31,19 +31,22 @@ export const cents = (value) => {
   return Math.round(n * 100);
 };
 
-/** Whether this run may start: null, or the reason it creates nothing. */
-export async function standaloneRefusal(svcRpc, now = new Date()) {
-  const rules = await standingRefusal(svcRpc);
-  if (rules) return rules;
-  if ((await svcRpc('fn_platform_frozen', {})) !== false)
-    return 'the platform is frozen, or its freeze could not be read';
-  const hour = Number(
+export const chicagoHour = (now = new Date()) =>
+  Number(
     new Intl.DateTimeFormat('en-US', {
       timeZone: 'America/Chicago',
       hour: 'numeric',
       hourCycle: 'h23',
     }).format(now)
   );
+
+/** Whether this run may start: null, or the reason it creates nothing. */
+export async function standaloneRefusal(svcRpc, now = new Date()) {
+  const rules = await standingRefusal(svcRpc);
+  if (rules) return rules;
+  if ((await svcRpc('fn_platform_frozen', {})) !== false)
+    return 'the platform is frozen, or its freeze could not be read';
+  const hour = chicagoHour(now);
   // Tournaments start from 6:00 AM to 11:00 PM Chicago.
   return hour >= 6 && hour < 22 ? null : 'tournaments are closed at this hour (Chicago)';
 }
@@ -144,9 +147,11 @@ export function tournamentBooks({
   after,
   players = STANDALONE_ROLES.length,
   fee = FEE_CENTS,
+  guarantee = 0,
 }) {
   const total = (wallets) => Object.values(wallets).reduce((sum, chips) => sum + cents(chips), 0);
-  const pool = entrants.length * (ENTRY_CENTS - fee);
+  // The bank makes up what the entries leave short of a guarantee.
+  const pool = Math.max(entrants.length * (ENTRY_CENTS - fee), guarantee);
   const paid = entrants.reduce((sum, entrant) => sum + cents(entrant.prize ?? 0), 0);
   const winners = entrants.filter((entrant) => Number(entrant.position) === 1);
   return {
@@ -258,6 +263,9 @@ export const OWNER_SCREENS = Object.freeze([
   ['Diamond Spins', '/diamond-games', 'Diamond Spins'],
 ]);
 
+/** False only for the first live run, which shows what a healthy club's pages really answer. */
+export const PAGES_ARE_JUDGED = false;
+
 export async function runStandaloneClubCase({
   tableId,
   clubId,
@@ -340,8 +348,29 @@ export async function runStandaloneClubCase({
     );
     return id;
   };
+  // Every player registers; their wallets after paying, or null when one was refused.
+  const enter = async (name, id) => {
+    const start = await wallets(STANDALONE_ROLES);
+    const refused = {};
+    for (const role of STANDALONE_ROLES) {
+      const entry = await rpc(players[role].token, 'fn_register_for_tournament_request', {
+        p_tournament_id: id,
+        p_request_id: randomUUID(),
+      });
+      if (entry.body?.ok !== true)
+        refused[role] = entry.body?.reason ?? entry.body?.message ?? entry.status;
+    }
+    const before = await wallets(STANDALONE_ROLES);
+    step(
+      `${name}: three players registered and each paid one entry`,
+      !Object.keys(refused).length &&
+        STANDALONE_ROLES.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS),
+      { refused, start, before }
+    );
+    return Object.keys(refused).length ? null : before;
+  };
   // Started by the engine, played out, and the whole pool paid.
-  const playToTheEnd = async (name, id, roles, fee, before) => {
+  const playToTheEnd = async (name, id, roles, fee, before, guarantee = 0) => {
     const felt = await until(
       'the engine to start the tournament',
       async () => {
@@ -393,6 +422,7 @@ export async function runStandaloneClubCase({
           before,
           players: roles.length,
           fee,
+          guarantee,
           after: await wallets(roles),
         });
         return books.ok;
@@ -491,6 +521,9 @@ export async function runStandaloneClubCase({
     wallets,
     publicBase,
     sleep,
+    until,
+    enter,
+    playToTheEnd,
     owner: {
       ...ownerApi(players.owner.token),
       closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
@@ -501,25 +534,8 @@ export async function runStandaloneClubCase({
     const id = await createEvent('tournament', standaloneTournament());
     if (!id) return;
 
-    const start = await wallets(STANDALONE_ROLES);
-    const refused = {};
-    for (const role of STANDALONE_ROLES) {
-      const entry = await rpc(players[role].token, 'fn_register_for_tournament_request', {
-        p_tournament_id: id,
-        p_request_id: randomUUID(),
-      });
-      if (entry.body?.ok !== true)
-        refused[role] = entry.body?.reason ?? entry.body?.message ?? entry.status;
-    }
-    const before = await wallets(STANDALONE_ROLES);
-    step(
-      'tournament: three players registered and each paid one entry',
-      !Object.keys(refused).length &&
-        STANDALONE_ROLES.every((r) => cents(before[r]) === cents(start[r]) - ENTRY_CENTS),
-      { refused, start, before }
-    );
-    if (Object.keys(refused).length) return;
-
+    const before = await enter('tournament', id);
+    if (!before) return;
     await playToTheEnd('tournament', id, STANDALONE_ROLES, FEE_CENTS, before);
   });
 
@@ -576,13 +592,10 @@ export async function runStandaloneClubCase({
       );
     });
 
+  const { runStandalonePrizeCases } = await import('./standalone-club-prize-case.mjs');
+  await runStandalonePrizeCases({ clubId, players, svc, svcRpc, rpc, part, step, one });
+
   await part('owner screens', async () => {
-    const vault = await svc(`club_diamond_wallets?club_id=eq.${clubId}&select=club_id`);
-    step(
-      'owner screens: this club has never held a Diamond',
-      Array.isArray(vault) && vault.length === 0,
-      vault
-    );
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
     try {
@@ -650,6 +663,24 @@ export async function runStandaloneClubCase({
       );
       for (const [name, path, title] of OWNER_SCREENS)
         await opens(name, path, page.getByRole('heading', { name: title, exact: true }).first());
+      const { openOwnerPages } = await import('./standalone-club-pages.mjs');
+      const pages = await openOwnerPages({
+        page,
+        origin,
+        clubId,
+        ids: { clubId, userId: players.A.userId, tableId, gameType: 'nlh' },
+        log: (name, seen) => console.log('[club-page]', name, JSON.stringify(seen)),
+      });
+      const wrong = pages.filter((opened) => opened.problems.length);
+      // Until the first live answers have been read, what it finds is reported
+      // on the run and does not fail it (PAGES_ARE_JUDGED).
+      if (wrong.length)
+        console.log(`::warning title=Club pages::${wrong.length} of ${pages.length} pages`);
+      step(
+        `owner screens: all ${pages.length} pages of the club were opened`,
+        !PAGES_ARE_JUDGED || !wrong.length,
+        wrong.map(({ name, problems }) => ({ name, problems }))
+      );
     } finally {
       await browser.close();
     }

@@ -2,8 +2,9 @@ name: Standalone Club Certification
 
 # One standalone club, outside every union, run from start to finish on
 # production by its owner and three players: cash, a tournament, a Heads Up, a
-# Spin, a player's cash out, high stakes, a recurring tournament, a logo and the
-# owner's screens (scripts/ci/standalone-club-case.mjs). It plays every run in one
+# Spin, a player's cash out, high stakes, a recurring tournament with a guarantee,
+# a Diamond Spin, a promo, a logo and every page of the
+# club (scripts/ci/standalone-club-case.mjs). It plays every run in one
 # standing private club with the same reserved accounts and always empties it. A run that cannot
 # start (tournaments closed overnight, a platform that does not come back from a
 # break) ends UNKNOWN, creates nothing and is not a pass.
