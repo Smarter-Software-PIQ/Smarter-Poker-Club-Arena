@@ -681,6 +681,19 @@ describe('a club is never stuck with Horses in it', () => {
     expect(c.refusal(join)).toContain('This Club Still Holds Chips');
   });
 
+  it('the door into a union refuses a club with a Horse out by itself, whatever the list of reasons says', () => {
+    const c = club();
+    c.set(true);
+    c.sit(ANN, 1);
+    c.arrive();
+    // No application was made, and the list an owner reads before asking says nothing about Horses.
+    c.engine(`CREATE OR REPLACE FUNCTION public.fn_club_union_join_blockers(p_club_id uuid) RETURNS jsonb
+      LANGUAGE sql STABLE AS $f$ SELECT '[]'::jsonb $f$;`);
+    expect(
+      c.refusal(`INSERT INTO public.union_clubs(union_id, club_id) VALUES ('${UNION}','${CLUB}');`)
+    ).toContain("This Club's Horses Are Still Out With Its Chips");
+  });
+
   it('a club that may no longer have Horses loses them without being asked', () => {
     const c = club();
     c.set(true);
