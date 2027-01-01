@@ -213,7 +213,9 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
             ? `Spins Deactivated. ${chipsBack(returned + won)} Chips Returned, ${chipsBack(won)} Of Them To The Club Bank.`
             : returned > 0
               ? `Spins Deactivated. ${chipsBack(returned)} Seed Chips Returned To ${walletLabel(state.owner_kind, state.seed_source_wallet)}.`
-              : 'Spins Deactivated. The Reserve Remains Locked Until Every Live Spin Is Settled.'
+              : isUnionOwned
+                ? 'Spins Deactivated. The Reserve Remains Locked Until Every Live Spin Is Settled.'
+                : 'Spins Deactivated. The Wallet Comes Back By Itself When The Last Live Spin Ends.'
         );
       }
       await load();
@@ -282,6 +284,12 @@ function OwnedSpinActivationPanel({ clubId }: Props) {
         </div>
       </dl>
 
+      {!state.is_active && !isUnionOwned && state.balance > 0 && (
+        <p className="sap-note">
+          {formatWalletChips(state.balance)} Chips Are Still In This Wallet. They Come Back By
+          Themselves When The Last Live Spin Ends.
+        </p>
+      )}
       {!state.is_active && state.seeded_amount > 0 && (
         <p className="sap-note">
           Seed Of {chipsBack(state.seeded_amount)} Is Still In This Wallet From Before.{' '}
