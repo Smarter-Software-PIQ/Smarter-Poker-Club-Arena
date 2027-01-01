@@ -17,6 +17,8 @@ import { readFileSync } from 'node:fs';
  *        "refuse":"..."           the reason the server gives for a start
  *        "pool":"empty"           the state that promises no 50x
  *        "entry":25               the amount this browser remembers
+ *        "split":[1000,500]       purchased and reward Diamonds the next spin uses (Ruling 27);
+ *                                 the entry is their sum and the receipt says how its chips split
  *        "contract":6             the owners' panel before the switch
  *        "checked":true           with wayBack: the finished round says what the server checked
  *        "wayBack":"mines"        the release returned to contract 6: its own recorded
@@ -70,6 +72,9 @@ export function contract7Fixture() {
         const s=window.__c7={cfg,toasts:[],errors:[],calls:{},sent:[],opened:0,award:cfg.play?copy(fx['quote_'+cfg.play].award):null,receipt:null,spun:null,
           loseStarts:cfg.loseStarts||0,refuse:cfg.refuse||null,loseCommits:cfg.loseCommits||0,cap:150,ticket:0};
         const HASH='a'.repeat(64);if(cfg.entry)sessionStorage.setItem('wheel-entry:local-journey-player:d1000000-0000-4000-8000-000000000003',String(cfg.entry));
+        const mix=cfg.split?{p:cfg.split[0],r:cfg.split[1],n:cfg.split[0]+cfg.split[1]}:null;
+        if(mix)sessionStorage.setItem('wheel-entry:local-journey-player:d1000000-0000-4000-8000-000000000003',String(mix.n));
+        const splitOf=(prize)=>{const c=Math.round(prize*100);const r=mix.p?Math.ceil(c*mix.r/mix.n):c;return {purchased_used:mix.p,reward_used:mix.r,prize,regular:(c-r)/100,restricted:r/100}};
         const ready=copy(fx[cfg.pool==='empty'?'state_empty':'state_full']);
         ready.player={...ready.player,diamonds:12500,spendable:12500,member_chips:245.5,spins_today:3,diamonds_today:300};ready.max_entry=ready.max_funded_entry=12500;ready.welcome={...ready.welcome,available:false,eligible:false};
         const seal=(raw,a)=>{const r=copy(raw);const f=r.game==='crash'?r.fairness:r;
@@ -97,7 +102,11 @@ export function contract7Fixture() {
           fn_wheel_commit:()=>({ok:true,commit_id:'d1000000-0000-4000-8000-0000000001'+(10+(++s.ticket)),server_seed_hash:HASH,expires_at:''}),
           fn_wheel_spin_v7:(a)=>{const r=copy(fx[cfg.spin||'spin_crash']);Object.assign(r.fairness,{commit_id:a.p_commit_id,client_seed:a.p_client_seed,server_seed_hash:HASH});
             r.balances={diamonds:12400,member_chips:r.outcome.kind==='chips'?246.5:245.5};
+            if(mix){const k=mix.n/100;for(const g of [...(r.segments||[]),r.outcome]){g.amount=g.amount*k;g.value_chips=g.value_chips*k}
+              Object.assign(r,{entry_value_diamonds:mix.n,player_cost_diamonds:mix.n,spin_price_diamonds:mix.n,minimum_payout_chips:mix.n/200,purchased_diamonds_used:mix.p,free_diamonds_used:mix.r,payout_unrestricted:mix.r===0});
+              if(r.outcome.kind==='chips')r.prize_split=splitOf(r.outcome.value_chips)}
             if(r.bonus){s.award=copy(fx['quote_'+(cfg.spin||'spin_crash').slice(5)].award);s.receipt=null} s.spun=r;return r;},
+          fn_ca_my_diamond_spin_funding_preview:()=>mix?{total_diamonds:12500,purchased_available:mix.p,purchased_diamonds:mix.p,free_diamonds:12500-mix.p,entry_diamonds:mix.n,purchased_used:mix.p,free_used:mix.r,payout_unrestricted:mix.r===0}:null,
           fn_wheel_history:()=>s.spun?[s.spun]:[],
           fn_diamond_game_commit:()=>{if(s.loseCommits>0){s.loseCommits--;return null} return {ok:true,commit_id:'c0ffee00-0000-4000-8000-0000000001'+(10+(++s.ticket)),server_seed_hash:HASH,expires_at:''}},
           fn_wheel_bonus_state:()=>{const v=copy(fx['quote_'+s.play]);if(s.receipt){v.award.status='redeemed';v.award.result=copy(s.receipt);v.game_state=null}return v;},

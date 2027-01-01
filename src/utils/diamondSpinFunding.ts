@@ -1,100 +1,79 @@
+/**
+ * CHIPS FOLLOW THE DIAMONDS THAT PAID FOR THEM (Ruling 27, docs/DIAMOND-RULINGS.md).
+ *
+ * Purchased Diamonds win regular chips and reward Diamonds win promo chips, each in
+ * the share it paid. The promo part is rounded up to the cent over the whole prize.
+ * The server decides; this file only says the same thing while it answers.
+ */
 export interface DiamondSpinFundingPreview {
   entryDiamonds: number;
   purchasedAvailable: number;
   freeAvailable: number;
   purchasedWillUse: number;
   freeWillUse: number;
+  /** True only when every chip of the prize is regular. */
   payoutUnrestricted: boolean;
 }
 
-export interface AutoRunFundingSplit {
-  totalSpins: number;
-  unrestrictedSpins: number;
-  promoSpins: number;
+const whole = (n: number) => Math.max(0, Math.floor(n || 0));
+const chips = (n: number) =>
+  n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+export const PROMO_CHIPS = 'Promo Chips (4x Play-Through)';
+
+/** The next spin's chips in one line: the share of each kind, cut to a tenth so it never overstates. */
+export function nextSpinPaysLabel(purchased: number, reward: number): string {
+  if (purchased <= 0 || reward <= 0) return `Chip Prizes Pay ${payoutKindLabel(purchased, reward)}`;
+  const regular = Math.floor((purchased * 1000) / (purchased + reward)) / 10;
+  return `Chip Prizes Pay ${regular}% Regular Chips, ${Math.round((100 - regular) * 10) / 10}% Promo Chips`;
 }
 
-/**
- * Compute the exact strict-majority payout rule locally for instant UI feedback
- * while the authoritative server preview (`fn_ca_my_diamond_spin_funding_preview`)
- * loads. Welcome spins and daily bonus tickets always pay Promo Chips.
- */
+/** The split of the next spin. Welcome spins and daily bonus tickets use no purchased Diamonds. */
 export function computeDiamondSpinFundingPreview(
   purchasedAvailable: number,
   totalDiamonds: number,
   entryDiamonds: number,
   freeMode: boolean
 ): DiamondSpinFundingPreview {
-  const safePurchased = Math.max(0, Math.floor(purchasedAvailable || 0));
-  const safeTotal = Math.max(safePurchased, Math.floor(totalDiamonds || 0));
-  const safeFree = Math.max(0, safeTotal - safePurchased);
-  const safeEntry = Math.max(0, Math.floor(entryDiamonds || 0));
-  if (freeMode) {
-    return {
-      entryDiamonds: safeEntry,
-      purchasedAvailable: safePurchased,
-      freeAvailable: safeFree,
-      purchasedWillUse: 0,
-      freeWillUse: safeEntry,
-      payoutUnrestricted: false,
-    };
-  }
-  const purchasedWillUse = Math.min(safeEntry, safePurchased);
-  const freeWillUse = Math.max(0, safeEntry - purchasedWillUse);
+  const purchased = whole(purchasedAvailable);
+  const entry = whole(entryDiamonds);
+  const purchasedWillUse = freeMode ? 0 : Math.min(entry, purchased);
+  const freeWillUse = entry - purchasedWillUse;
   return {
-    entryDiamonds: safeEntry,
-    purchasedAvailable: safePurchased,
-    freeAvailable: safeFree,
+    entryDiamonds: entry,
+    purchasedAvailable: purchased,
+    freeAvailable: Math.max(0, whole(totalDiamonds) - purchased),
     purchasedWillUse,
     freeWillUse,
-    payoutUnrestricted: safeEntry > 0 && purchasedWillUse > freeWillUse,
+    payoutUnrestricted: entry > 0 && freeWillUse === 0,
   };
 }
 
-/**
- * Maximum entry size (snapped down to `entryStep`) for which a player with
- * `purchasedAvailable` purchased diamonds will still satisfy strict majority
- * (`purchasedWillUse > freeWillUse`). Returns 0 when no purchased diamonds exist.
- */
-export function computeMaxUnrestrictedEntry(
-  purchasedAvailable: number,
-  entryStep: number = 2
-): number {
-  const safePurchased = Math.max(0, Math.floor(purchasedAvailable || 0));
-  if (safePurchased <= 0) return 0;
-  const step = Math.max(1, Math.floor(entryStep || 1));
-  const rawMax = safePurchased * 2 - 1;
-  return Math.floor(rawMax / step) * step;
+/** The promo part of a prize in chips, the same sum as fn_diamond_restricted_chips. */
+export function restrictedChips(prize: number, purchased: number, reward: number): number {
+  if (purchased <= 0) return prize;
+  const cents = Math.round(prize * 100);
+  return Math.min(cents, Math.ceil((cents * reward) / (purchased + reward))) / 100;
 }
 
-/**
- * Simulate FIFO purchased-lot consumption across a multi-spin Auto Run so the
- * player can see how many spins will pay Regular Unrestricted Chips vs Promo Chips.
- */
-export function computeAutoRunFundingSplit(
-  purchasedAvailable: number,
-  totalDiamonds: number,
-  entryDiamonds: number,
-  spins: number
-): AutoRunFundingSplit {
-  const totalSpins = Math.max(0, Math.floor(spins || 0));
-  const entry = Math.max(0, Math.floor(entryDiamonds || 0));
-  let remainingPurchased = Math.max(0, Math.floor(purchasedAvailable || 0));
-  let remainingTotal = Math.max(remainingPurchased, Math.floor(totalDiamonds || 0));
-  let unrestrictedSpins = 0;
-  let promoSpins = 0;
+/** "10 Regular Chips And 5 Promo Chips", or the one kind when there is only one. */
+export function splitChipsLabel(regular: number, restricted: number): string {
+  if (restricted <= 0) return `${chips(regular)} Regular Chips`;
+  if (regular <= 0) return `${chips(restricted)} Promo Chips`;
+  return `${chips(regular)} Regular Chips And ${chips(restricted)} Promo Chips`;
+}
 
-  for (let i = 0; i < totalSpins; i += 1) {
-    if (entry <= 0 || remainingTotal < entry) break;
-    const purchasedUsed = Math.min(entry, remainingPurchased);
-    const freeUsed = entry - purchasedUsed;
-    if (purchasedUsed > freeUsed) {
-      unrestrictedSpins += 1;
-    } else {
-      promoSpins += 1;
-    }
-    remainingPurchased -= purchasedUsed;
-    remainingTotal -= entry;
-  }
+/** What a spin's chips are, before any are won. */
+export function payoutKindLabel(purchased: number, reward: number): string {
+  if (purchased <= 0) return PROMO_CHIPS;
+  return reward <= 0 ? 'Regular Chips' : 'Regular And Promo Chips';
+}
 
-  return { totalSpins, unrestrictedSpins, promoSpins };
+/** The one line a finished prize says about its chips, or null when its receipt holds no split. */
+export function paidSplitLabel(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return null;
+  const { regular, restricted } = value as Record<string, unknown>;
+  if (regular == null || restricted == null) return null;
+  const [own, promo] = [Number(regular), Number(restricted)];
+  return Number.isFinite(own) && Number.isFinite(promo) ? splitChipsLabel(own, promo) : null;
 }
