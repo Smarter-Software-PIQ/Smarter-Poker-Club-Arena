@@ -1,0 +1,7 @@
+{
+  "_owner": "The lobby's rotating ad, docs/changelog/2027-01-01-the-lobby-ad-cannot-go-stale-or-slip-back.md",
+  "_comment": "World Hub's magazine_issues, already live (read in production 2027-01-01). Players read published rows only, by its policy magazine_issues_public_published_read.",
+  "tables": ["magazine_issues"],
+  "functions": [],
+  "columns": { "magazine_issues": ["slug", "issue_period", "cover_image_url", "status"] }
+}

@@ -16,5 +16,5 @@ changing on every reload or return.
   sponsor and no pop up.
 - The pictures are Dan's own art (sent 2027-01-01 11:00 Chicago), replacing the first set he rejected. His
   sheet is `art-source/smarter-poker-ads/owner-sheet-2027-01-01.jpg` and `cut-ads.py` beside it lays the
-  nine ads out from it at half the height, 8 to 1, as he asked when he saw the first size live. Nothing moves across them. The magazine ad shows the December cover and opens that issue; replace its
-  picture and its entry in `src/lib/smarterPokerAds.ts` when the next issue is published.
+  nine ads out from it at half the height, 8 to 1, as he asked when he saw the first size live. Nothing moves across them. The magazine ad follows
+  the newest published issue by itself.
