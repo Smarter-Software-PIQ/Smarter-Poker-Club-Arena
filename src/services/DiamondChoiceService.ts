@@ -112,7 +112,6 @@ export function parseChoiceRound(value: unknown): ChoiceRound {
     !v.prizes.every((x) => finite(x) && x > 0) ||
     !Number.isInteger(v.max_steps) ||
     Number(v.max_steps) < 1 ||
-    Number(v.max_steps) > 20 ||
     v.prizes.length !== v.max_steps ||
     v.picked.length > Number(v.max_steps) ||
     typeof v.payout_chips !== 'number' ||
@@ -124,6 +123,7 @@ export function parseChoiceRound(value: unknown): ChoiceRound {
     !/^[a-f0-9]{64}$/.test(v.server_seed_hash) ||
     typeof v.client_seed !== 'string' ||
     !v.client_seed.length ||
+    // server-limit-ok: the length of the seed this app itself writes.
     v.client_seed.length > 64 ||
     !Number.isSafeInteger(v.nonce) ||
     Number(v.nonce) < 1 ||
@@ -133,7 +133,8 @@ export function parseChoiceRound(value: unknown): ChoiceRound {
     Number(v.bet_diamonds) < 1 ||
     (v.award_id !== undefined
       ? !earnedReceiptBudget(v)
-      : Number(v.bet_diamonds) < 25 || Number(v.bet_diamonds) > 5000) ||
+      : // A prize from the wheel names its entry; without its award it is nobody's receipt.
+        (v.bonus as { entry_diamonds?: unknown } | undefined)?.entry_diamonds !== undefined) ||
     !Number.isSafeInteger(v.diamonds_per_chip) ||
     Number(v.diamonds_per_chip) <= 0 ||
     Math.abs(Number(v.bet_diamonds) / Number(v.diamonds_per_chip) - v.bet_chips) > 1e-8 ||

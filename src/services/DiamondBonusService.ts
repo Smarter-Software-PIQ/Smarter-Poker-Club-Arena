@@ -249,6 +249,7 @@ function parsePlinkoReceipt(value: unknown, allowPartial: boolean): PlinkoBonus 
     !id(v.commit_id) ||
     typeof v.client_seed !== 'string' ||
     !v.client_seed.length ||
+    // server-limit-ok: the length of the seed this app itself writes.
     v.client_seed.length > 64 ||
     !Number.isSafeInteger(v.table_version) ||
     v.table_version < 1 ||
@@ -265,8 +266,6 @@ function parsePlinkoReceipt(value: unknown, allowPartial: boolean): PlinkoBonus 
     v.bonus.base_diamonds + v.bonus.added_diamonds !== v.bet_diamonds ||
     !Number.isSafeInteger(v.bet_diamonds) ||
     v.bet_diamonds < 1 ||
-    (!v.award_id &&
-      (v.bonus.base_diamonds < 25 || v.bonus.base_diamonds > 2500 || v.bet_diamonds > 5000)) ||
     !Number.isSafeInteger(v.diamonds_per_drop) ||
     v.diamonds_per_drop < 1 ||
     v.bet_diamonds % v.diamonds_per_drop !== 0 ||
@@ -281,6 +280,7 @@ function parsePlinkoReceipt(value: unknown, allowPartial: boolean): PlinkoBonus 
     (v.payout_version !== undefined &&
       (v.drops.length < PLINKO_MIN_DROPS || v.drops.length > PLINKO_MAX_DROPS)) ||
     !Array.isArray(v.multipliers_cents) ||
+    // server-limit-ok: a 16-row board has 17 slots; the picture and the path bits are that board.
     v.multipliers_cents.length !== 17 ||
     !v.multipliers_cents.every((m) => Number.isSafeInteger(m) && m >= 0) ||
     (v.table_version === 7 &&
@@ -298,6 +298,7 @@ function parsePlinkoReceipt(value: unknown, allowPartial: boolean): PlinkoBonus 
         ball.index !== index ||
         !Number.isInteger(ball.path_bits) ||
         ball.path_bits < 0 ||
+        // server-limit-ok: one bit for each of the 16 rows.
         ball.path_bits > 65535 ||
         !Number.isInteger(ball.slot) ||
         ball.slot < 0 ||
