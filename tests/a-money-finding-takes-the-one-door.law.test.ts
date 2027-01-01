@@ -131,4 +131,21 @@ describe('a money finding takes the one door to an owner', () => {
     for (const name of ['fn_ca_daily_attestation', 'fn_weekly_accounting_owner_summary_tick'])
       expect(newestFunctionText(name), name).not.toMatch(SINK);
   });
+
+  it('the weekly close receipt waits for the close, the check and the gate, and never says that all is well', () => {
+    const body = newestFunctionText('weekly_close_receipt');
+    for (const waits of [
+      'close_not_finished',
+      'not_checked_yet',
+      'a_difference_is_being_read_again',
+    ])
+      expect(body.indexOf(waits), waits).toBeGreaterThan(0);
+    expect(body.indexOf('a_difference_is_being_read_again')).toBeLessThan(
+      body.indexOf('INSERT INTO public.notifications')
+    );
+    expect(body).not.toMatch(/All-Clear|Needs Attention/i);
+    expect(newestFunctionText('weekly_close_tick')).toContain(
+      'PERFORM smarter_private.weekly_close_receipt(u.id, e);'
+    );
+  });
 });

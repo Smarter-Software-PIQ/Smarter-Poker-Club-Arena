@@ -23,11 +23,11 @@ export function startMondayClose(name: string): OwnerAlertRoute {
     db.sql(migration('_a_promo_leak_takes_the_one_door_to_the_owner.sql'));
     db.sql(`INSERT INTO public.unions (id, owner_id, name) VALUES ('${UNION}', '${DAN}', 'Midway Union');
       CREATE TABLE public.union_clubs (union_id uuid, club_id uuid);
-      CREATE TABLE public.union_accounting_runs (scope_kind text, scope_id uuid, period_start timestamptz, period_end timestamptz, status text, attempts integer, started_at timestamptz DEFAULT now());
+      CREATE TABLE public.union_accounting_runs (union_id uuid, scope_kind text, scope_id uuid, period_start timestamptz, period_end timestamptz, status text, attempts integer, started_at timestamptz DEFAULT now());
       CREATE TABLE public.union_settlement_rounds (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), union_id uuid, period_end timestamptz, round_no integer, payees integer, amount numeric, detail jsonb DEFAULT '{}', executed_at timestamptz DEFAULT now());
       CREATE TABLE public.rakeback_periods (id uuid, user_id uuid, club_id uuid, period_start date, rakeback_amount numeric, status text, deferred_reason text);
       CREATE TABLE public.rakeback_period_payouts (id uuid, rakeback_period_id uuid, payout_amount numeric, status text, created_at timestamptz DEFAULT now());
-      CREATE TABLE public.agent_commission_settlements (club_id uuid, user_id uuid, union_id uuid, period_end timestamptz, amount numeric);
+      CREATE TABLE public.agent_commission_settlements (club_id uuid, user_id uuid, union_id uuid, period_start timestamptz, period_end timestamptz, amount numeric);
       CREATE TABLE public.chip_ledger (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), category text, from_type text, to_type text, to_entity_id uuid, club_id uuid, amount numeric, status text DEFAULT 'posted', metadata jsonb DEFAULT '{}', created_at timestamptz);
       CREATE TABLE public.settlement_invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), club_id uuid, invoice_type text, from_entity_type text, to_entity_type text, gross_amount numeric, net_amount numeric,
         breakdown jsonb, status text, message_sent boolean, invoice_number text, created_at timestamptz DEFAULT now());
@@ -77,7 +77,7 @@ export function startMondayClose(name: string): OwnerAlertRoute {
 export const monday = (db: OwnerAlertRoute) => ({
   /** 10:06 to 10:26: clubs, agents and players are paid. */
   paid: () =>
-    db.sql(`INSERT INTO public.union_accounting_runs VALUES ('union', '${UNION}', '2026-12-21 08:00+00', '${WEEK_END}', 'running', 9);
+    db.sql(`INSERT INTO public.union_accounting_runs (union_id, scope_kind, scope_id, period_start, period_end, status, attempts) VALUES ('${UNION}', 'union', '${UNION}', '2026-12-21 08:00+00', '${WEEK_END}', 'running', 9);
       INSERT INTO public.union_settlement_rounds (union_id, period_end, round_no, payees, amount, detail) VALUES
         ('${UNION}', '${WEEK_END}', 1, 3, 262248.51, '{"period_rake": 291387.27, "union_retained": 29138.76}'), ('${UNION}', '${WEEK_END}', 2, 0, 0, '{}'), ('${UNION}', '${WEEK_END}', 3, 0, 0, '{}');
       ${clubs

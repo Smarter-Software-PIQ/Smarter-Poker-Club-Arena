@@ -293,6 +293,10 @@
     "smarter_private.empty_club_nudge_tick": {
       "kind": "business",
       "why": "Tells an owner once that the club has no players yet, and him where new clubs stall. No money."
+    },
+    "smarter_private.weekly_close_receipt": {
+      "kind": "report",
+      "why": "The weekly close receipt he asked for (20261228210500): the week's totals, once per union and week, after the close is complete. A difference only after the gate sent it."
     }
   }
 }
