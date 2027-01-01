@@ -832,6 +832,40 @@ class CurrentAccountingIdentityTests(unittest.TestCase):
                 ci.checkout_identity(lambda *args:self.commit if args[0]=='rev-parse' else
                                      'tree '+'c'*40+'\nparent invalid\n\nMerge')
 
+    def timing_pages(self, total, counts=()):
+        """An opener that serves `total` jobs thirty at a time, the accounting job last."""
+        from unittest.mock import MagicMock
+        import urllib.parse
+        actual=self.job_response()['jobs'][0]
+        jobs=[{**actual,'id':1000+i,'name':'Another job '+str(i)} for i in range(total-1)]+[actual]
+        def serve(request,timeout):
+            asked=urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)
+            size,page=int(asked['per_page'][0]),int(asked.get('page',['1'])[0])
+            if size>30:raise AssertionError('GitHub answers 502 to this page')
+            count=counts[page-1] if page<=len(counts) else total
+            body={'total_count':count,'jobs':jobs[(page-1)*size:page*size]}
+            response=MagicMock(status=200);response.read.return_value=json.dumps(body).encode()
+            response.__enter__.return_value=response
+            return response
+        opener=MagicMock();opener.open.side_effect=serve
+        return opener
+
+    def test_timing_producer_reads_a_long_run_thirty_jobs_at_a_time(self):
+        for total,reads in ((30,1),(31,2),(64,3),(100,4)):
+            opener=self.timing_pages(total)
+            with self.subTest(total=total),tempfile.TemporaryDirectory() as directory,self.timing_producer_context(directory),patch.object(ci.urllib.request,'build_opener',return_value=opener):
+                path=Path(directory).resolve()/'bbj-job-timing-123-1.json'
+                ci.produce_job_timing(directory,path)
+                self.assertEqual(json.loads(path.read_text())['job']['id'],42)
+                self.assertEqual(opener.open.call_count,reads)
+
+    def test_timing_producer_refuses_a_count_that_changes_between_pages(self):
+        opener=self.timing_pages(64,counts=(64,65))
+        with tempfile.TemporaryDirectory() as directory,self.timing_producer_context(directory),patch.object(ci.urllib.request,'build_opener',return_value=opener):
+            path=Path(directory).resolve()/'bbj-job-timing-123-1.json'
+            with self.assertRaises(ci.TimingRequestRefused):ci.produce_job_timing(directory,path)
+            self.assertFalse(path.exists())
+
     def test_timing_producer_is_single_read_exclusive_and_receipt_is_bound(self):
         from unittest.mock import MagicMock
         raw=json.dumps(self.job_response()).encode()
