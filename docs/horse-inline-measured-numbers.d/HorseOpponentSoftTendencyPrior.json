@@ -1,0 +1,11 @@
+{
+  "source": "src/engine/opponentRecord/HorseOpponentSoftTendencyPrior.ts",
+  "measured": {
+    "SOFT_TENDENCY_ARCHETYPES": {
+      "whose": "people",
+      "measures": "five soft human tendency archetypes (tight_passive, tag, loose_passive_station, hyper_lag_maniac, aggro_jammer) fitted via diagonal-Gaussian Empirical Bayes EM on 950 real human profiles (667 with >= 8 hands, 155,253 hands, is_horse IS NOT TRUE) in family-baseline-centered logit space",
+      "window": "2026-11-04 to 2026-12-31 (wm_ms < 1798783200000)",
+      "options": ["opponentRecordSoftTendencyPriorShiftsRareSpots"]
+    }
+  }
+}
