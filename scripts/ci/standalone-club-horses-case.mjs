@@ -123,6 +123,11 @@ export async function runHorsesCase({
     return rows;
   };
 
+  // Whoever has a record in the test club and is not one of its own accounts was borrowed: a borrowed Horse's row
+  // carries no flag that says so.
+  const ours = Object.values(players).map((who) => who.userId);
+  const borrowed = `club_members?club_id=eq.${clubId}&user_id=not.in.(${ours.join(',')})`;
+
   await part('horses', async () => {
     let tableId = null;
     let game = null;
@@ -261,9 +266,8 @@ export async function runHorsesCase({
     await until(
       'every chip to be back',
       async () => {
-        const bots = `club_members?club_id=eq.${clubId}&is_bot=eq.true`;
         const horseWallets = await svc(
-          `${bots}&select=user_id,chip_balance,membership_lifecycle_status`
+          `${borrowed}&select=user_id,chip_balance,membership_lifecycle_status`
         );
         const hands = await svc(
           `hand_history?table_id=eq.${tableId}&select=rake_amount,bbj_amount`
@@ -293,9 +297,7 @@ export async function runHorsesCase({
       books
     );
 
-    const ids = (await svc(`club_members?club_id=eq.${clubId}&is_bot=eq.true&select=user_id`)).map(
-      (row) => row.user_id
-    );
+    const ids = (await svc(`${borrowed}&select=user_id`)).map((row) => row.user_id);
     if (ids.length) {
       const read = (filter) =>
         svc(

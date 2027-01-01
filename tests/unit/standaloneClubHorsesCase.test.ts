@@ -100,7 +100,7 @@ function club(faults: Faults = {}) {
     }
     if (path.startsWith('chip_ledger?'))
       return c.legs.filter((leg) => path.includes(`category=eq.${leg.category}`));
-    if (path.includes('is_bot=eq.true'))
+    if (path.includes('user_id=not.in.(u-o,u-a)'))
       return c.horseWas
         ? [
             {
