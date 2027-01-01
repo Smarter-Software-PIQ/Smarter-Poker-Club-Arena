@@ -167,16 +167,60 @@ describe('every app update opens every club page', () => {
     };
     expect(playerPageProblems(seen)).toEqual([]);
     expect(playerPageProblems({ ...seen, landed: '' })).toEqual([]);
+    expect(playerPageProblems({ ...seen, landed: '/invite/club' })).toEqual([]);
     for (const change of [
       { text: 'Members Could Not Be Loaded '.repeat(9) },
       { loading: 'Loading...' },
       { headings: [], text: '' },
       { failed: ['403 POST /rest/v1/rpc/x'] },
       { landed: 'https://smarter.poker/login' },
+      { headings: ['Terms Of Service', 'The Club'] },
     ])
       expect(
         playerPageProblems({ ...seen, ...change }).length,
         JSON.stringify(change)
       ).toBeGreaterThan(0);
+  });
+});
+
+describe('opening a page behind the terms window', () => {
+  // The first live run read that window fifty-six times and passed every page behind it.
+  it('agrees to the terms first, and an invitation is a page of this club', async () => {
+    let terms = true;
+    const did: string[] = [];
+    const words = 'A page of the club with plenty to say. '.repeat(9);
+    const part = (name: string) => ({
+      isVisible: async () => terms,
+      waitFor: async () => {
+        if (terms) throw Error('still in front');
+      },
+      check: async () => void did.push(`tick ${name}`),
+      click: async () => {
+        did.push(name);
+        terms = false;
+      },
+      innerText: async () => (terms ? 'Terms Of Service ' : '') + words,
+      allInnerTexts: async () => (terms ? ['Terms Of Service'] : ['The Club']),
+      count: async () => 3,
+    });
+    let url = '';
+    const page = {
+      on: () => {},
+      goto: async (to: string) => void (url = to),
+      waitForTimeout: async () => {},
+      url: () => url,
+      locator: part,
+      getByRole: (_role: string, { name }: { name: string }) => part(name),
+    };
+    const seen = await openOwnerPages({
+      page,
+      origin: 'https://app',
+      clubId: 'club',
+      ids: { clubId: 'club' },
+      pages: [{ path: '/rules' }, { full: '/invite/:clubId', leads: null }],
+      judge: playerPageProblems,
+    });
+    expect(did).toEqual([expect.stringMatching(/^tick I Have Read/), 'Accept & Continue']);
+    expect(seen.map(({ problems }) => problems)).toEqual([[], []]);
   });
 });
