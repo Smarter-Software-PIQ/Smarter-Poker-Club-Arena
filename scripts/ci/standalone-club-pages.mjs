@@ -1,0 +1,157 @@
+// EVERY PAGE OF THE CLUB, OPENED BY ITS OWNER (2026-12-31), the last part of
+// scripts/ci/standalone-club-case.mjs.
+//
+// Each page is opened signed in as the owner, in a real browser, and judged by
+// what the owner would meet: it stays on its own address, says something of its
+// own, finishes loading, shows no error, and none of its own requests failed. A
+// request that failed behind a page that looks fine is a fault all the same.
+//
+// OWNER_PAGES covers every club address the app has. A new one that is missing
+// here fails tests/unit/standaloneClubPages.test.ts.
+
+/** Address after /clubs/:clubId, or a full one, and where it leads when that is another page. */
+export const OWNER_PAGES = Object.freeze([
+  { path: '' },
+  { path: '/agents' },
+  { path: '/create-table' },
+  { path: '/table-management' },
+  { path: '/create-table/:gameType' },
+  { path: '/dashboard', leads: '/data' },
+  { path: '/operations' },
+  { path: '/finance' },
+  { path: '/control' },
+  { path: '/dashboard-full' },
+  { path: '/lobby' },
+  { path: '/tournaments' },
+  { path: '/messages', leads: null },
+  { path: '/settlement' },
+  { path: '/data' },
+  { path: '/data/advanced', leads: null },
+  { path: '/cashier' },
+  { path: '/cashier/statements' },
+  { path: '/cashier-classic', leads: null },
+  { path: '/agent-dashboard' },
+  { path: '/applicants' },
+  { path: '/members' },
+  { path: '/roster-export' },
+  { path: '/change-history' },
+  { path: '/wheel' },
+  { path: '/wheel-operations' },
+  { path: '/diamond-games' },
+  { path: '/plinko' },
+  { path: '/crash' },
+  { path: '/crossing' },
+  { path: '/mines' },
+  { path: '/earn-diamonds' },
+  { path: '/diamond-games-operations' },
+  { path: '/diamond-costs' },
+  { path: '/promo-vault' },
+  { path: '/members/:userId' },
+  { path: '/members/:userId/statistics' },
+  { path: '/jackpot', leads: null },
+  { path: '/promotions' },
+  { path: '/welcome-message' },
+  { path: '/banner-displays' },
+  { path: '/settings' },
+  { path: '/reports' },
+  { path: '/hand-review' },
+  { path: '/insurance-report' },
+  { path: '/tables/:tableId/bomb-settings' },
+  { path: '/bomb-pot-report' },
+  { path: '/announcements' },
+  { path: '/advertise' },
+  { path: '/financials' },
+  { path: '/disputes' },
+  { path: '/blacklist' },
+  { path: '/rules' },
+  { path: '/anti-cheat' },
+  { path: '/lightning' },
+  { full: '/invite/:clubId', leads: null },
+]);
+
+/** Club addresses that are not a club owner's, and whose they are. */
+export const NOT_THE_OWNERS = Object.freeze({
+  'admin/clubs/:clubId/jackpot': 'platform staff',
+});
+
+const ERROR_TEXT =
+  /[^\n]*(?:Could Not Be|Could Not Load|Couldn't|Something Went Wrong|Failed To|Try Again|Access Denied|Not Found|Not Authorized|Do Not Have Access)[^\n]*/gi;
+
+/** What is wrong with a page the owner opened, or nothing. */
+export function pageProblems({ path, leads, landed, headings, text, loading, failed, crashes }) {
+  const problems = [];
+  if (leads !== null && landed !== (leads ?? path))
+    problems.push(`it led to ${landed || 'the club'}`);
+  if (loading) problems.push('it never finished loading');
+  if (!headings.length && text.length < 200) problems.push('it is empty');
+  for (const line of text.match(ERROR_TEXT) ?? [])
+    problems.push(`it says: ${line.trim().slice(0, 160)}`);
+  for (const request of failed) problems.push(`a request failed: ${request}`);
+  for (const crash of crashes) problems.push(`it crashed: ${crash}`);
+  return [...new Set(problems)];
+}
+
+/** Open every page and return what each one showed. */
+export async function openOwnerPages({
+  page,
+  origin,
+  clubId,
+  ids,
+  pages = OWNER_PAGES,
+  log = () => {},
+}) {
+  const base = `${origin}/hub/club-arena`;
+  const seen = [];
+  let failed = [];
+  let crashes = [];
+  page.on('response', (response) => {
+    if (response.status() < 400) return;
+    const url = new URL(response.url());
+    if (url.host.endsWith('supabase.co') || url.host.endsWith('smarter.poker'))
+      failed.push(`${response.status()} ${response.request().method()} ${url.pathname}`);
+  });
+  page.on('pageerror', (error) => crashes.push(String(error?.message ?? error).slice(0, 200)));
+  const fill = (path) => path.replace(/:(\w+)/g, (_, name) => ids[name]);
+  for (const entry of pages) {
+    failed = [];
+    crashes = [];
+    const path = fill(entry.path ?? entry.full);
+    const club = `${base}/clubs/${clubId}`;
+    let result;
+    try {
+      await page.goto(entry.full ? `${base}${path}` : `${club}${path}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 60_000,
+      });
+      // Settled: nothing says it is loading and the page has stopped changing.
+      let last = null;
+      let loading = true;
+      for (let look = 0; look < 30; look += 1) {
+        await page.waitForTimeout(1000);
+        const text = await page.locator('body').innerText();
+        loading =
+          /^\s*(?:Loading|Checking|Opening|Preparing)\b.*$/im.test(text) || text.length < 40;
+        if (!loading && text === last) break;
+        last = text;
+      }
+      const at = page.url().split(/[?#]/)[0];
+      result = {
+        leads: entry.leads === undefined ? undefined : entry.leads && fill(entry.leads),
+        landed: at.startsWith(club) ? at.slice(club.length).replace(/\/$/, '') : at,
+        headings: (await page.locator('h1:visible, h2:visible').allInnerTexts())
+          .map((h) => h.trim())
+          .filter(Boolean),
+        text: await page.locator('body').innerText(),
+        loading,
+      };
+    } catch (error) {
+      result = { landed: path, headings: [], text: '', loading: false };
+      crashes.push(String(error?.message ?? error).split('\n')[0]);
+    }
+    const problems = pageProblems({ path, ...result, failed: [...failed], crashes: [...crashes] });
+    const name = entry.path ?? entry.full;
+    log(name || '/', { problems, landed: result.landed, headings: result.headings.slice(0, 3) });
+    seen.push({ name, problems, headings: result.headings });
+  }
+  return seen;
+}
