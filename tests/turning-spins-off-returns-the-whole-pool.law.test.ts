@@ -160,6 +160,20 @@ describe('turning Spins off', () => {
     }
   });
 
+  it('a busy moment is asked again with the finish, and alarms nobody', () => {
+    const real = newestFunction('smarter_private.spin_pool_goes_home');
+    s.play(real.replace(/\nBEGIN\n/, "\nBEGIN\n  RAISE EXCEPTION USING ERRCODE = '55P03';\n"));
+    try {
+      expect(() => finish(OWN)).toThrow(/55P03|lock_not_available|unhandled/i);
+      expect(s.play(`select count(*) from tournaments where status = 'RUNNING'`)).toBe('2');
+      expect(s.play('select count(*) from financial_alerts')).toBe('0');
+    } finally {
+      s.play(real);
+    }
+    // The same finish, asked again.
+    expect(finish(OWN)).toEqual(['1250|200|0|0|0', '0|0|1250|0|1250']);
+  });
+
   it('a last Spin that ended before the trigger was installed: its pool comes home with the install', () => {
     const early = unionFence('before the last Spins migration');
     try {
