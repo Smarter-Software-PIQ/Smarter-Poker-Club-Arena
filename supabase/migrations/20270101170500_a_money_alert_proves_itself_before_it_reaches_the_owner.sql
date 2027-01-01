@@ -25,8 +25,8 @@
 --   A critical check of the sweep that found rows is no longer a zero.
 --   Ten findings in two minutes silence the rest, but no longer a large one.
 --   A writer only adds one row, so it waits for nobody (20270101051111).
---   A reading that hangs is ended after 30 seconds, and the next round sends the
---     finding unread. No job is added.
+--   A reading that hangs is ended by the two minutes the job has, and the next
+--     round sends the finding unread. No job is added.
 --
 -- Messenger: this file sends nothing. It adds no all-clear.
 --
@@ -107,15 +107,15 @@ COMMENT ON TABLE smarter_private.ca_money_second_readings IS
 -- break above 1,000 Diamonds critical. The critical findings since October 15
 -- end at 601.94 and start again at 16,400; the line is in that gap. A large one
 -- can still be wrong (the 16,400 was): he hears of it at once all the same.
--- reading_limit: when a reading is ended. overdue_after: how long past its time a
--- reading may be before the finding is sent unread.
+-- overdue_after: how long past its time a reading may be before the finding is sent
+-- unread. The slowest Diamond report in fourteen days took 23 seconds.
 CREATE OR REPLACE FUNCTION smarter_private.ca_money_page_terms()
- RETURNS TABLE(large_amount numeric, overdue_after interval, reading_limit interval)
+ RETURNS TABLE(large_amount numeric, overdue_after interval)
  LANGUAGE sql
  IMMUTABLE
  SET search_path TO 'pg_catalog'
 AS $function$
-  SELECT 1000::numeric, interval '30 seconds', interval '30 seconds';
+  SELECT 1000::numeric, interval '30 seconds';
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_money_page_terms() FROM PUBLIC, anon, authenticated;
 
@@ -306,7 +306,7 @@ BEGIN
       SELECT count(*) FILTER (WHERE x.difference IS NOT NULL), max(abs(x.difference)) INTO v_n, v_amount
         FROM public.fn_ca_diamond_trial_balance(v_since) x WHERE x.account IN ('player_diamonds', 'diamond_house', 'register');
       IF v_n < 3 THEN
-        RETURN jsonb_build_object('state', CASE WHEN v_amount > 0 THEN 'stands' ELSE 'unreadable' END, 'amount', v_amount, 'why', 'an account could not be compared');
+        RETURN jsonb_build_object('state', CASE WHEN v_amount > 0 THEN 'stands' ELSE 'unreadable' END, 'amount', NULL, 'why', 'an account could not be compared');
       END IF;
       RETURN jsonb_build_object('state', 'stands', 'amount', v_amount, 'why', 'every account of players, house and register agrees');
     END IF;
@@ -317,7 +317,9 @@ BEGIN
   IF starts_with(p_inc.source, 'ledger_reconcile_log:') AND p_inc.metadata ?& ARRAY['kind', 'hand_id', 'occurred_at'] THEN
     v_since := (p_inc.metadata ->> 'occurred_at')::timestamptz;
     IF v_since < now() - interval '6 hours' THEN RETURN jsonb_build_object('state', 'unreadable', 'why', 'the hand is too old to read again quickly'); END IF;
-    SELECT count(*), max(abs(v.rake - COALESCE(v.allowed, 0))) INTO v_n, v_amount
+    -- A hand whose record is incomplete has no allowed amount. Then the amount is
+    -- unknown, whatever the other rows say: never a zero and never the known part.
+    SELECT count(*), CASE WHEN bool_and(v.rake - v.allowed IS NOT NULL) THEN max(abs(v.rake - v.allowed)) END INTO v_n, v_amount
       FROM public.fn_rake_law_violations(now() - v_since + interval '1 minute') v
      WHERE v.hand_id = (p_inc.metadata ->> 'hand_id')::uuid AND v.kind = p_inc.metadata ->> 'kind';
     IF v_n = 0 THEN RETURN jsonb_build_object('state', 'gone'); END IF;
@@ -531,16 +533,13 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_money_finding_next(uuid[]) FROM PUBLIC, anon, authenticated;
 
 -- Reads what is due, each finding in a transaction of its own, and sends its page
--- in the same round. transaction_timeout ends a reading that hangs: nothing else
--- can end one statement inside a CALL. It ends the session too, and the next round
--- starts a new one ten seconds later.
+-- in the same round. One that hangs is ended with the whole job by the role's own
+-- statement_timeout, two minutes, and the next round sends its finding unread.
 CREATE OR REPLACE PROCEDURE smarter_private.ca_money_findings_round()
  LANGUAGE plpgsql
 AS $procedure$
 DECLARE
   v_began timestamptz := pg_catalog.clock_timestamp();
-  v_limit text := (SELECT (pg_catalog.date_part('epoch', t.reading_limit) * 1000)::integer::text FROM smarter_private.ca_money_page_terms() t);
-  v_can_end boolean := pg_catalog.current_setting('transaction_timeout', true) IS NOT NULL;
   v_tried uuid[] := '{}';
   v_id uuid;
 BEGIN
@@ -554,14 +553,12 @@ BEGIN
     v_id := smarter_private.ca_money_finding_next(v_tried);
     EXIT WHEN v_id IS NULL OR pg_catalog.clock_timestamp() - v_began > interval '15 seconds';
     v_tried := v_tried || v_id;
-    IF v_can_end THEN PERFORM pg_catalog.set_config('transaction_timeout', v_limit, false); END IF;
     COMMIT;
     BEGIN
       PERFORM smarter_private.ca_money_finding_decide(v_id, false);
     EXCEPTION WHEN OTHERS THEN
       RAISE WARNING 'money finding % is left to the next round: %', v_id, SQLERRM;
     END;
-    IF v_can_end THEN PERFORM pg_catalog.set_config('transaction_timeout', '0', false); END IF;
     COMMIT;
   END LOOP;
   IF pg_catalog.cardinality(v_tried) > 0 THEN CALL smarter_private.ca_owner_pages_drain(); END IF;

@@ -217,12 +217,12 @@ describe('with the migration', () => {
     expect(last()).toMatch(/Its check found it again 3\d seconds later\./);
   });
 
-  it('the longest wait, a reading that hangs and three rounds of the job fit in two minutes', () => {
-    // A hung reading is overdue by the round after the one that ended it.
+  it('the longest wait, one round and the slowest reading fit well inside two minutes', () => {
+    // 23 seconds is the slowest Diamond report in the fourteen days to January 1.
     expect(
-      db.one(`SELECT max(smarter_private.ca_money_second_look_after(s, '{"rule": "DR0:health_critical", "kind": 1, "hand_id": 1, "occurred_at": 1}')) + t.reading_limit + interval '30 seconds' <= interval '2 minutes'
-                     AND t.overdue_after <= t.reading_limit
-                FROM unnest(ARRAY['ca_diamond_incidents', 'fn_ca_conservation_sweep:x', 'ledger_reconcile_log:x']) s, smarter_private.ca_money_page_terms() t GROUP BY t.reading_limit, t.overdue_after`)
+      db.one(`SELECT max(smarter_private.ca_money_second_look_after(s, '{"rule": "DR0:health_critical", "kind": 1, "hand_id": 1, "occurred_at": 1}')) + interval '10 seconds' + interval '23 seconds' <= interval '80 seconds'
+                     AND t.overdue_after > interval '23 seconds'
+                FROM unnest(ARRAY['ca_diamond_incidents', 'fn_ca_conservation_sweep:x', 'ledger_reconcile_log:x']) s, smarter_private.ca_money_page_terms() t GROUP BY t.overdue_after`)
     ).toBe('t');
   });
 
@@ -355,6 +355,48 @@ describe('with the migration', () => {
     expect(bells()).toBe(was + 3);
   });
 
+  it('an amount that cannot be computed is unknown: it is sent, and never told as the known part', () => {
+    const was = bells();
+    const amount = () =>
+      db.one(
+        `SELECT COALESCE(smarter_private.ca_money_finding_read(i) ->> 'amount', 'unknown') FROM public.ca_drift_incidents i WHERE i.status <> 'resolved'`
+      );
+    const hand = (allowed: string) =>
+      `INSERT INTO public.rake_finds VALUES ('bbj_over_spec', '${id(8)}', 0.31, ${allowed});`;
+    const cases: [string, string, string, number][] = [
+      ['every row known', hand('0.25') + hand('0.01'), '0.30', 1],
+      ['no row known', hand('NULL'), 'unknown', 1],
+      ['a small one known and one not', hand('0.30') + hand('NULL'), 'unknown', 1],
+      ['a zero known and one not', hand('0.31') + hand('NULL'), 'unknown', 1],
+      ['only a zero', hand('0.31'), '0.00', 0],
+    ];
+    let sent = was;
+    for (const [name, rows, known, more] of cases) {
+      db.sql(rake(8) + rows);
+      expect(amount(), name).toBe(known);
+      pass(31);
+      read();
+      sent += more;
+      expect(bells(), name).toBe(sent);
+      clear();
+    }
+    // The same for the Diamond books: one account known, one not.
+    db.sql(
+      diamond('trial balance', '1 account(s) do not reconcile.') +
+        `INSERT INTO public.diamond_accounts VALUES ('player_diamonds', 2), ('diamond_house', NULL), ('register', 0);`
+    );
+    expect(amount()).toBe('unknown');
+    pass(46);
+    read();
+    expect(bells()).toBe(sent + 1);
+    // And for a payout check.
+    expect(
+      db.one(
+        `SELECT COALESCE(smarter_private.ca_money_rows_amount('[{"owed": 1, "found": 0}, {"owed": null, "found": 5}]')::text, 'unknown')`
+      )
+    ).toBe('unknown');
+  });
+
   it('a Horse is a player, and one real person among test accounts is real', () => {
     db.sql(`INSERT INTO public.profiles (id, is_horse) VALUES ('${PLAYER}', true);`);
     const was = bells();
@@ -394,13 +436,9 @@ describe('with the migration', () => {
     expect(last()).toContain('Read once: the second reading failed.');
     clear();
     // A reading that hangs is ended, holds up no other page, and is sent unread.
-    const terms = (limit: string) =>
-      db.sql(`CREATE OR REPLACE FUNCTION smarter_private.ca_money_page_terms() RETURNS TABLE(large_amount numeric, overdue_after interval, reading_limit interval)
-                LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$ SELECT 1000::numeric, interval '${limit}', interval '${limit}' $$;`);
     const finds = db.one(
       `SELECT pg_get_functiondef('public.fn_ca_absent_tournament_players(integer)'::regprocedure)`
     );
-    terms('2 seconds');
     db.sql(
       finds.replace(
         /AS \$function\$[\s\S]*/,
@@ -413,7 +451,11 @@ describe('with the migration', () => {
       `INSERT INTO public.operational_alert_events (source, event_key, alertname, status, severity, payload) VALUES ('ca-stall-watch', 'x', 'TournamentStopNotSettled', 'firing', 'critical', '{"summary": "another page"}');`
     );
     const at = Date.now();
-    await expect(tenSecondJob()).rejects.toThrow(/transaction timeout/);
+    // The job's role gives the whole job two minutes; two seconds stand for them here.
+    await expect(
+      db.session(`SET statement_timeout = '2s'; CALL smarter_private.ca_ten_second_round();`)
+    ).rejects.toThrow(/statement timeout/);
+    pass(30);
     expect(Date.now() - at).toBeLessThan(6000);
     expect([messages(), bells()]).toEqual([was[0] + 2, was[1] + 1]);
     expect(last()).toContain('another page');
@@ -421,7 +463,6 @@ describe('with the migration', () => {
     expect([messages(), bells()]).toEqual([was[0] + 3, was[1] + 2]);
     expect(last()).toContain('Read once: the second reading did not finish in time.');
     db.sql(`${finds};`);
-    terms('30 seconds');
   }, 30_000);
 
   it('a finding that is fixed while it waits is not sent, and no all-clear is', async () => {
