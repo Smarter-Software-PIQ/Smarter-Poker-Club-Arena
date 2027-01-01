@@ -119,6 +119,7 @@ import {
   whyRed,
   whyStarved,
 } from './lib/redWorkflowFacts.mjs';
+import { runJobs } from './lib/run-jobs.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || '';
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '';
@@ -172,9 +173,7 @@ const api = async (path) => {
   if (!res.ok) throw new Error(`${path} -> ${res.status} ${res.statusText}`);
   return res.json();
 };
-const jobsOf = async (run) =>
-  (await api(`/repos/${REPO}/actions/runs/${encodeURIComponent(String(run))}/jobs?per_page=100`))
-    .jobs ?? [];
+const jobsOf = (run) => runJobs((path) => api(`/repos/${REPO}/${path}`), run);
 
 let runs = [];
 let activeWorkflows = [];
@@ -293,10 +292,7 @@ async function isSelfReferential(red) {
   if (!runId) return false;
   let jobs;
   try {
-    const d = await api(
-      `/repos/${REPO}/actions/runs/${encodeURIComponent(String(runId))}/jobs?per_page=100`
-    );
-    jobs = d?.jobs;
+    jobs = await jobsOf(runId);
   } catch {
     return false;
   }

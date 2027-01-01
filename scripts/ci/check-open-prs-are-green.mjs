@@ -71,6 +71,7 @@
  */
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { runJobs } from './lib/run-jobs.mjs';
 
 export const DEFAULT_WINDOW_HOURS = 6;
 export const DEFAULT_MIN_PRS = 4;
@@ -299,12 +300,9 @@ async function main() {
     const keys = [];
     for (const run of failed) {
       try {
-        const jd = await api(`/repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`);
-        if (!Array.isArray(jd.jobs)) {
-          console.error(`COULD NOT TELL: run ${run.id} returned no jobs array.`);
-          return UNKNOWN;
-        }
-        keys.push(...failingStepKeys(jd.jobs));
+        keys.push(
+          ...failingStepKeys(await runJobs((path) => api(`/repos/${REPO}/${path}`), run.id))
+        );
       } catch (err) {
         if (budgetExhausted) {
           console.error(
