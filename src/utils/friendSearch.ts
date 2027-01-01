@@ -4,7 +4,7 @@
  * first 2 letters. right now there is only a drop down and I have to scroll
  * through 1000+ names."
  *
- * The whole list is already in memory, so this ranks it locally on every key.
+ * The list is read when the first letter is typed, then this ranks it locally on every key.
  * Order: the name itself, a name that starts with the text, a name whose words
  * (or player number) start with what was typed, then the text anywhere inside.
  * A one-letter slip is forgiven only when nothing matches as typed, so a
