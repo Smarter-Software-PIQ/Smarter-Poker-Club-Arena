@@ -26,10 +26,10 @@
 --
 -- @replaces-md5: public.fn_ca_promo_run_scheduled_leak_audit(integer)=8198e5c81218974fdf32bfae7cb084f1
 -- @replaces-md5: smarter_private.ca_money_second_look_after(text,jsonb)=1e807d008cd163b47a358aaa0ececa15
--- @replaces-md5: smarter_private.ca_money_finding_read(public.ca_drift_incidents)=baa01997920ebde3aa8386316f8f0ef5
+-- @replaces-md5: smarter_private.ca_money_finding_read(public.ca_drift_incidents)=5c3d8457e17b05a2e3ac96275ffd008c
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_promo_run_scheduled_leak_audit(integer)'::regprocedure)) = 'dbc98c60cd011bf5b5a7b6cd9d46f0c6'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_money_second_look_after(text,jsonb)'::regprocedure)) = 'bac6b9f26d77b3afda17edb3620993a1'
--- @live-proof: md5(pg_get_functiondef('smarter_private.ca_money_finding_read(public.ca_drift_incidents)'::regprocedure)) = 'b7b9636749bde527e84064e99f7f4165'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.ca_money_finding_read(public.ca_drift_incidents)'::regprocedure)) = 'ec25ac358538018f1544974bd0fa9049'
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -48,7 +48,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_promo_run_scheduled_leak_audit(integer)', '8198e5c81218974fdf32bfae7cb084f1'),
     ('smarter_private.ca_money_second_look_after(text,jsonb)', '1e807d008cd163b47a358aaa0ececa15'),
-    ('smarter_private.ca_money_finding_read(public.ca_drift_incidents)', 'baa01997920ebde3aa8386316f8f0ef5')
+    ('smarter_private.ca_money_finding_read(public.ca_drift_incidents)', '5c3d8457e17b05a2e3ac96275ffd008c')
   ) AS installed(signature, pre) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.pre THEN
       RAISE EXCEPTION 'A_PROMO_LEAK_TAKES_THE_ONE_DOOR_20270101: pre-image drift on %', r.signature;
@@ -207,7 +207,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_promo_run_scheduled_leak_audit(integer)', 'dbc98c60cd011bf5b5a7b6cd9d46f0c6'),
     ('smarter_private.ca_money_second_look_after(text,jsonb)', 'bac6b9f26d77b3afda17edb3620993a1'),
-    ('smarter_private.ca_money_finding_read(public.ca_drift_incidents)', 'b7b9636749bde527e84064e99f7f4165')
+    ('smarter_private.ca_money_finding_read(public.ca_drift_incidents)', 'ec25ac358538018f1544974bd0fa9049')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'A_PROMO_LEAK_TAKES_THE_ONE_DOOR_20270101: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));
