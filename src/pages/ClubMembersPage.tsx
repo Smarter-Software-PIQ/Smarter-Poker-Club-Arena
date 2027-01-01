@@ -43,29 +43,30 @@ import {
   type OnlineLocations,
   watchClubOnlineLocations,
 } from '../lib/clubOnlineLocations';
+import { attentionFlags, attentionFromKey, attentionKey } from '../lib/rosterAttention';
 import {
-  ATTENTION_LABEL,
-  ATTENTION_TONE,
-  attentionFlags,
-  attentionFromKey,
-  attentionKey,
-} from '../lib/rosterAttention';
-import {
-  LIVE_FILTERS,
-  LIVE_FILTER_LABEL,
   SESSION_SORT_LABEL,
   type LiveFilter,
   type SessionSort,
   cashRollup,
+  pageNotReported,
+  readsWholeClubLocations,
   filterByLive,
   liveFilterCounts,
   orderBySessionResult,
-  resultTone,
   seenParts,
   seenWithLastLocation,
 } from '../lib/rosterLiveView';
 import LiveNowStrip from '../components/club/LiveNowStrip';
 import { PlayerLocationStrip } from '../components/club/PlayerLocationStrip';
+import {
+  PlayerAttentionTags,
+  PlayerCashRollup,
+  PlayerLiveKeys,
+  PlayerTrailKey,
+  type TrailSubject,
+} from '../components/club/PlayerLiveExtras';
+import MemberTrailDialog from '../components/club/MemberTrailDialog';
 import { PlayerTableButton } from '../components/club/PlayerTableButton';
 import '../components/club/PlayerCards.css';
 import {
@@ -262,10 +263,6 @@ const NO_SELECTION = () => {};
 const NO_LOCATIONS: OnlineLocations = new Map();
 const NO_ATTENTION: ReadonlyMap<string, string> = new Map();
 const SESSION_SORTS = Object.keys(SESSION_SORT_LABEL) as SessionSort[];
-const chipFigure = (value: number): string =>
-  value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const signedChipFigure = (value: number): string =>
-  (value > 0 ? '+' : value < 0 ? '-' : '') + chipFigure(Math.abs(value));
 type SummaryFreshness = 'loading' | 'fresh' | 'stale' | 'failed';
 type RosterLoadOptions = { forceSummary?: boolean; preserveWindow?: boolean };
 
@@ -405,14 +402,19 @@ export default function ClubMembersPage() {
      the live seats, from the door that lists a viewer only their own people.
      The card prints the label of a report that is current. */
   const [onlineLocations, setOnlineLocations] = useState<OnlineLocations>(NO_LOCATIONS);
+  /* True once the live answer says this club shows locations. Until then, and
+     in a club that hides them, no card says anything about a page. */
+  const [locationsShown, setLocationsShown] = useState(false);
   useEffect(() => {
     setOnlineLocations(NO_LOCATIONS);
+    setLocationsShown(false);
     if (!resolvedClubId || !directoryAvailable) return;
     // A club whose owner turned locations off answers an empty map, so
     // nothing about where a member is reaches a card.
-    return watchClubOnlineLocations(resolvedClubId, (answer, showLocations) =>
-      setOnlineLocations(showLocations ? answer : NO_LOCATIONS)
-    );
+    return watchClubOnlineLocations(resolvedClubId, (answer, showLocations) => {
+      setOnlineLocations(showLocations ? answer : NO_LOCATIONS);
+      setLocationsShown(showLocations);
+    });
   }, [resolvedClubId, directoryAvailable]);
   /* WHO NEEDS A LOOK, AND THE LIVE KEYS (2026-12-31). Read from what the page
      already holds (src/lib/rosterAttention.ts, src/lib/rosterLiveView.ts):
@@ -1717,6 +1719,12 @@ export default function ClubMembersPage() {
     [runWatch]
   );
 
+  /* ACTIVITY TRAIL (2027-01-01): the Trail key on a card's location strip or
+     Seen line opens where that member has been in the last 24 hours. One
+     stable handler, so memo(MemberRow) stays whole. */
+  const [trailFor, setTrailFor] = useState<TrailSubject | null>(null);
+  const openTrail = useCallback((subject: TrailSubject) => setTrailFor(subject), []);
+  const closeTrail = useCallback(() => setTrailFor(null), []);
   const openMember = useCallback(
     (userId: string) => {
       if (!routeClub || workspaceScope !== exportScopeKey) return;
@@ -1824,6 +1832,15 @@ export default function ClubMembersPage() {
       data-roster-connection={connectionState}
     >
       {composer}
+      {trailFor && resolvedClubId && (
+        <MemberTrailDialog
+          clubId={resolvedClubId}
+          userId={trailFor.userId}
+          name={trailFor.name}
+          online={trailFor.online}
+          onClose={closeTrail}
+        />
+      )}
       <ArenaWorkspaceHeader
         area="members"
         layout="player-management"
@@ -1981,26 +1998,15 @@ export default function ClubMembersPage() {
             )}
           </div>
         }
-        <div className="arena-switch members-live-keys" role="group" aria-label="Live Views">
-          {LIVE_FILTERS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              data-live-key={value}
-              data-flagged={value === 'attention' && liveCounts.attention > 0 ? '' : undefined}
-              disabled={!workspaceReady || (liveCounts[value] === 0 && liveFilter !== value)}
-              aria-pressed={liveFilter === value}
-              aria-label={`${LIVE_FILTER_LABEL[value]}, ${liveCounts[value].toLocaleString()}`}
-              onClick={() => {
-                setLiveFilter(liveFilter === value ? null : value);
-                resetVirtual();
-              }}
-            >
-              <b>{liveCounts[value].toLocaleString()}</b>
-              <span>{LIVE_FILTER_LABEL[value]}</span>
-            </button>
-          ))}
-        </div>
+        <PlayerLiveKeys
+          counts={liveCounts}
+          active={liveFilter}
+          disabled={!workspaceReady}
+          onToggle={(next) => {
+            setLiveFilter(next);
+            resetVirtual();
+          }}
+        />
         {(loadSlow ||
           connectionState === 'offline' ||
           connectionState === 'stale' ||
@@ -2249,9 +2255,12 @@ export default function ClubMembersPage() {
                 viewerId={user?.id}
                 live={liveStates.get(member.user_id)}
                 where={onlineLocations.get(member.user_id)}
+                locationsShown={locationsShown}
+                wholeClub={readsWholeClubLocations(summary.viewer_role)}
                 attention={attention.get(member.user_id)}
                 onWatch={watchTable}
                 onWatchLocation={watchLocationTable}
+                onTrail={locationsShown ? openTrail : undefined}
               />
             ))}
             <div aria-hidden="true" style={{ height: virtual.paddingBottom }} />
@@ -2300,9 +2309,12 @@ export const MemberRow = memo(function MemberRow({
   onMessage,
   live = { seated: member.is_seated, online: member.is_online, tables: [] },
   where,
+  locationsShown = false,
+  wholeClub = false,
   attention,
   onWatch = () => {},
   onWatchLocation,
+  onTrail,
 }: {
   simpleMode?: boolean;
   showColumns?: boolean;
@@ -2331,11 +2343,17 @@ export const MemberRow = memo(function MemberRow({
   live?: LiveState;
   /** Where the member said they are, current or last; absent when the club hides it. */
   where?: MemberLocation;
+  /** The club shows locations (the live answer said so). */
+  locationsShown?: boolean;
+  /** The viewer is listed the whole club's locations, not a downline's. */
+  wholeClub?: boolean;
   /** The card's Needs Attention tags (src/lib/rosterAttention.ts), as one key. */
   attention?: string;
   onWatch?: (table: LiveSeat, member: { userId: string; name: string }) => void;
   /** Opens the table an online member is watching. */
   onWatchLocation?: (tableId: string) => void;
+  /** Opens the member's Activity Trail; absent when the club hides locations. */
+  onTrail?: (subject: TrailSubject) => void;
 }) {
   const winLossTone = winLossToneOf(winLoss);
   const secondaryTone = winLossToneOf(secondaryWinLoss);
@@ -2364,15 +2382,36 @@ export const MemberRow = memo(function MemberRow({
   const flags = attentionFromKey(attention);
   const status = seated ? 'At A Table' : online ? 'Online' : 'Offline';
   const viewing = !seated && online && where?.online ? where : undefined;
+  /* Online with no page on record: the strip says so (rosterLiveView.ts). */
+  const unreported = pageNotReported({
+    locationsShown,
+    wholeClub,
+    seated,
+    online,
+    location: where,
+  });
   /* Inside the last day the last-seen label counts minutes and hours, so the
      row re-reads it on the shared minute clock (Dan, 2026-10-31). */
   const showsLastSeen = !seated && !online && columns.has('activity') && !!member.last_login;
+  const trail = onTrail
+    ? () => onTrail({ userId: member.user_id, name: member.alias, online })
+    : undefined;
+  const locationStrip = viewing ? (
+    <PlayerLocationStrip
+      location={viewing}
+      onWatch={
+        onWatchLocation && viewing.tableId
+          ? () => onWatchLocation(viewing.tableId as string)
+          : undefined
+      }
+    />
+  ) : null;
   const seenNow = useSharedMinuteTick(
     showsLastSeen && lastSeenIsWithinADay(member.last_login ?? '')
   );
   return (
     <div
-      className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}${viewing ? ' member-row--located' : ''}`}
+      className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}${viewing || unreported ? ' member-row--located' : ''}`}
       data-club-level={clubLevel(member.role)}
       data-player-card=""
       role="listitem"
@@ -2443,45 +2482,20 @@ export const MemberRow = memo(function MemberRow({
               </span>
             )}
             {showsLastSeen && member.last_login && (
-              <MemberSeen label={memberLastSeenLabel(member.last_login, seenNow)} where={where} />
+              <MemberSeen
+                label={memberLastSeenLabel(member.last_login, seenNow)}
+                where={where}
+                name={member.alias}
+                onTrail={trail}
+              />
             )}
           </span>
           <span className="member-subline">
             {member.home_club_name && (
               <span className="member-club">{highlight(member.home_club_name, query)}</span>
             )}
-            {flags.length > 0 && (
-              <span className="member-flags">
-                {flags.map((flag) => (
-                  <i key={flag} className="player-tag" data-tone={ATTENTION_TONE[flag]}>
-                    {ATTENTION_LABEL[flag]}
-                  </i>
-                ))}
-              </span>
-            )}
-            {rollup && (
-              <span
-                className="member-rollup"
-                aria-label={`${rollup.tables.toLocaleString()} Cash Tables, Total Stack ${chipFigure(rollup.stack)}, Total In For ${chipFigure(rollup.inFor)}, Total Result ${signedChipFigure(rollup.result)}`}
-              >
-                <span>
-                  <small>Tables</small>
-                  {rollup.tables.toLocaleString()}
-                </span>
-                <span>
-                  <small>Total Stack</small>
-                  {chipFigure(rollup.stack)}
-                </span>
-                <span>
-                  <small>Total In For</small>
-                  {chipFigure(rollup.inFor)}
-                </span>
-                <span data-tone={resultTone(rollup.result)}>
-                  <small>Total Result</small>
-                  {signedChipFigure(rollup.result)}
-                </span>
-              </span>
-            )}
+            <PlayerAttentionTags flags={flags} />
+            {rollup && <PlayerCashRollup rollup={rollup} />}
             {seated ? (
               tables.length > 0 ? (
                 /* Separate native controls preserve both keyboard actions.
@@ -2499,15 +2513,17 @@ export const MemberRow = memo(function MemberRow({
               ) : (
                 <span className="member-seated">At A Table</span>
               )
-            ) : viewing ? (
-              <PlayerLocationStrip
-                location={viewing}
-                onWatch={
-                  onWatchLocation && viewing.tableId
-                    ? () => onWatchLocation(viewing.tableId as string)
-                    : undefined
-                }
-              />
+            ) : locationStrip && trail ? (
+              /* The strip with its Trail key beside it: siblings, because a
+                 watcher's strip is itself a button. */
+              <span className="member-where">
+                {locationStrip}
+                <PlayerTrailKey name={member.alias} onOpen={trail} />
+              </span>
+            ) : locationStrip ? (
+              locationStrip
+            ) : unreported ? (
+              <PlayerLocationStrip />
             ) : null}
           </span>
           {simpleMode && member.can_view_financials && (
@@ -2629,10 +2645,21 @@ export const MemberRow = memo(function MemberRow({
  * "Seen 5 Mins Ago", and an offline member's last page after a middle dot.
  * The two parts wrap as whole units and a wrapped line never opens on the dot.
  */
-function MemberSeen({ label, where }: { label: string; where?: MemberLocation }) {
+function MemberSeen({
+  label,
+  where,
+  name,
+  onTrail,
+}: {
+  label: string;
+  where?: MemberLocation;
+  name: string;
+  /** Opens the member's Activity Trail, from a Seen line that names a last page. */
+  onTrail?: () => void;
+}) {
   const parts = seenParts(label, where);
   if (parts.length < 2) return <span className="member-seen">{label}</span>;
-  return (
+  const seen = (
     <span
       className="member-seen member-seen--located"
       aria-label={seenWithLastLocation(label, where)}
@@ -2642,6 +2669,13 @@ function MemberSeen({ label, where }: { label: string; where?: MemberLocation })
           <span key={part}>{part}</span>
         ))}
       </span>
+    </span>
+  );
+  if (!onTrail) return seen;
+  return (
+    <span className="member-seen-row">
+      {seen}
+      <PlayerTrailKey name={name} onOpen={onTrail} inline />
     </span>
   );
 }

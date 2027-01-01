@@ -312,6 +312,12 @@ export interface TableInfo {
   dealing_halted_at?: string | null;
   /** null, 'lightning_pending_on' or 'lightning'. Log copy, never a gate. */
   dealing_halted_reason?: string | null;
+  /**
+   * When the table engine last advanced, while a live hand has not moved for
+   * the watchdog's stall window and no decision clock is running; null
+   * otherwise. Absent on an older engine. Display only.
+   */
+  engine_no_progress_since_ms?: number | null;
 }
 
 export interface SeatedPlayer {

@@ -9575,6 +9575,7 @@ export abstract class ServerTableEngineBase {
           }
           this.disconnectEngine.checkStaleHeartbeats(this.tableId);
           this.runTableWatchdog();
+          this.publishHandNotAdvancingIfChanged();
           // Phase 6: refresh cached tournament facts from a lifecycle-owned
           // tick, never while a horse's action clock is being constructed.
           if (this.tableInfo?.tournament_id) {
@@ -9765,6 +9766,67 @@ export abstract class ServerTableEngineBase {
   /** True when the live hand holds a bounded, future server-owned decision clock. */
   public hasLiveDecisionClock(now: number = Date.now()): boolean {
     return this.activeDecisionDeadlineMs(now) !== null;
+  }
+
+  /**
+   * THE ENGINE SAYS WHEN A HAND IS NOT ADVANCING (owner order, 2026-12-30).
+   *
+   * A table can stop in the middle of a hand with nothing wrong on the
+   * player's side: the hand is waiting on a write that has not come back, or
+   * a seat lost its clock. The client cannot tell that from a player using a
+   * time bank, so it showed nothing, for minutes (Nightly 35K, December 30).
+   *
+   * This is the table watchdog's own mid-hand verdict (runTableWatchdog),
+   * read without acting on it: a hand is live, nothing has moved for
+   * WATCHDOG_STALL_MS, and no server-owned decision clock is running. It is
+   * never set during a legitimate wait:
+   *   - a turn clock, a time bank, disconnect protection, a Pineapple discard,
+   *     a Run It Twice or insurance offer (activeDecisionDeadlineMs);
+   *   - a run-out, which marks progress on every street it deals;
+   *   - a break, hand-for-hand, a table move or any other hold, which park
+   *     the table between hands, and a mid-hand fence (isParkedByDesign);
+   *   - the maintenance freeze;
+   *   - between hands, where no hand exists to be stalled.
+   *
+   * Published as `engine_no_progress_since_ms` on every table snapshot: the
+   * epoch millisecond the table last advanced, or null. Display only. It
+   * decides nothing, and it reads no seat: a table of horses and a table of
+   * humans answer alike. Pinned by
+   * engine/TheEngineSaysWhenAHandIsNotAdvancing.law.test.ts.
+   */
+  public handNotAdvancingSinceMs(now: number = Date.now()): number | null {
+    // Read inside every snapshot: it must never be able to throw into one.
+    // A verdict that cannot be reached is no verdict.
+    try {
+      if (!this.running || !this.handController) return null;
+      if (isMaintenanceFrozen() || this.isParkedByDesign()) return null;
+      if (now - this.lastProgressAtMs <= ServerTableEngineBase.WATCHDOG_STALL_MS) return null;
+      if (this.hasLiveDecisionClock(now)) return null;
+      return this.lastProgressAtMs;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What the last snapshot this engine pushed for the verdict said. */
+  private handNotAdvancingPublished = false;
+
+  /**
+   * A stalled hand publishes nothing by itself, so the heartbeat tick pushes
+   * one snapshot when the verdict turns on and one when it turns off. Run
+   * after the watchdog: a stall it cured in this tick is never announced.
+   */
+  protected publishHandNotAdvancingIfChanged(): void {
+    // Display only: nothing here may throw into the heartbeat tick, which
+    // still owes this table its continuity sweep.
+    try {
+      const stalled = this.handNotAdvancingSinceMs() !== null;
+      if (stalled === this.handNotAdvancingPublished) return;
+      this.handNotAdvancingPublished = stalled;
+      void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+    } catch {
+      /* the next tick reads the verdict again */
+    }
   }
 
   /**
