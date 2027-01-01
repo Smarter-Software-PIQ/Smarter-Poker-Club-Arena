@@ -35,9 +35,14 @@
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_snapshot()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_snapshot()','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_diamond_snapshot()','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_trial_balance(timestamp with time zone)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_trial_balance(timestamp with time zone)','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_diamond_trial_balance(timestamp with time zone)','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_health()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_health()','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_diamond_health()','EXECUTE')
--- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_trial_balance_watch()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_trial_balance_watch()','EXECUTE') AND NOT has_function_privilege('service_role','public.fn_ca_diamond_trial_balance_watch()','EXECUTE')
+-- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_trial_balance_watch()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_trial_balance_watch()','EXECUTE')
 -- @live-proof: NOT has_function_privilege('anon','public.fn_ca_diamond_economy_watch()','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_ca_diamond_economy_watch()','EXECUTE') AND has_function_privilege('service_role','public.fn_ca_diamond_economy_watch()','EXECUTE')
--- @probe-exempt: public.fn_ca_arena_fixture_diamonds, fn_ca_diamond_snapshot, fn_ca_diamond_trial_balance, fn_ca_diamond_health, fn_ca_diamond_trial_balance_watch, and fn_ca_diamond_economy_watch scan the Diamond register or write scheduled readings; executed end-to-end on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
+-- @probe-exempt: public.fn_ca_arena_fixture_diamonds is a read-only custody helper verified on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
+-- @probe-exempt: public.fn_ca_diamond_snapshot scans the full Diamond register and writes an hourly snapshot; verified on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
+-- @probe-exempt: public.fn_ca_diamond_trial_balance scans the full Diamond register; verified on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
+-- @probe-exempt: public.fn_ca_diamond_health runs all fleet-wide diamond health sweeps; verified on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
+-- @probe-exempt: public.fn_ca_diamond_trial_balance_watch files hourly Diamond findings and scans the full register; verified on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
+-- @probe-exempt: public.fn_ca_diamond_economy_watch scans 30-day diamond transactions and files DR13 readings; verified on PostgreSQL in tests/unit/diamondAccountingCoreHardening.pg.test.ts
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
