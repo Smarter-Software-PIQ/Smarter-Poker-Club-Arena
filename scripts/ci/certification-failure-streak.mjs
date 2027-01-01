@@ -132,12 +132,20 @@ export function certificateConclusion(jobsPayload, jobName) {
   return null;
 }
 
-/** True only when this run's own record shows the certificate job ended without one step. */
+/**
+ * True only when this run's own record shows the certificate job ended without
+ * executing a step (steps [] or every listed step explicitly 'skipped').
+ */
 export function neverStarted(jobsPayload, jobName) {
   const jobs = jobsPayload && Array.isArray(jobsPayload.jobs) ? jobsPayload.jobs : [];
   const job = jobs.filter((one) => one && one.name === jobName).pop();
-  return job?.conclusion === 'cancelled' && Array.isArray(job.steps) && job.steps.length === 0;
+  if (job?.conclusion !== 'cancelled' || !Array.isArray(job.steps)) return false;
+  return (
+    job.steps.length === 0 ||
+    job.steps.every((step) => Boolean(step) && step.conclusion === 'skipped')
+  );
 }
+export const jobNeverStarted = neverStarted;
 
 /** The lines a failed step wrote, by the log's own timestamps. A log with no usable time is kept whole. */
 function linesOfSteps(log, steps) {
@@ -219,6 +227,9 @@ export async function readPrevious({ token, repo, workflowFile, runId, jobName, 
         .filter((run) => String(run.id) !== String(runId))
         .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       for (const run of candidates) {
+        // When GitHub marks the entire workflow run 'skipped', zero jobs ran in
+        // it; pass over it without spending one of MAX_JOB_READS (alert 467441).
+        if (run && run.conclusion === 'skipped') continue;
         if (examined >= MAX_JOB_READS) {
           return {
             previous: 'unknown',
@@ -285,9 +296,6 @@ async function main() {
   const jobName = need('CERT_JOB');
   const result = need('CERT_RESULT');
 
-  let previous = { previous: 'unknown', error: 'no GitHub token' };
-  if (token && result !== PASSED && result !== 'skipped')
-    previous = await readPrevious({ token, repo, workflowFile, runId, jobName });
   // Unreadable means started: doubt is recorded.
   const started =
     result !== 'cancelled' ||
@@ -299,6 +307,9 @@ async function main() {
       ).catch(() => null),
       jobName
     );
+  let previous = { previous: 'unknown', error: 'no GitHub token' };
+  if (token && result !== PASSED && result !== 'skipped' && !(result === 'cancelled' && !started))
+    previous = await readPrevious({ token, repo, workflowFile, runId, jobName });
   const outcome = decide({
     result,
     started,
