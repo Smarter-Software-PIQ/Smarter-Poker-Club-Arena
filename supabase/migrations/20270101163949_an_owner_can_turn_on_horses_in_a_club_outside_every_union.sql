@@ -483,6 +483,8 @@ BEGIN
     IF NOT v_mine THEN
       PERFORM 1 FROM public.clubs WHERE id = p_club FOR NO KEY UPDATE SKIP LOCKED;
       IF NOT FOUND THEN RETURN; END IF;
+      -- Ending a membership takes the lock every change of a club's staff takes (lock_club_cashier_hierarchy_mutation).
+      IF NOT pg_try_advisory_xact_lock(hashtextextended('cashier-hierarchy:' || p_club::text, 0)) THEN RETURN; END IF;
       v_mine := true;
     END IF;
     PERFORM smarter_private.club_horse_goes_home(p_club, r.horse_id, NULL);
@@ -858,6 +860,8 @@ BEGIN
         EXCEPTION WHEN OTHERS THEN
           v_err := SQLERRM;
           v_refused := v_refused || jsonb_build_object('club_id', s.club_id, 'table_id', t.id, 'horse_id', h.horse_id, 'error', left(v_err, 200));
+          -- Chips the bank is holding for open Diamond Spins rounds are not the bank's to lend.
+          IF v_err ~ 'Reserved For Open Game Rounds' THEN v_need := 'bank'; EXIT; END IF;
           -- A pace or a busy lock is the table's answer, not this Horse's: nobody else is tried this time.
           IF v_err ~ 'paced|busy|CLUB_HORSE_|lock timeout' THEN v_need := NULL; EXIT; END IF;
         END;
@@ -2259,10 +2263,12 @@ REVOKE ALL ON FUNCTION smarter_private.club_horse_seat_check(uuid, uuid, boolean
 REVOKE ALL ON FUNCTION smarter_private.club_horses_state(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.club_horses_stop_on_application() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.played_club_close_reason(uuid) FROM PUBLIC, anon, authenticated;
--- The same rights these three hold on production already, said again for the check that reads this file.
+-- The same rights these five hold on production already, said again for the check that reads this file.
 REVOKE ALL ON FUNCTION public.fn_ca_horse_split_return_now(uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid, uuid, numeric, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_seed_horses_to_floor(uuid, numeric) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_club_members_bot_follows_horse() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_bot_flag_disagreement() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_club_horses_state(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_club_horses_set(uuid, boolean, integer, numeric) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.fn_club_horses_arrive(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
