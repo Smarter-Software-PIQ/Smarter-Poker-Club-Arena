@@ -563,6 +563,37 @@ describe('off means off', () => {
     allHome(c, chips);
   });
 
+  it("the fleet's own rotation ends a visit exactly as the owner's off does", () => {
+    const end = (how: (c: Club, horse: string) => void) => {
+      const c = club();
+      const chips = c.chips();
+      c.set(true);
+      c.sit(ANN, 1);
+      const horse = c.arrive().seated[0].horse_id;
+      c.wins(ANN, horse, 30);
+      how(c, horse);
+      c.sweep();
+      c.arrive(`'{}'::uuid[]`); // named nobody, so nobody new comes
+      const visits = c.engine(
+        `SELECT status, lent, returned, late_returned FROM smarter_private.club_horse_visits;`
+      );
+      const member = c.engine(`SELECT membership_lifecycle_status, chip_balance, promo_balance
+        FROM public.club_members WHERE user_id = '${horse}';`);
+      allHome(c, chips);
+      const { playing, chips_out, result, bank } = c.state();
+      return { visits, member, playing, chips_out, result, bank };
+    };
+    // What HorseSessionRotator does: leaveTable, which asks for the chair (voluntary) and cashes it out at the hand's end.
+    const rotated = end((c, horse) =>
+      c.engine(`SELECT public.fn_request_seat_departure(user_id, table_id, seat_number, occupancy_id, 'voluntary')
+                  FROM public.table_seats WHERE user_id = '${horse}' AND left_at IS NULL;`)
+    );
+    const off = end((c) => void c.set(false));
+    expect(rotated).toEqual(off);
+    expect(rotated).toMatchObject({ playing: 0, chips_out: 0, result: -30, bank: 9970 });
+    expect(rotated.visits).toBe('closed|200.00|170.00|0');
+  });
+
   it('the platform on its break: nothing is lent, off is still off, and the Horses go when play resumes', () => {
     const c = club();
     const chips = c.chips();
