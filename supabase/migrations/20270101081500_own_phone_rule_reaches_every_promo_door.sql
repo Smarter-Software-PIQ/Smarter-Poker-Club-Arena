@@ -995,7 +995,13 @@ BEGIN
   IF v_n <> 0 THEN RAISE EXCEPTION 'probe failed: trial keys'; END IF;
   PERFORM * FROM public.fn_vip_trial_window(v_nobody);
   PERFORM * FROM smarter_private.midway_referral_verdict(v_nobody);
-  PERFORM public.fn_bankroll_challenge_entry('preview', NULL, NULL, NULL);
+  -- The entry door refuses a caller with no account; that refusal is the proof it runs.
+  BEGIN
+    PERFORM public.fn_bankroll_challenge_entry('preview', NULL, NULL, NULL);
+    RAISE EXCEPTION 'probe failed: bankroll entry answered nobody';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'Authentication required' THEN RAISE; END IF;
+  END;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
