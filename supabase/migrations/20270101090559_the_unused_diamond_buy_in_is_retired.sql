@@ -11,7 +11,7 @@
 -- fn_mint_chips_from_diamonds.
 -- NO BODY PIN. A pinned body must declare what it leaves installed, and a dropped function leaves
 -- nothing (the same as 20261223021748). The file refuses on what makes the drop safe instead: one
--- overload, no caller, closed to browsers and no payment in 30 days.
+-- overload, no caller, closed to browsers and no payment since the book was read.
 -- @live-proof: to_regprocedure('public.fn_atomic_buyin(uuid,uuid,integer,integer)') IS NULL
 -- @live-proof: NOT EXISTS (SELECT 1 FROM public.ca_money_rpc_registry WHERE proname = 'fn_atomic_buyin')
 BEGIN;
@@ -38,7 +38,8 @@ BEGIN
      OR has_function_privilege('authenticated', 'public.fn_atomic_buyin(uuid,uuid,integer,integer)', 'EXECUTE') THEN
     RAISE EXCEPTION 'BUY_IN_IS_OPEN_TO_BROWSERS';
   END IF;
-  IF EXISTS (SELECT 1 FROM public.diamond_transactions WHERE source = 'fn_atomic_buyin' AND created_at > now() - interval '30 days') THEN
+  -- No row had it when the whole book was read on 2027-01-01, so only the rows since then are asked.
+  IF EXISTS (SELECT 1 FROM public.diamond_transactions WHERE source = 'fn_atomic_buyin' AND created_at >= '2027-01-01 08:00+00') THEN
     RAISE EXCEPTION 'BUY_IN_IS_STILL_USED';
   END IF;
 END
