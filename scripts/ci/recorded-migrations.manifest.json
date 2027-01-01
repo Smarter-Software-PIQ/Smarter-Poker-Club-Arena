@@ -11,9 +11,7 @@
       "recoveredOn": "2026-09-23",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/issues/5008",
-      "refusedBy": [
-        "check-definer-authorization: anon rule"
-      ],
+      "refusedBy": ["check-definer-authorization: anon rule"],
       "liveVerdict": "fn_notification_has_personal_destination(uuid,uuid) WAS genuinely reachable without an account: this migration wrote GRANT EXECUTE ... TO anon,authenticated,service_role, it is SECURITY DEFINER, and it never calls auth.uid(). Closed in production on 2026-09-19 07:13:57Z by migration 20260919071357 anon_grant_from_public_is_the_one_that_mattered, so the exposure ran 2 days 19 hours 58 minutes. Read live 2026-09-23: proacl is {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}, has_function_privilege('anon',...) is false. It is STABLE and read-only, takes two uuids the caller must already know, and is the qual of RLS policy personal_notification_destination on public.notifications, so EXECUTE for authenticated must stay: revoking it would deny every SELECT on notifications to every logged-in player."
     },
     {
@@ -292,9 +290,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5497",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: fn_ca_drain_recorded_bust_backlog ACL is postgres/service_role only; anon and authenticated cannot execute. The historical split REVOKEs include a separate PUBLIC revoke. Definition md5 c1d44baedaa6e41b12cad7ec16ec5111. This records the existing operator drain, adds no recurring caller; current engine bust-stage ordering is separately fixed by #5596."
     },
     {
@@ -305,9 +301,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5497",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: both fn_ca_knockout_door_stalled and fn_ca_bust_backlog_stalled have postgres/service_role-only ACLs; anon and authenticated cannot execute. The detector split REVOKEs include a separate PUBLIC revoke. No scheduler or new observation loop is introduced."
     },
     {
@@ -318,9 +312,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5516",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: final fn_ca_dispose_superseded_hand_submissions definition md5 4333dc1291933bf9296956903952ea6b, ACL postgres/service_role only. The historical temporary-table DELETE was superseded by recorded 20260928133817 and 20260928134553; current body has WHERE true. Original receipt/resume and immutable snapshot behavior remains qualified in the native disposal fixture."
     },
     {
@@ -331,9 +323,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5516",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: sp_prune_hand_history definition md5 ca8dabd9856cf1be6136d7a6f5dd8158 still reads horse_retention_days; retention helper ACL postgres/service_role only, definition md5 b30df5d8cfc7ac1eb9c9dff69d29a0a4. Recorded anchored patch adds only disposal call and leaves the config-driven pruner intact; native retention fixture proves the preserved body/config."
     },
     {
@@ -344,9 +334,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5517",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: fn_f06_close_abandoned_manager_transfer definition md5 7b24537a5e81e79fe95ba55ef2ec7928, anon cannot execute; authenticated has EXECUTE but first statement rejects every non-service_role or non-service actor before any mutation. Lease FOR SHARE is followed immediately by IF FOUND THEN RAISE: any successful path finds no lease row and retains no lease-row lock. This is historical source recording, not a new holder lock or invocation."
     },
     {
@@ -357,9 +345,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5516",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: final disposal definition md5 4333dc1291933bf9296956903952ea6b includes DELETE FROM _hand_disposal_batch WHERE true. This records the historical anchored scope correction; final 20260928134553 preserves it. No replay performed."
     },
     {
@@ -370,9 +356,7 @@
       "recoveredOn": "2026-09-30",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte; version is ledger identity, actual applied timestamp unknown. Corrected 2026-09-30: the original recovery appended || chr(10), one byte production never ran, so every one of these nine hashed to something schema_migrations does not hold.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/5516",
-      "refusedBy": [
-        "historical source prediction; see liveVerdict"
-      ],
+      "refusedBy": ["historical source prediction; see liveVerdict"],
       "liveVerdict": "Read production 2026-09-30: final disposal definition md5 4333dc1291933bf9296956903952ea6b, ACL postgres/service_role only. Original final door recorded exactly, with qualification extended to accepted-permit evidence and inapplicable requests plus refusal controls. Version timestamp is retained as history identity, not asserted as observed installation time."
     },
     {
@@ -653,9 +637,7 @@
       "recoveredOn": "2026-10-10",
       "recoveredFrom": "The applying session's own text, which is what public.fn_ca_migration_text(version).body returns: octet_length 9790 and md5 compared equal before commit, with no trailing newline appended. Applied through the Supabase MCP on the owner's explicit approval of 2026-10-09 (\"Yes, apply all 3\"), then recorded here in the same session.",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/issues/5008",
-      "refusedBy": [
-        "check-definer-authorization: anon rule (fn_tournament_metrics)"
-      ],
+      "refusedBy": ["check-definer-authorization: anon rule (fn_tournament_metrics)"],
       "liveVerdict": "Production read 2026-10-10 01:34 UTC. The anon finding is not true of production: the file is CREATE OR REPLACE of an existing function, which keeps its ACL, and fn_tournament_metrics(integer,integer,integer) reads live as {postgres=X/postgres,service_role=X/postgres}; has_function_privilege('anon',...) and ('authenticated',...) are both false, and fn_definer_exposure_audit() does not list it. It is engine telemetry read by the service-role TournamentMetrics collector. Live after apply: unpaid_completed is 0 for 6 hours and for 168 hours, and the 49 TournamentCompletedUnpaid inbox rows read verified_fixed."
     },
     {
@@ -1033,9 +1015,7 @@
       "recoveredOn": "2026-10-22",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte, no added newline; verified through public.fn_ca_migration_text",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/7652",
-      "refusedBy": [
-        "check-no-new-band-aids"
-      ],
+      "refusedBy": ["check-no-new-band-aids"],
       "liveVerdict": "Read-only production check 2026-10-22 02:20 UTC: this version created fn_ca_sweep_orphaned_certification_accounts() and pg_cron job ca-orphaned-certification-account-sweep, a periodic sweep that CLAUDE.md 10.12 refuses. It was withdrawn 24 minutes later by 20261022021302_remove_ca_orphaned_certification_account_sweep: cron.job has no row of that name and pg_proc has no function of that name. The root cause (a single-attempt teardown DELETE in scripts/ci/qualify-agent-boundary.mjs) is fixed in the same pull request."
     },
     {
@@ -1107,9 +1087,7 @@
       "recoveredOn": "2026-10-22",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte, no added newline",
       "issue": "https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/pull/7723",
-      "refusedBy": [
-        "check-explicit-table-access"
-      ],
+      "refusedBy": ["check-explicit-table-access"],
       "liveVerdict": "Read-only production check 2026-10-22 19:25 UTC: schema_migrations holds this version with ONE statement whose md5 equals this file. public.anti_cheat_shared_ip_ranges has RLS enabled and grants only to postgres and service_role (no anon, no authenticated). fn_anti_cheat_is_staff, fn_anti_cheat_never_flag, detect_multi_account_v2 and fn_anti_cheat_flags_skip_exempt are executable by postgres and service_role only. Migration 20261022185836 in the same PR makes the table boundary explicit (REVOKE ALL FROM PUBLIC, anon, authenticated, service_role; GRANT to service_role) and drops detect_multi_account_ips."
     },
     {
@@ -1156,9 +1134,7 @@
       "appliedToProductionAt": "2026-10-23T01:43:39Z",
       "recoveredOn": "2026-10-23",
       "recoveredFrom": "public.fn_ca_migration_text, byte for byte",
-      "refusedBy": [
-        "check-definer-authorization: anon rule"
-      ],
+      "refusedBy": ["check-definer-authorization: anon rule"],
       "liveVerdict": "Both replaced functions preserve postgres/service_role-only ACL. Live read after installation: has_function_privilege false for anon and authenticated, true for service_role on both functions. Exact proacl {postgres=X/postgres,service_role=X/postgres}; migration asserts owner and ACL preimages. No browser execution introduced."
     },
     {
@@ -2412,9 +2388,7 @@
       "recoveredOn": "2026-11-09",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte",
       "issue": "https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/10242",
-      "refusedBy": [
-        "check-explicit-table-access"
-      ],
+      "refusedBy": ["check-explicit-table-access"],
       "liveVerdict": "Read-only 2026-11-09: exact applied SQL MD5 matches this file (one statement, no replay, no history mutation). Applied by a Claude session through the Supabase MCP before any merge, against PUBLISHING.md; no outage justified it and docs/changelog/2026-11-09-a-banned-email-cannot-hold-an-account.md records that. Live: public.banned_signup_emails is postgres-owned, RLS enabled, zero policies; anon, authenticated, authenticator and supabase_auth_admin hold no table privilege. Trigger a_banned_email_cannot_hold_an_account is enabled BEFORE INSERT OR UPDATE OF email ON auth.users. fn_a_banned_email_cannot_hold_an_account is postgres-owned SECURITY DEFINER, search_path public,pg_temp, anon/authenticated EXECUTE false, a trigger function no client can call. fn_signup_email_key is SECURITY INVOKER, immutable, search_path pg_catalog, publicly callable pure text; no elevated access. Definer-authorization, unqualified-write and band-aid file-text checks report no findings. explicit-table-access finding STILL TRUE at recording time: service_role holds ALL on the table through default grants; closed by forward migration 20261109230038 in the same pull request, installed from protected main."
     },
     {
@@ -2426,9 +2400,7 @@
       "recoveredOn": "2026-11-10",
       "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)), byte for byte",
       "issue": "https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/10396",
-      "refusedBy": [
-        "check-explicit-table-access"
-      ],
+      "refusedBy": ["check-explicit-table-access"],
       "liveVerdict": "One additive statement: CREATE TABLE IF NOT EXISTS public.kings_club_downline_repair_20261108 plus its COMMENT, a rollback snapshot for the 2026-11-08 Kings Club downline reattachment. 657 bytes; public.fn_ca_migration_text('20261109040704') reports md5 93cad27fd8322c1025d8957fb8984caa and byte_len 657, equal to this file. It was applied through the Supabase MCP and never committed, so Installed and merged migrations agree has been red on every open pull request (seen on #10385 and #10386), which is how it was found. check-explicit-table-access raised five findings against the file text: REVOKE ALL from anon, from authenticated and from service_role before granting, and enable row level security in the creation migration. Read against PRODUCTION read-only on 2026-11-10 21:0x UTC: relrowsecurity = true with 0 policies and 10 rows, so the row level security finding was ALREADY FALSE and no snapshot row was ever reachable by a browser role. The three grant findings were STILL TRUE at recording time: anon and authenticated each held SELECT/INSERT/UPDATE/DELETE and service_role additionally held REFERENCES/TRIGGER/TRUNCATE through default grants. They are closed by forward migration 20261110215108 in this same pull request, installed from protected main, which revokes PUBLIC, anon, authenticated and service_role explicitly, grants service_role back only the four data operations it used, and handles the bigserial sequence through pg_get_serial_sequence. Recording and fix are one pull request on purpose: the gate that refuses this unrecorded version is the same gate that blocks every pull request, so splitting them would leave main blocked in between. No snapshot row is read, written or deleted, the 2026-11-08 repair is neither re-run nor reversed, and this installed migration must never be replayed."
     },
     {
