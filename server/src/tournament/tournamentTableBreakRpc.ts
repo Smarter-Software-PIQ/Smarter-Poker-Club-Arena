@@ -318,9 +318,11 @@ export class TournamentTableBreakRpc {
   }
   private request(name: string, parameters: Record<string, unknown>) {
     const invoke = () =>
-      runWithTournamentDataAuthority(
-        { tournamentId: this.tournamentId, leaseGeneration: this.leaseGeneration },
-        async () => await runWithEventDbPriority('high', () => supabase.rpc(name, parameters))
+      runWithEventDbPriority('high', () =>
+        runWithTournamentDataAuthority(
+          { tournamentId: this.tournamentId, leaseGeneration: this.leaseGeneration },
+          async () => await supabase.rpc(name, parameters)
+        )
       );
     if (name === 'fn_f06_begin_break' || name === 'fn_f06_request_park') {
       return tournamentLaneCoordinator.run(this.tournamentId, 0, invoke);

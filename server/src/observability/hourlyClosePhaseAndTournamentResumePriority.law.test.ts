@@ -176,9 +176,8 @@ describe('tournament resume/post-commit high EventDatabaseBulkhead priority and 
     );
     expect(mixed).toContain("supabase.rpc('fn_f06_admit_mixed_manager_custody'");
     expect(mixed).toContain("runWithEventDbPriority('high'");
-    expect(breakRpc).toContain(
-      "runWithEventDbPriority('high', () => supabase.rpc(name, parameters))"
-    );
+    expect(breakRpc).toContain("runWithEventDbPriority('high'");
+    expect(breakRpc).toContain('async () => await supabase.rpc(name, parameters)');
     expect(eliminations).toMatch(
       /protected readBustGuard[\s\S]{0,160}?runWithEventDbPriority\('high'/
     );
