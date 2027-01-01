@@ -16,6 +16,12 @@
  *   - engine cutover cycle notes are recorded, never messaged;
  *   - the drill passes when it is recorded and withheld.
  *
+ * WIDENED 2026-12-25 (Dan: "IF ITS A CRITICAL ISSUE, IT SHOULD BE SENT TO MY
+ * MESSENGER INSIDE OF SMARTER POKER", migration 20270101193000): the policy
+ * now hears a critical non-drill incident of any class while it is still a
+ * problem, through the same one summary a day. Pinned by
+ * tests/a-critical-issue-reaches-the-owners-messenger.law.test.ts.
+ *
  * This law reads the NEWEST definition of every door in supabase/migrations,
  * so a later migration that reopens one fails here.
  */
@@ -77,9 +83,9 @@ describe('the owner hears only money', () => {
     expect(files.some((f) => f.includes('owner_receives_no_reliability_messages'))).toBe(false);
   });
 
-  it('the policy is exactly: critical, money_integrity, not a drill', () => {
+  it('the policy hears money, only critical, never a drill (widened to every critical issue 2026-12-25)', () => {
     const { file, body } = latest('smarter_private.reliability_owner_hears');
-    expect(body, file).toContain("i.incident_class = 'money_integrity'");
+    expect(body, file).not.toContain('incident_class');
     expect(body, file).toContain("i.severity = 'critical'");
     expect(body, file).toContain("i.source IS DISTINCT FROM 'reliability-drill'");
     expect(body, file).toMatch(/!~\* 'drill'/);
