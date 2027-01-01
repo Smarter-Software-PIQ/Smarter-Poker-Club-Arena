@@ -12401,6 +12401,14 @@ export class GameServer {
   private tournamentWatchdogHandoffsAt?: Map<string, number[]>;
   private tournamentWatchdogBudgetPaged?: Set<string>;
   /**
+   * The knockouts that were waiting when the event was last handed on. Another
+   * player's knockout recorded since is not proof that the hand-off worked for
+   * these (freeze rehearsal, 2027-01-01): the budget is theirs until they are
+   * recorded. Without this one stuck knockout in a busy field got a fresh budget
+   * with every other bust, and every hand-off freezes the whole field.
+   */
+  private tournamentWatchdogKnockouts?: Map<string, string[]>;
+  /**
    * AN EVENT OUT OF RESTARTS TAKES AN ANNOUNCED PAUSE (owner order,
    * 2026-12-30). Past the budget a stalled bust stage is no longer left
    * dealing: the event takes its own break (tournament/knockoutRecoveryPause.ts).
@@ -12436,8 +12444,20 @@ export class GameServer {
     if (!spent || spent.length === 0) return;
     const progressAt = manager.getLastBustRecordedAtMs?.() ?? 0;
     if (!(progressAt > spent[spent.length - 1])) return;
+    if (this.knockoutsOfTheHandoffStillWait(tournamentId, manager)) return;
+    this.tournamentWatchdogKnockouts?.delete(tournamentId);
     this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
     this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+  }
+
+  private knockoutsOfTheHandoffStillWait(
+    tournamentId: string,
+    manager: TournamentManager
+  ): boolean {
+    const then = this.tournamentWatchdogKnockouts?.get(tournamentId);
+    if (!then || then.length === 0) return false;
+    const now = new Set(manager.waitingKnockouts?.() ?? []);
+    return then.some((userId) => now.has(userId));
   }
 
   /**
@@ -12732,7 +12752,8 @@ export class GameServer {
       if (
         uncured &&
         generation !== uncured.generation &&
-        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs
+        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs &&
+        !this.knockoutsOfTheHandoffStillWait(tournamentId, manager)
       ) {
         handedOn$.delete(tournamentId);
         uncured = undefined;
@@ -12774,7 +12795,12 @@ export class GameServer {
           tournamentId,
           manager,
           stalled
-            ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
+            ? {
+                // Every knockout from its own start: progress for one player
+                // must not hide another (tournament/knockoutWaits.ts).
+                msBustWaiting: Math.max(stalled.msBustWaiting, stalled.msOldestKnockout ?? 0),
+                msSweepInFlight: stalled.msInFlight,
+              }
             : null,
           bustClockHeldStill && (isMaintenanceFrozen() || !recoveryPauses.isOpen(tournamentId)),
           now
@@ -12837,8 +12863,10 @@ export class GameServer {
         recoveryPauses.request(tournamentId, manager, now, isMaintenanceFrozen());
         continue;
       }
+      const waiting = manager.waitingKnockouts?.() ?? [];
       if (!manager.requestSuccessorForStalledEliminationSweep?.()) continue;
       this.spendTournamentWatchdogHandoff(tournamentId, now);
+      (this.tournamentWatchdogKnockouts ??= new Map()).set(tournamentId, waiting);
       handedOn$.set(tournamentId, { atMs: now, generation });
       reportError(
         new Error(
@@ -12873,6 +12901,7 @@ export class GameServer {
       ) {
         this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
         this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+        this.tournamentWatchdogKnockouts?.delete(tournamentId);
       }
     }
     for (const tableId of [...since$.keys()]) {
