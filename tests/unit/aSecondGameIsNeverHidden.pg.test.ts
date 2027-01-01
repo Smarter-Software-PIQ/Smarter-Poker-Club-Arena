@@ -433,6 +433,46 @@ it('the summary names the later games in place, at most once an hour, and starts
   expect(last()).toContain('UNINTENDED DELAY BETWEEN HANDS');
 });
 
+it('a summary that is locked holds up no other page, and is brought up to date in the next round', async () => {
+  const start = sent();
+  tables(50, 12);
+  for (let n = 50; n < 54; n++) await slowTable(n);
+  age(61);
+  expect(last()).toMatch(/^3 GAMES/);
+  // Somebody else holds his message and its row on the ledger, as a second
+  // sender that is adding to it does.
+  const held = db.session(
+    `BEGIN; SELECT 1 FROM smarter_private.ca_owner_pages WHERE games IS NOT NULL FOR UPDATE;
+     SELECT 1 FROM public.social_messages ORDER BY id DESC LIMIT 1 FOR UPDATE; SELECT pg_sleep(3); COMMIT;`
+  );
+  await new Promise((done) => setTimeout(done, 300));
+  const at = Date.now();
+  const timed = async (run: Promise<unknown>) => {
+    await run;
+    return Date.now() - at;
+  };
+  // The job, and an alert from outside whose page is sent at its own commit.
+  const took = await Promise.all([
+    timed(round()),
+    timed(
+      db.session(
+        `SELECT pg_sleep(0.1); SELECT public.fn_record_operational_alert('alertmanager', 'locked-' || gen_random_uuid(), 'EngineDown', 'firing', 'critical', '{"summary": "Engine is down"}');`
+      )
+    ),
+  ]);
+  for (const ms of took) expect(ms).toBeLessThan(1500);
+  expect(sent()).toBe(start + 4);
+  expect(last()).toContain('Engine is down');
+  await held;
+  const summary = () =>
+    db.one(
+      `SELECT content FROM public.social_messages WHERE content LIKE '%HAVE SLOW HANDS%' ORDER BY id DESC LIMIT 1`
+    );
+  expect(summary()).toMatch(/^3 GAMES/);
+  await round();
+  expect(summary()).toMatch(/^4 GAMES/);
+}, 30_000);
+
 it('a summary he deleted is not added to, and the next slow game makes a new one after an hour', async () => {
   const start = sent();
   tables(50, 12);

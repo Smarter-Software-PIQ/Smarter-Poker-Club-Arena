@@ -419,12 +419,14 @@ $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_slow_hands_cap(text[], timestamptz) FROM PUBLIC, anon, authenticated;
 
 -- Names the games that became slow after the summary, in the same message.
--- True when it changed the message. It sends nothing.
+-- True when it changed the message. It sends nothing. A message that somebody else
+-- holds is left for the next round, half a second later at most.
 CREATE OR REPLACE FUNCTION smarter_private.ca_owner_slow_hands_update()
  RETURNS boolean
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
+ SET lock_timeout TO '500ms'
 AS $function$
 DECLARE
   c_hour CONSTANT interval := interval '1 hour';

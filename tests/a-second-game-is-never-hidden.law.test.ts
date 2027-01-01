@@ -49,6 +49,18 @@ describe('a second game is never hidden, and a resolve never waits', () => {
     keeps('public.fn_ca_alert_route_drill', "'arm', 'a_second_game_is_not_hidden'");
   });
 
+  it('bringing the summary up to date never holds up the sender', () => {
+    for (const [name, text] of [[files[at], sql] as const, ...later]) {
+      const from = text.lastIndexOf(
+        'CREATE OR REPLACE FUNCTION smarter_private.ca_owner_slow_hands_update()'
+      );
+      if (from < 0) continue;
+      expect(text.slice(from, text.indexOf('AS $', from)), name).toContain(
+        "SET lock_timeout TO '500ms'"
+      );
+    }
+  });
+
   it('the watch opens an alert per slow game, and a finding keeps its game', () => {
     keeps('public.fn_ca_hand_gap_watch', 'A SECOND GAME IS NEVER HIDDEN (2027-01-01)');
     keeps('public.fn_ca_incident_notify', "COALESCE(inc.tournament_id, inc.table_id)::text, '')");
