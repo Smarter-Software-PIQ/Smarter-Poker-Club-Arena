@@ -569,8 +569,8 @@
    plays (animations always play); it lights the ink instead of a box. */
 .spins-badge {
   background: transparent;
-  color: #ffd700;
-  border-bottom: 2px solid #ffd700;
+  color: #86daff;
+  border-bottom: 2px solid #86daff;
   font-family: 'Roboto Condensed', sans-serif;
   font-weight: 800;
   font-size: 0.8rem;
@@ -592,7 +592,7 @@
 }
 
 .spins-text {
-  color: #ffd700;
+  color: #86daff;
   font-size: 0.85rem;
 }
 

@@ -303,7 +303,7 @@ export default function WaitlistBanner({ playing = false }: { playing?: boolean 
                     style={{
                       fontSize: '0.64rem',
                       fontWeight: 700,
-                      color: '#fbbf24',
+                      color: '#86daff',
                       marginTop: 2,
                     }}
                   >
