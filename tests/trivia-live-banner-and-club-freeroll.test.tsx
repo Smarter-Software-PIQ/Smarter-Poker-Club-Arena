@@ -245,9 +245,9 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
 
     // The door lives in its own component since it carries the live reward count.
     expect(lobbySrc).toContain('<ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />');
-    // The rotating Smarter.Poker ad, Trivia included, sits right under it (Dan, 2027-01-01).
+    // The rotating Smarter.Poker ad, Trivia included, sits right under the Bad Beat Jackpot (Dan, 2027-01-01).
     expect(lobbySrc).toMatch(
-      /<ClubPromotionsPill [^>]*\/>\}\s*<SmarterPokerAd userId=\{currentUserId\} \/>/
+      /<ClubJackpotAmount [^>]*\/>\s*\)\}\s*<\/button>\s*\)\}\s*<SmarterPokerAd /
     );
     const pillSrc = read('src/components/lobby/ClubPromotionsPill.tsx');
     expect(pillSrc).toContain('data-testid="club-lobby-promotions-pill"');

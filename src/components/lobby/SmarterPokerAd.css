@@ -1,12 +1,10 @@
-/* One fluid picture, whole at every width. Its frame and words are in the art. */
+/* One fluid picture, whole at every width and as long as every other lobby frame.
+   Its own frame and words are in the art. */
 .smarter-poker-ad {
   grid-column: 1 / -1;
-  justify-self: center;
   position: relative;
   display: block;
   width: 100%;
-  max-width: 760px;
-  margin-inline: auto;
   aspect-ratio: 8 / 1;
   overflow: hidden;
   container-type: inline-size;

@@ -78,12 +78,14 @@ describe('what the ad shows', () => {
     }
   });
 
-  it('sits right under Club Promotions as a slim strip that nothing sweeps across', () => {
+  it('sits right under the Bad Beat Jackpot, as long as the other frames, and nothing sweeps across it', () => {
     expect(read('src/pages/ClubHomePage.tsx')).toMatch(
-      /<ClubPromotionsPill [^>]*\/>\}\s*<SmarterPokerAd userId=\{currentUserId\} \/>/
+      /<ClubJackpotAmount [^>]*\/>\s*\)\}\s*<\/button>\s*\)\}\s*<SmarterPokerAd /
     );
     const css = read('src/components/lobby/SmarterPokerAd.css');
     expect(css.match(/aspect-ratio: [^;]+/g)).toEqual(['aspect-ratio: 8 / 1']);
+    expect(css.slice(0, css.indexOf('}'))).toMatch(/\bwidth: 100%/);
+    expect(css.slice(0, css.indexOf('}'))).not.toMatch(/max-width|margin|justify-self/);
     expect(css).not.toMatch(/animation|@keyframes|::after|::before|object-fit: cover/);
   });
 
