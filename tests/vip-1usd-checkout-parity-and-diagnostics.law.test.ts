@@ -6,11 +6,17 @@
  * Registry: docs/laws.d/tests-vip-1usd-checkout-parity-and-diagnostics.md
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { postgresBin } from './helpers/postgresBin';
+import {
+  SCRATCH_POSTGRES_PORT,
+  scratchPostgresListenOptions,
+  scratchPostgresSocket,
+  showServerLogWhenStartFails,
+} from './helpers/scratchPostgres';
 import { namingProblems } from '../scripts/ci/check-new-migration-version-collisions.mjs';
 import { migrationTransactionShape } from '../scripts/ci/migration-transaction-shape.mjs';
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
@@ -597,26 +603,13 @@ describe('3. Non-engine migration 20270101043000 & isolated PostgreSQL 17 behavi
   });
 
   it('executes migration, live-proofs, claim cleanup retention, digest spike alerting, and player diagnostics on isolated PostgreSQL 17', async () => {
-    const pgBin = [
-      process.env.PG_BIN || '',
-      '/opt/homebrew/opt/postgresql@17/bin',
-      '/opt/homebrew/bin',
-      '/usr/lib/postgresql/17/bin',
-    ].find((dir) => dir && existsSync(join(dir, 'initdb')) && existsSync(join(dir, 'psql')));
+    const pgBin = postgresBin();
     if (!pgBin) return;
 
-    const port = await new Promise<number>((resolvePort, rejectPort) => {
-      const srv = createServer();
-      srv.on('error', rejectPort);
-      srv.listen(0, '127.0.0.1', () => {
-        const addr = srv.address();
-        const chosen = typeof addr === 'object' && addr ? addr.port : 0;
-        srv.close((err) => (err ? rejectPort(err) : resolvePort(chosen)));
-      });
-    });
-
+    const socketDir = scratchPostgresSocket();
     const workDir = mkdtempSync(join(tmpdir(), 'vip-1usd-pg17-'));
     const dataDir = join(workDir, 'data');
+    const logFile = join(workDir, 'pg.log');
     let started = false;
 
     const run = (bin: string, args: string[]) =>
@@ -628,15 +621,17 @@ describe('3. Non-engine migration 20270101043000 & isolated PostgreSQL 17 behavi
 
     try {
       run('initdb', ['-D', dataDir, '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
-      run('pg_ctl', [
-        '-D',
-        dataDir,
-        '-l',
-        join(workDir, 'pg.log'),
-        '-o',
-        `-c unix_socket_directories= -p ${port} -h 127.0.0.1 -c fsync=off -c full_page_writes=off`,
-        'start',
-      ]);
+      showServerLogWhenStartFails(logFile, () =>
+        run('pg_ctl', [
+          '-D',
+          dataDir,
+          '-l',
+          logFile,
+          '-o',
+          `${scratchPostgresListenOptions(socketDir)} -c fsync=off -c full_page_writes=off`,
+          'start',
+        ])
+      );
       started = true;
 
       const seedSql = `
@@ -864,9 +859,9 @@ $fn$;
       writeFileSync(seedFile, seedSql);
       run('psql', [
         '-h',
-        '127.0.0.1',
+        socketDir,
         '-p',
-        String(port),
+        SCRATCH_POSTGRES_PORT,
         '-U',
         'postgres',
         '-d',
@@ -880,9 +875,9 @@ $fn$;
       // Apply the real migration file verbatim
       run('psql', [
         '-h',
-        '127.0.0.1',
+        socketDir,
         '-p',
-        String(port),
+        SCRATCH_POSTGRES_PORT,
         '-U',
         'postgres',
         '-d',
@@ -899,9 +894,9 @@ $fn$;
       for (const expr of proofs) {
         const res = run('psql', [
           '-h',
-          '127.0.0.1',
+          socketDir,
           '-p',
-          String(port),
+          SCRATCH_POSTGRES_PORT,
           '-U',
           'postgres',
           '-d',
@@ -1032,9 +1027,9 @@ $fn$;
       );
       run('psql', [
         '-h',
-        '127.0.0.1',
+        socketDir,
         '-p',
-        String(port),
+        SCRATCH_POSTGRES_PORT,
         '-U',
         'postgres',
         '-d',
@@ -1052,6 +1047,7 @@ $fn$;
           /* ignore shutdown race */
         }
       }
+      rmSync(socketDir, { recursive: true, force: true });
       rmSync(workDir, { recursive: true, force: true });
     }
   }, 60_000);
