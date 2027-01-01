@@ -827,7 +827,7 @@ export async function lateRegisterHorsesOnce(
              Free Buy took 1,003 on a 250 guarantee with the ceiling at 150%.
              It counts as nothing missing, as it always has. */
           if (entryAmount > 0) {
-            missing = horseOverlayRescueEntries(funding, entryAmount);
+            missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
             paidEntries = paidGuaranteeEntries(funding, entryAmount);
           }
           if (
