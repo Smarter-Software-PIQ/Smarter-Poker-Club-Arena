@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useToast } from '../../components/common/Toast';
 import PageBar from '../../components/help/PageBar';
+import NewClubProgress from '../../components/ops/NewClubProgress';
 import './AnalyticsDashboard.css';
 
 import { useIsMounted } from '../../hooks/useIsMounted';
@@ -405,6 +406,8 @@ export default function AnalyticsDashboard() {
           </button>
         </div>
       </PageBar>
+
+      <NewClubProgress />
 
       {/* ── Summary Cards ───────────────────────────────────────────────── */}
       <div className="analytics-summary">

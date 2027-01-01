@@ -387,8 +387,9 @@ it('recovers a valid offer after a malformed legacy deadline on the actual SDK c
       queue.update(true);
     });
     expect(screen.getByTestId('offer-id').textContent).toBe('');
+    const notifiedAt = new Date().toISOString();
     queue.patch({
-      notified_at: new Date().toISOString(),
+      notified_at: notifiedAt,
       hold_expires_at: new Date(Date.now() + 60_000).toISOString(),
     });
     await act(async () => {
@@ -399,8 +400,11 @@ it('recovers a valid offer after a malformed legacy deadline on the actual SDK c
     await expect
       .poll(
         () =>
-          state.receipt.mock.calls.filter(([o, stage]) => o.id === rowId && stage === 'delivered')
-            .length
+          // Both tests offer the same row, and the receipt's module loads by itself: a
+          // receipt of the test before can land here. Only this offer's counts.
+          state.receipt.mock.calls.filter(
+            ([o, stage]) => o.notifiedAt === notifiedAt && stage === 'delivered'
+          ).length
       )
       .toBe(1);
   } finally {

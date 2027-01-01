@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import MessengerChips from '../../src/components/messenger/dock/MessengerChips';
+import { OFFICIAL_MESSENGER_IDS } from '../../src/components/messenger/dock/messengerDock.mjs';
 import {
-  OFFICIAL_MESSENGER_IDS,
-  dockAccount,
-} from '../../src/components/messenger/dock/messengerDock.mjs';
+  clubInPath,
+  openingClub,
+} from '../../src/components/messenger/dock/messengerChipClubs.mjs';
 import { claimReturnWallets } from '../../src/components/wallet/claimReturnWallets';
 import { KINGS_CLUB_UUID } from '../../src/lib/constants';
 
@@ -28,8 +29,22 @@ const peer = (id = recipient) => ({
   id,
   pokerAlias: 'CardPlayer',
   otherUser: { id },
-  kingsManager: { viewerId: viewer, playerId: id },
 });
+const ALONE = '40000000-0000-4000-8000-000000000004';
+const kings = {
+  club_id: KINGS_CLUB_UUID,
+  code: 25450,
+  slug: 'kings-club',
+  name: 'KINGS CLUB',
+  role: 'owner',
+};
+const alone = { club_id: ALONE, code: 76382, slug: 'alone', name: 'Alone', role: 'owner' };
+type Club = typeof kings;
+type Send = Record<string, unknown>;
+let clubs: Club[] = [kings];
+let clubsFail = false;
+let sends: Send[] = [];
+let answer: unknown = null;
 const writes: Record<string, unknown>[] = [];
 let approved = true;
 let chips = 0;
@@ -41,16 +56,27 @@ const db = {
     getSession: async () => ({ data: { session: { user: { id: viewer }, access_token: 'test' } } }),
   },
   rpc(name: string, args: Record<string, unknown>) {
-    expect(args.p_club_id).toBe(KINGS_CLUB_UUID);
+    if (name === 'fn_messenger_chip_clubs') {
+      expect(args).toEqual({ p_peer: expect.any(String) });
+      return {
+        setHeader: () => ({
+          abortSignal: async () =>
+            clubsFail ? { error: { message: 'offline' } } : { data: clubs },
+        }),
+      };
+    }
+    const club = clubs.find(({ club_id }) => club_id === args.p_club_id) ?? kings;
+    expect([KINGS_CLUB_UUID, ALONE]).toContain(args.p_club_id);
     return {
       setHeader: () => ({
         abortSignal: async () => {
           if (name === 'fn_can_use_club_bank') return { data: approved };
+          if (name === 'fn_agent_wallet_reversible') return { data: sends };
           if (name === 'fn_club_money_panel')
             return {
               data: {
                 authorized: true,
-                club_id: KINGS_CLUB_UUID,
+                club_id: club.club_id,
                 club_treasury: 500,
                 club_promo_wallet: 11,
               },
@@ -67,6 +93,11 @@ const db = {
                 { user_id: recipient, agent_wallet: 100, promo_wallet: 20, player_wallet: chips },
               ],
             };
+          if (answer) {
+            writes.push({ name, ...args });
+            const { data } = answer as { data?: Record<string, unknown> };
+            return data ? { data: { op_id: args.p_op_id, ...data } } : answer;
+          }
           if (name === 'fn_club_wallet_claim_back') {
             writes.push(args);
             if (refuse) return { data: { success: false } };
@@ -125,15 +156,8 @@ const db = {
     };
   },
 };
-function chat(conversation = peer(), actor = viewer) {
-  return (
-    <MessengerChips
-      db={db}
-      viewer={actor}
-      conversation={conversation}
-      account={dockAccount(conversation, actor, 'Player')}
-    />
-  );
+function chat(conversation: object = peer(), actor = viewer) {
+  return <MessengerChips db={db} viewer={actor} conversation={conversation} />;
 }
 beforeEach(() => {
   writes.length = 0;
@@ -142,6 +166,11 @@ beforeEach(() => {
   refuse = false;
   admin = false;
   wrongDestination = false;
+  clubs = [kings];
+  clubsFail = false;
+  sends = [];
+  answer = null;
+  window.history.replaceState(null, '', '/');
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('navigator', {
     locks: { request: async (_key: string, _opts: unknown, fn: () => unknown) => fn() },
@@ -177,29 +206,29 @@ it('hides transfers for another viewer, a self chat, a group and a stale peer', 
     view.rerender(chat(row));
     expect(screen.queryByText('Send Chips')).toBeNull();
     expect(screen.queryByText('Claim Back')).toBeNull();
-    expect(screen.queryByTitle('Refresh Kings Club Balance')).toBeNull();
+    expect(screen.queryByTitle('Refresh KINGS CLUB Balance')).toBeNull();
   }
 });
 it('closes on thread changes and refuses revoked access', async () => {
   const view = render(chat());
-  fireEvent.click(screen.getByText('Send Chips'));
+  fireEvent.click(await screen.findByText('Send Chips'));
   await screen.findByLabelText('Amount');
   view.rerender(chat(peer('30000000-0000-4000-8000-000000000003')));
   expect(screen.queryByRole('dialog')).toBeNull();
   approved = false;
   view.rerender(chat());
-  fireEvent.click(screen.getByText('Send Chips'));
+  fireEvent.click(await screen.findByText('Send Chips'));
   await screen.findByRole('alert');
   expect(screen.queryByText('Confirm Transfer')).toBeNull();
   expect(writes).toHaveLength(0);
 });
-it('requires an amount and a wallet, pins the DM and submits once on double click', async () => {
+it('requires an amount, pins the DM and submits once on double click', async () => {
   render(chat());
-  fireEvent.click(screen.getByText('Send Chips'));
+  fireEvent.click(await screen.findByText('Send Chips'));
   const confirm = (await screen.findByText('Confirm Transfer')) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '10' } });
-  expect(confirm.disabled).toBe(true);
+  expect(confirm.disabled).toBe(false);
   fireEvent.change(screen.getByRole('combobox', { name: /Recipient Wallet/ }), {
     target: { value: 'promo_wallet' },
   });
@@ -224,7 +253,7 @@ it('shows the current player balance, refreshes on demand and after a single imm
   render(chat());
   await screen.findByText('0 Chips');
   chips = 12.25;
-  fireEvent.click(screen.getByTitle('Refresh Kings Club Balance'));
+  fireEvent.click(screen.getByTitle('Refresh KINGS CLUB Balance'));
   await screen.findByText('12.25 Chips');
   fireEvent.click(screen.getByText('Claim Back'));
   const confirm = (await screen.findByText('Confirm Claim Back')) as HTMLButtonElement;
@@ -243,7 +272,7 @@ it('shows the current player balance, refreshes on demand and after a single imm
   fireEvent.change(amount, { target: { value: '10' } });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
-  await screen.findByText('10 Chips Claimed Back · Player Wallet → Club Bank');
+  await screen.findByText('10 Chips Claimed Back · KINGS CLUB · Player Wallet → Club Bank');
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     p_from_user_id: recipient,
@@ -255,7 +284,7 @@ it('shows the current player balance, refreshes on demand and after a single imm
   fireEvent.click(screen.getByText('Done'));
   await screen.findByText('2.25 Chips');
   approved = false;
-  fireEvent.click(screen.getByTitle('Refresh Kings Club Balance'));
+  fireEvent.click(screen.getByTitle('Refresh KINGS CLUB Balance'));
   await screen.findByText('Unavailable');
   expect(screen.queryByText('2.25 Chips')).toBeNull();
 });
@@ -293,7 +322,7 @@ it.each([
   'sends only from the selected %s and caps the amount at its own balance',
   async (source, name, dest, tooMuch) => {
     render(chat());
-    fireEvent.click(screen.getByText('Send Chips'));
+    fireEvent.click(await screen.findByText('Send Chips'));
     const from = await screen.findByRole('combobox', { name: /Send From/ });
     const confirm = screen.getByText('Confirm Transfer') as HTMLButtonElement;
     fireEvent.change(from, { target: { value: source } });
@@ -319,20 +348,24 @@ it.each([
 const select = (name: RegExp, value: string) =>
   fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
 it.each(['owner', 'admin'])(
-  'matches Cashier claim choices for %s and clears a stale destination',
+  'matches Cashier claim choices for %s and never keeps a stale destination',
   async (role) => {
     admin = role === 'admin';
     chips = 25;
     render(chat());
-    fireEvent.click(screen.getByText('Claim Back'));
+    fireEvent.click(await screen.findByText('Claim Back'));
     const into = (await screen.findByRole('combobox', { name: /Claim Into/ })) as HTMLSelectElement;
     const confirm = screen.getByText('Confirm Claim Back') as HTMLButtonElement;
-    expect(into.disabled).toBe(true);
+    // It opens on the wallet that holds their chips, and on the usual way back.
+    expect((screen.getByRole('combobox', { name: /Claim From/ }) as HTMLSelectElement).value).toBe(
+      'player_wallet'
+    );
+    expect(into.value).toBe('club_bank');
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '5' } });
     for (const wallet of ['player_wallet', 'agent_wallet', 'promo_wallet']) {
       select(/Claim From/, wallet);
-      expect(into.value).toBe('');
-      expect(confirm.disabled).toBe(true);
+      expect(into.value).toBe(wallet === 'promo_wallet' ? 'club_promo_wallet' : 'club_bank');
+      expect(confirm.disabled).toBe(false);
       expect(
         Array.from(into.options)
           .map((o) => o.value)
@@ -343,7 +376,7 @@ it.each(['owner', 'admin'])(
       expect(confirm.disabled).toBe(false);
     }
     fireEvent.click(confirm);
-    await screen.findByText('5 Chips Claimed Back · Promo Wallet → My Promo Wallet');
+    await screen.findByText('5 Chips Claimed Back · KINGS CLUB · Promo Wallet → My Promo Wallet');
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({
       p_source: 'promo_wallet',
@@ -356,7 +389,7 @@ it('keeps the chosen wallet pair and retry ID after a mismatched claim response'
   chips = 20;
   wrongDestination = true;
   render(chat());
-  fireEvent.click(screen.getByText('Claim Back'));
+  fireEvent.click(await screen.findByText('Claim Back'));
   await screen.findByLabelText('Amount');
   select(/Claim From/, 'player_wallet');
   select(/Claim Into/, 'agent_wallet');
@@ -369,7 +402,7 @@ it('keeps the chosen wallet pair and retry ID after a mismatched claim response'
   expect((screen.getByLabelText('Amount') as HTMLInputElement).disabled).toBe(true);
   wrongDestination = false;
   fireEvent.click(retry);
-  await screen.findByText('10 Chips Claimed Back · Player Wallet → My Agent Wallet');
+  await screen.findByText('10 Chips Claimed Back · KINGS CLUB · Player Wallet → My Agent Wallet');
   expect(writes).toHaveLength(2);
   expect(writes[0]).toEqual(writes[1]);
   expect(writes[1]).toMatchObject({ p_source: 'player_wallet', p_destination: 'agent_wallet' });
@@ -440,22 +473,215 @@ it('never renders Send Chips or Claim Back on official Smarter.Poker platform ac
       id: '90000000-0000-4000-8000-000000000090',
       pokerAlias: 'smarterpoker',
       otherUser: { id: officialId, username: 'smarterpoker' },
-      kingsManager: { viewerId: viewer, playerId: officialId },
     };
     const { container } = render(
-      <MessengerChips
-        db={db}
-        viewer={viewer}
-        conversation={officialPeer}
-        account={{
-          name: 'Smarter.Poker Official',
-          alias: '@smarterpoker',
-          adminPath: '/hub/club-arena/clubs/kings-club/members/' + officialId,
-        }}
-      />
+      <MessengerChips db={db} viewer={viewer} conversation={officialPeer} />
     );
     expect(container.innerHTML).toBe('');
     cleanup();
   }
   expect(writes).toHaveLength(0);
+});
+
+describe('which club the chips belong to', () => {
+  const both = () => (clubs = [alone, kings]);
+  const chooser = () =>
+    screen.findByRole('combobox', { name: 'Club For These Chips' }) as Promise<HTMLSelectElement>;
+
+  it('uses the one club there is, names it, and sends there only', async () => {
+    clubs = [alone];
+    render(chat());
+    await screen.findByText(/Alone · Player/);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(screen.getByText('Send Chips'));
+    const dialog = await screen.findByRole('dialog', { name: 'Send Alone Chips' });
+    fireEvent.change(await screen.findByLabelText('Amount'), { target: { value: '10' } });
+    expect(dialog.textContent).toContain('Alone');
+    fireEvent.change(screen.getByRole('combobox', { name: /Recipient Wallet/ }), {
+      target: { value: 'promo_wallet' },
+    });
+    fireEvent.click(screen.getByText('Confirm Transfer'));
+    await screen.findByText('10 Chips Confirmed · Alone · Promo Wallet');
+    expect(writes).toEqual([
+      expect.objectContaining({ p_club_id: ALONE, p_reason: 'Club Messenger' }),
+    ]);
+  });
+
+  it('asks which club when there are several, and moves nothing until one is chosen', async () => {
+    both();
+    render(chat());
+    const select = await chooser();
+    expect(select.value).toBe('');
+    expect(screen.queryByText('Send Chips')).toBeNull();
+    fireEvent.change(select, { target: { value: ALONE } });
+    await screen.findByText(/Alone · Player/);
+    fireEvent.change(select, { target: { value: KINGS_CLUB_UUID } });
+    fireEvent.click(await screen.findByText('Claim Back'));
+    await screen.findByRole('dialog', { name: 'Claim Back KINGS CLUB Chips' });
+  });
+
+  it('opens on the club the sender came from: the chat first, then the page', async () => {
+    both();
+    window.history.replaceState(null, '', '/hub/club-arena/clubs/76382/members');
+    const view = render(chat());
+    expect((await chooser()).value).toBe(ALONE);
+    view.unmount();
+    render(chat({ ...peer(), clubId: KINGS_CLUB_UUID }));
+    expect((await chooser()).value).toBe(KINGS_CLUB_UUID);
+  });
+
+  it('reads the club from an id, a code or a slug, and guesses nothing else', () => {
+    const list = [alone, kings].map((c) => ({
+      id: c.club_id,
+      name: c.name,
+      role: c.role,
+      keys: [c.club_id, String(c.code), c.slug],
+    }));
+    const from = (pathname: string) => openingClub(list, { pathname });
+    for (const key of [ALONE, ALONE.toUpperCase(), '76382', 'alone'])
+      expect(from(`/hub/club-arena/clubs/${key}/cashier`)).toBe(ALONE);
+    for (const path of ['/', '/clubs/create', '/clubs/somewhere-else', '/table/76382', '/clubs/%'])
+      expect(from(path)).toBeNull();
+    expect(clubInPath(undefined)).toBeNull();
+  });
+
+  it('shows nothing with no club, and says so when the clubs could not be read', async () => {
+    clubs = [];
+    const view = render(chat());
+    await act(async () => {});
+    expect(view.container.innerHTML).toBe('');
+    view.unmount();
+    clubsFail = true;
+    render(chat());
+    await screen.findByText('Chip Transfers Could Not Be Checked.');
+    clubsFail = false;
+    clubs = [kings];
+    fireEvent.click(screen.getByText('Retry'));
+    await screen.findByText('Send Chips');
+  });
+
+  it('takes the buttons away once the club is no longer offered', async () => {
+    render(chat());
+    await screen.findByText('0 Chips');
+    approved = false;
+    clubs = [];
+    fireEvent.click(screen.getByTitle('Refresh KINGS CLUB Balance'));
+    await waitFor(() => expect(screen.queryByText('Send Chips')).toBeNull());
+  });
+
+  it('keeps the older note on a KINGS CLUB move, so a saved retry still matches', async () => {
+    chips = 20;
+    render(chat());
+    fireEvent.click(await screen.findByText('Claim Back'));
+    fireEvent.change(await screen.findByLabelText('Amount'), { target: { value: '5' } });
+    fireEvent.click(screen.getByText('Confirm Claim Back'));
+    await screen.findByText(/5 Chips Claimed Back/);
+    expect(writes[0]).toMatchObject({ p_reason: 'Kings Club Messenger' });
+  });
+});
+
+describe('an agent', () => {
+  const mine = (n: number, remaining: number, destination = 'player_wallet', to = recipient) => ({
+    transaction_id: `5000000${n}-0000-4000-8000-000000000005`,
+    to_user_id: to,
+    remaining,
+    destination,
+  });
+  beforeEach(() => {
+    clubs = [{ ...alone, role: 'agent' }];
+    chips = 30;
+  });
+
+  it('sends from his own wallets and is never shown the bank', async () => {
+    render(chat());
+    fireEvent.click(await screen.findByText('Send Chips'));
+    const from = (await screen.findByRole('combobox', { name: /Send From/ })) as HTMLSelectElement;
+    expect(from.value).toBe('agent_wallet');
+    expect(Array.from(from.options, (o) => o.value)).toEqual([
+      'agent_wallet',
+      'promo_wallet',
+      'player_wallet',
+    ]);
+  });
+
+  it('takes back one of his own recent sends to this person, up to what is left of it', async () => {
+    sends = [mine(1, 7), mine(2, 3, 'agent_wallet'), mine(3, 50, 'player_wallet', viewer)];
+    answer = {
+      data: {
+        success: true,
+        transaction_id: viewer,
+        amount: 7,
+        source: 'player_wallet',
+        destination: 'agent_wallet',
+        credit_repaid: 2,
+        returned_amount: 5,
+        holder_balance_after: 1,
+        destination_balance_after: 1,
+      },
+    };
+    render(chat());
+    fireEvent.click(await screen.findByText('Claim Back'));
+    const which = (await screen.findByRole('combobox', { name: /Your Send/ })) as HTMLSelectElement;
+    expect(Array.from(which.options, (o) => o.textContent)).toEqual([
+      '7 · Player Wallet',
+      '3 · Agent Wallet',
+    ]);
+    const confirm = screen.getByText('Confirm Claim Back') as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '7.01' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '7' } });
+    fireEvent.click(confirm);
+    await screen.findByText(/7 Chips Claimed Back · Alone · Player Wallet → My Agent Wallet/);
+    expect(writes).toEqual([
+      expect.objectContaining({
+        p_transaction_id: mine(1, 7).transaction_id,
+        p_source: 'player_wallet',
+        p_destination: 'agent_wallet',
+      }),
+    ]);
+  });
+
+  it('is told plainly when there is nothing to take back', async () => {
+    render(chat());
+    fireEvent.click(await screen.findByText('Claim Back'));
+    await screen.findByText(/No Chips To Take Back/);
+    expect(screen.queryByLabelText('Amount')).toBeNull();
+    expect(screen.queryByText('Confirm Claim Back')).toBeNull();
+  });
+});
+
+it.each([
+  [
+    { data: { success: false, error: 'That Member Is Not In Your Downline' } },
+    /Not In Your Downline/,
+  ],
+  [
+    { error: { code: '55000', message: 'CLUB_RETIRED: this club is read-only' } },
+    /This Club Is Closed/,
+  ],
+  [{ error: { code: '55006', message: 'PLATFORM_FROZEN: x' } }, /Short Maintenance Break/],
+  [{ error: { code: '55006', message: 'SETTLEMENT_FROZEN: x' } }, /Closing Its Books/],
+  [{ error: { code: '42501', message: 'MEMBERSHIP_DEPARTED: x' } }, /Has Left This Club/],
+])('says why the server refused: %j', async (reply, words) => {
+  answer = reply;
+  render(chat());
+  fireEvent.click(await screen.findByText('Send Chips'));
+  fireEvent.change(await screen.findByLabelText('Amount'), { target: { value: '1' } });
+  fireEvent.click(screen.getByText('Confirm Transfer'));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toMatch(words);
+  expect(alert.textContent).toMatch(/^Transfer Declined\./);
+  expect(screen.queryByText('Retry Same Transfer')).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+it('keeps the same request when it is not known what happened', async () => {
+  answer = { error: { message: 'Failed to fetch' } };
+  render(chat());
+  fireEvent.click(await screen.findByText('Send Chips'));
+  fireEvent.change(await screen.findByLabelText('Amount'), { target: { value: '1' } });
+  fireEvent.click(screen.getByText('Confirm Transfer'));
+  fireEvent.click(await screen.findByText('Retry Same Transfer'));
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[0]).toEqual(writes[1]);
 });
