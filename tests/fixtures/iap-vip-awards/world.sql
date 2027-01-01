@@ -46,15 +46,16 @@ CREATE TABLE financial_alerts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), se
   resolved boolean NOT NULL DEFAULT false, resolved_at timestamptz, resolution text);
 CREATE TABLE incidents (rule text, severity text, user_id uuid);
 CREATE TABLE diamond_transactions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, amount numeric, transaction_type text,
-  reference_id text UNIQUE, metadata jsonb, issuance_class text);
+  reference_id text UNIQUE, metadata jsonb, issuance_class text, day int);
 CREATE TABLE promo_payments (op_id uuid PRIMARY KEY, user_id uuid, club_id uuid, amount numeric, description text);
 CREATE TABLE stripe_webhook_events (stripe_invoice_id text, processing_status text, completed_at timestamptz, locked_at timestamptz);
 CREATE TABLE clubs (id uuid PRIMARY KEY, name text);
 CREATE TABLE union_clubs (union_id uuid, club_id uuid);
 CREATE TABLE club_members (club_id uuid, user_id uuid, role text DEFAULT 'member', is_active boolean DEFAULT true, status text DEFAULT 'active',
   membership_lifecycle_status text DEFAULT 'active', joined_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now());
-CREATE TABLE switches (frozen boolean NOT NULL, fund_short boolean NOT NULL, mint_refused boolean NOT NULL);
-INSERT INTO switches VALUES (false, false, false);
+-- `day` stands for the Chicago date, so a test can put two payments on one day or on two.
+CREATE TABLE switches (frozen boolean NOT NULL, fund_short boolean NOT NULL, mint_refused boolean NOT NULL, day int NOT NULL);
+INSERT INTO switches VALUES (false, false, false, 1);
 INSERT INTO clubs VALUES ('c1000000-0000-4000-8000-000000000001', 'Kings Club');
 INSERT INTO union_clubs VALUES ('fade0000-0000-0000-0000-000000000001', 'c1000000-0000-4000-8000-000000000001');
 
@@ -70,8 +71,8 @@ CREATE FUNCTION fn_ca_diamond_incident(p_rule text, p_severity text, p_user uuid
   RETURNS void LANGUAGE sql AS $$ INSERT INTO public.incidents VALUES (p_rule, p_severity, p_user) $$;
 CREATE FUNCTION issue(p_user uuid, p_amount numeric, p_type text, p_ref text, p_class text, p_meta jsonb) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  INSERT INTO public.diamond_transactions(user_id, amount, transaction_type, reference_id, metadata, issuance_class)
-    VALUES (p_user, p_amount, p_type, p_ref, p_meta, p_class) ON CONFLICT (reference_id) DO NOTHING;
+  INSERT INTO public.diamond_transactions(user_id, amount, transaction_type, reference_id, metadata, issuance_class, day)
+    VALUES (p_user, p_amount, p_type, p_ref, p_meta, p_class, (SELECT day FROM public.switches)) ON CONFLICT (reference_id) DO NOTHING;
   IF FOUND THEN UPDATE public.profiles SET diamonds = diamonds + p_amount WHERE id = p_user; END IF;
 END $$;
 CREATE FUNCTION fn_ca_mint(p_asset text, p_destination text, p_target_id uuid, p_amount numeric, p_reason text, p_op_id text, p_class text)
@@ -80,6 +81,10 @@ CREATE FUNCTION fn_ca_mint(p_asset text, p_destination text, p_target_id uuid, p
     PERFORM public.issue(p_target_id, p_amount, 'mint', p_op_id, p_class, '{}'); RETURN '{"ok":true}'; END $$;
 CREATE FUNCTION award_diamonds_v2(p_user_id uuid, p_action_key text, p_reference_id text, p_target_id text, p_metadata jsonb)
   RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN
+    -- diamond_reward_catalog: vip_stipend, max_per_day 1. Production asks this before it asks for a duplicate.
+    IF EXISTS (SELECT 1 FROM public.diamond_transactions t, public.switches d
+                WHERE t.user_id = p_user_id AND t.transaction_type = p_action_key AND t.day = d.day) THEN
+      RETURN '{"success":false,"awarded":0,"reason":"action_limit","capped":true}'; END IF;
     PERFORM public.issue(p_user_id, 500, p_action_key, p_reference_id, 'promotional', p_metadata); RETURN '{"success":true}'; END $$;
 CREATE FUNCTION fn_promo_disburse(p_from text, p_from_id uuid, p_to text, p_to_id uuid, p_amount numeric, p_description text, p_club uuid, p_op uuid)
   RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN

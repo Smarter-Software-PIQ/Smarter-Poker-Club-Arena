@@ -62,8 +62,46 @@ function event(user: string, month: number, more: Record<string, unknown> = {}) 
     ...more,
   };
 }
-const settle = (s: PromoStory, e: object) =>
-  JSON.parse(s.play(`SELECT fn_iap_settle_event($e$${JSON.stringify(e)}$e$::jsonb);`));
+/** The store delivers one event, on a day of its own unless the test says it is still the same day. */
+const settle = (s: PromoStory, e: object, sameDay = false) =>
+  JSON.parse(
+    s.play(`${sameDay ? '' : 'UPDATE switches SET day = day + 1;'}
+      SELECT fn_iap_settle_event($e$${JSON.stringify(e)}$e$::jsonb);`)
+  );
+const refund = (user: string, month: number, more: Record<string, unknown> = {}) =>
+  event(user, month, {
+    id: `refund-${user.slice(-4)}-${month}`,
+    type: 'CANCELLATION',
+    cancel_reason: 'CUSTOMER_SUPPORT',
+    price: '-19.87',
+    ...more,
+  });
+const refundReversed = (user: string, month: number) =>
+  event(user, month, {
+    id: `back-${user.slice(-4)}-${month}`,
+    type: 'REFUND_REVERSED',
+    price: '0',
+  });
+const joinClub = (s: PromoStory, user: string) =>
+  s.play(
+    `INSERT INTO club_members(club_id, user_id) VALUES ('c1000000-0000-4000-8000-000000000001', '${user}');`
+  );
+/** The website's daily retry: the row's own ids, as vipRenewalChipRedrive.mjs sends them. */
+const dailyRetry = (s: PromoStory, user: string) =>
+  s.play(`UPDATE switches SET day = day + 1;
+    SELECT COALESCE(jsonb_agg(fn_sp_vip_renewal_promo_award(user_id, stripe_subscription_id, stripe_invoice_id, amount_paid_cents, paid_at)), '[]')
+      FROM vip_renewal_promo_awards WHERE user_id = '${user}' AND reversed_at IS NULL
+       AND status IN ('failed', 'frozen', 'no_union_club', 'chip_dumping_disqualified');`);
+const alerts = (s: PromoStory, user: string) =>
+  s.play(
+    `SELECT COALESCE(string_agg(source, ',' ORDER BY source), '') FROM financial_alerts WHERE NOT resolved AND context ->> 'user_id' = '${user}';`
+  );
+const membership = (s: PromoStory, user: string) =>
+  JSON.parse(
+    s.play(`SELECT COALESCE((SELECT jsonb_build_object('sub', stripe_subscription_id, 'status', status,
+    'start', round(extract(epoch FROM current_period_start) * 1000), 'end', round(extract(epoch FROM current_period_end) * 1000))
+    FROM vip_subscriptions WHERE user_id = '${user}'), 'null');`)
+  );
 
 /** What the player holds: Diamonds and the class they were issued under, promo chips, purchase lots. */
 const holds = (s: PromoStory, user: string) =>
@@ -279,6 +317,182 @@ describe('after the migration', () => {
       )
     ).toMatchObject({ success: false, status: 'payment_reversed' });
     expect(holds(s, user)).toMatchObject({ chips: 0 });
+  });
+
+  it('a refund that arrives before its purchase is remembered, for the first month and for a renewal', () => {
+    const user = player(s);
+    settle(s, refund(user, 0));
+    expect(settle(s, event(user, 0))).toMatchObject({
+      success: true,
+      award: { status: 'payment_reversed' },
+    });
+    settle(s, refund(user, 1));
+    expect(settle(s, event(user, 1))).toMatchObject({
+      success: true,
+      award: { status: 'payment_reversed' },
+    });
+    expect(holds(s, user)).toEqual({ ...months(0), vip: true });
+    expect(incidents(s, user)).not.toContain('IAP:vip_month_not_awarded');
+    // Nobody can ask the award doors for it either.
+    expect(
+      JSON.parse(
+        s.play(`SELECT fn_sp_vip_renewal_promo_award('${user}', 'iap:${event(user, 1).original_transaction_id}',
+      'iap:${event(user, 1).transaction_id}', 2000, to_timestamp(${event(user, 1).purchased_at_ms} / 1000.0));`)
+      ).status
+    ).toBe('payment_reversed');
+    settle(s, event(user, 2));
+    expect(holds(s, user)).toEqual(months(1));
+  });
+
+  it('a refund the store takes back ends the hold, and what it held back is given', () => {
+    const user = player(s, false);
+    settle(s, event(user, 1));
+    settle(s, refund(user, 1));
+    joinClub(s, user);
+    expect(dailyRetry(s, user)).toBe('[]');
+    expect(alerts(s, user)).toBe('vip_promo_reversal');
+    expect(settle(s, refundReversed(user, 1))).toMatchObject({
+      success: true,
+      refund_lifted: true,
+      award: { status: 'awarded' },
+    });
+    expect(holds(s, user)).toEqual(months(1));
+    expect(alerts(s, user)).toBe('');
+    expect(settle(s, refundReversed(user, 1)).duplicate).toBe(true);
+    // Refund first, taken back, and only then the purchase: it is a paid month.
+    settle(s, refund(user, 2));
+    settle(s, refundReversed(user, 2));
+    settle(s, event(user, 2));
+    expect(holds(s, user)).toEqual(months(2));
+    // Refunded again after that, it is held again.
+    settle(s, refund(user, 2, { id: `again-${user}` }));
+    expect(alerts(s, user)).toBe('vip_promo_reversal');
+  });
+
+  it('a card refund still never comes back', () => {
+    const user = player(s);
+    const undo = (event: string) =>
+      s.play(`SELECT fn_sp_vip_promo_payment_reversed('in_9', 'sub_9', '${event}', 'ch_9');`);
+    s.play(`INSERT INTO vip_subscriptions(user_id, stripe_subscription_id, tier, status, price_usd, current_period_start, current_period_end)
+      VALUES ('${user}', 'sub_9', 'monthly', 'active', 20, now() - interval '1 day', now() + interval '29 days');`);
+    undo('charge.refunded');
+    undo('charge.dispute.closed:won');
+    expect(alerts(s, user)).toBe('vip_promo_reversal');
+    expect(() => undo('store.refund_reversed')).toThrow(/Invalid VIP reversal/);
+  });
+
+  it('an event sent again for its award leaves the membership as later events made it', () => {
+    const user = player(s);
+    settle(s, event(user, 0));
+    s.play('UPDATE switches SET frozen = true;');
+    settle(s, event(user, 1));
+    s.play('UPDATE switches SET frozen = false;');
+    settle(s, event(user, 2));
+    settle(s, event(user, 2, { id: `end-${user}`, type: 'EXPIRATION' }));
+    const after = membership(s, user);
+    expect(after).toMatchObject({ status: 'canceled', start: START + 60 * DAY });
+    expect(settle(s, event(user, 1))).toMatchObject({
+      success: true,
+      tier: 'monthly',
+      award: { status: 'awarded' },
+    });
+    expect(membership(s, user)).toEqual(after);
+    expect(holds(s, user)).toEqual(months(3));
+  });
+
+  it('an event that arrives for the first time after a later one does not put the membership back either', () => {
+    const user = player(s);
+    settle(s, event(user, 0));
+    settle(s, event(user, 2));
+    const after = membership(s, user);
+    expect(settle(s, event(user, 1))).toMatchObject({
+      success: true,
+      award: { status: 'awarded' },
+    });
+    expect(membership(s, user)).toEqual(after);
+    settle(s, event(user, 3));
+    expect(membership(s, user)).toMatchObject({ status: 'active', start: START + 90 * DAY });
+    expect(holds(s, user)).toEqual(months(4));
+  });
+
+  it('a second paid month on one Chicago day waits for the daily retry, and alarms nobody', () => {
+    const user = player(s);
+    settle(s, event(user, 1));
+    expect(settle(s, event(user, 2), true)).toMatchObject({
+      success: true,
+      award: { status: 'daily_limit' },
+    });
+    expect(holds(s, user)).toEqual(months(1));
+    expect([alerts(s, user), incidents(s, user)]).toEqual(['', '']);
+    expect(JSON.parse(dailyRetry(s, user))).toMatchObject([
+      { success: true, status: 'awarded', diamonds: 500 },
+    ]);
+    expect(holds(s, user)).toEqual(months(2));
+  });
+
+  it('a subscription the store moves to another account moves with it, and each month pays once', () => {
+    const first = player(s);
+    const second = player(s);
+    settle(s, event(first, 0));
+    const before = s.play(
+      `SELECT is_vip || ' ' || vip_expires_at FROM profiles WHERE id = '${first}';`
+    );
+    const moved = { ...event(first, 1), app_user_id: second };
+    expect(settle(s, moved)).toMatchObject({
+      success: true,
+      moved_from_another_account: true,
+      award: { status: 'awarded' },
+    });
+    expect(membership(s, second)).toMatchObject({
+      sub: `iap:${moved.original_transaction_id}`,
+      status: 'active',
+    });
+    expect(membership(s, first)).toMatchObject({ sub: null, status: 'canceled' });
+    expect(
+      s.play(`SELECT is_vip || ' ' || vip_expires_at FROM profiles WHERE id = '${first}';`)
+    ).toBe(before);
+    expect([holds(s, first), holds(s, second)]).toEqual([months(1), months(1)]);
+    // The same payment named for the new account is already given.
+    for (const month of [0, 1])
+      expect(
+        settle(s, { ...event(first, month), id: `restore-${second}-${month}`, app_user_id: second })
+          .success
+      ).toBe(true);
+    // An old event of the first account does not take it back.
+    settle(s, event(first, 0, { id: `late-${first}` }));
+    expect(membership(s, second)).toMatchObject({
+      sub: `iap:${moved.original_transaction_id}`,
+      status: 'active',
+      start: START + 30 * DAY,
+    });
+    expect([holds(s, first).diamonds, holds(s, second).diamonds]).toEqual([500, 500]);
+  });
+
+  it('a store payment cannot borrow a card subscription, nor a card payment a store one', () => {
+    const user = player(s);
+    s.play(`INSERT INTO vip_subscriptions(user_id, stripe_subscription_id, tier, status, price_usd, current_period_start, current_period_end)
+      VALUES ('${user}', 'iap:66', 'monthly', 'active', 20, now() - interval '1 day', now() + interval '29 days');`);
+    const ask = (fn: string, sub: string, pay: string, cents: number) =>
+      JSON.parse(s.play(`SELECT ${fn}('${user}', '${sub}', '${pay}', ${cents}, now());`)).status;
+    for (const [sub, pay] of [
+      ['iap:66', 'in_67'],
+      ['sub_66', 'iap:67'],
+    ]) {
+      expect(ask('fn_sp_vip_signup_promo_award', sub, pay, 100), `${sub} ${pay}`).toBe(
+        'invalid_request'
+      );
+      expect(ask('fn_sp_vip_renewal_promo_award', sub, pay, 2000), `${sub} ${pay}`).toBe(
+        'invalid_request'
+      );
+    }
+    for (const ids of [
+      "'in_67', 'iap:66', 'charge.refunded', 'ch_67'",
+      "'iap:67', 'iap:66', 'charge.refunded', 'ch_67'",
+    ])
+      expect(() => s.play(`SELECT fn_sp_vip_promo_payment_reversed(${ids});`)).toThrow(
+        /Invalid VIP reversal/
+      );
+    expect(holds(s, user)).toMatchObject({ diamonds: 0, chips: 0 });
   });
 
   it('switching renewal off is not a refund', () => {

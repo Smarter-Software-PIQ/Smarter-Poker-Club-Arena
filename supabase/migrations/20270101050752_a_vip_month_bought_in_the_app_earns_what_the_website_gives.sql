@@ -22,7 +22,12 @@
 --     rule is filed as IAP:vip_month_not_awarded, never dropped.
 --   * The membership is kept if an award cannot be given; the event then stays open and RevenueCat
 --     sends it again.
---   * A store refund holds the awards exactly as a refunded card payment does.
+--   * A store refund holds the awards exactly as a refunded card payment does, also when it arrives
+--     before its purchase. If the store takes the refund back (REFUND_REVERSED), the hold ends.
+--   * An event sent again redoes only its award: the membership is written once and never put back.
+--   * A subscription the store moves to another account moves with it, and its months pay once.
+--   * A second paid month on one Chicago day waits for the daily retry (the stipend is once a day).
+--   * A store payment proves itself only against a store subscription, never a card one.
 --   * Google Play names a product <product>:<base plan>. Only the product part is looked up.
 --
 -- NOT CHANGED. No VIP product is added to iap_products and no sales switch is touched: a store VIP
@@ -34,7 +39,7 @@
 -- @replaces-md5: public.fn_sp_vip_promo_payment_reversed(text,text,text,text)=208b6c040885a1b6e2d88054d0813af8
 -- @replaces-md5: smarter_private.vip_bind_paid_invoice_term()=6f771b5c16ff0e6c4a5dbad11dc9d8c4
 -- @replaces-md5: public.fn_iap_settle_event(jsonb)=9cad271a4730cb9924c9e2be31f2e4da
--- @live-proof: (SELECT to_regprocedure('smarter_private.iap_vip_paid_month(uuid,text,text)') IS NOT NULL AND md5(pg_get_functiondef('public.fn_iap_settle_event(jsonb)'::regprocedure)) = 'e6ca866f62bedf7adaaba01ecacf28a0' AND NOT EXISTS (SELECT 1 FROM public.iap_products WHERE kind = 'vip'))
+-- @live-proof: (SELECT to_regprocedure('smarter_private.iap_vip_paid_month(uuid,text,text)') IS NOT NULL AND md5(pg_get_functiondef('public.fn_iap_settle_event(jsonb)'::regprocedure)) = 'c319756280247e92ae5bfc42f89c6331' AND NOT EXISTS (SELECT 1 FROM public.iap_products WHERE kind = 'vip'))
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
@@ -58,6 +63,24 @@ ALTER TABLE public.vip_signup_promo_awards VALIDATE CONSTRAINT vip_signup_promo_
 ALTER TABLE public.vip_renewal_promo_awards VALIDATE CONSTRAINT vip_renewal_promo_awards_stripe_invoice_id_check;
 ALTER TABLE public.vip_renewal_promo_awards VALIDATE CONSTRAINT vip_renewal_promo_awards_stripe_subscription_id_check;
 
+-- A store payment whose money went back. Stores may send the refund before the purchase, so this is
+-- asked of the stored events, by transaction, whoever the event named. A later REFUND_REVERSED ends it.
+CREATE FUNCTION smarter_private.iap_vip_refunded(p_payment_id text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.iap_events r
+     WHERE p_payment_id LIKE 'iap:%' AND r.transaction_id = substr(p_payment_id, 5)
+       AND r.environment = 'PRODUCTION' AND r.event_type = 'CANCELLATION'
+       AND upper(r.raw ->> 'cancel_reason') = 'CUSTOMER_SUPPORT'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.iap_events b
+          WHERE b.transaction_id = r.transaction_id AND b.environment = 'PRODUCTION'
+            AND b.event_type = 'REFUND_REVERSED' AND b.received_at >= r.received_at));
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.iap_vip_refunded(text) FROM PUBLIC, anon, authenticated, service_role;
+
 -- THE ONE READER OF A PAID STORE MONTH. What was paid is decided by the kind of period the store
 -- sold, not by the price it reports: a store charges in the buyer's own currency and tier, so the
 -- dollar figure is never exactly 1 or 20. The catalog's own amounts are what the awards record.
@@ -79,6 +102,7 @@ AS $function$
        AND e.product_id = 'poker.smarter.clubarena.vip.monthly'
        -- Free is a price of 0 and a refund is a price below it. An unknown price is not free.
        AND COALESCE(e.raw ->> 'price', '1') ~ '^[0-9]*[.]?[0-9]*[1-9]'
+       AND NOT smarter_private.iap_vip_refunded(p_payment_id)
   )
   SELECT CASE paid.period WHEN 'INTRO' THEN 'signup' ELSE 'renewal' END,
          CASE paid.period WHEN 'INTRO' THEN 100 ELSE 2000 END,
@@ -103,6 +127,9 @@ DECLARE
   v_state text;
   v_error text;
 BEGIN
+  IF smarter_private.iap_vip_refunded(p_payment_id) THEN
+    RETURN jsonb_build_object('settled', true, 'status', 'payment_reversed');
+  END IF;
   SELECT * INTO v_month FROM smarter_private.iap_vip_paid_month(p_user_id, p_subscription_id, p_payment_id);
   IF NOT FOUND THEN
     RETURN jsonb_build_object('settled', true, 'status', 'not_a_paid_month');
@@ -123,7 +150,9 @@ BEGIN
     v_award := jsonb_build_object('status', 'error', 'sqlstate', v_state, 'error', v_error);
   END;
   RETURN v_award || jsonb_build_object('kind', v_month.kind, 'settled',
-    COALESCE(v_award ->> 'status' IN ('payment_reversed', 'already_qualified'), false)
+    -- Held, already given, given to the account that had this payment first, or owed to the daily retry.
+    COALESCE(v_award ->> 'status' IN ('payment_reversed', 'already_qualified', 'invoice_already_used',
+      'invoice_owner_mismatch', 'daily_limit'), false)
     OR COALESCE(CASE WHEN v_month.kind = 'signup'
       THEN v_award ->> 'status' = 'qualified' AND v_award ->> 'diamonds_status' = 'granted'
            AND v_award ->> 'chips_status' <> 'frozen'
@@ -141,11 +170,12 @@ BEGIN
   FOR edit IN
     SELECT * FROM (VALUES
       -- 1. The first month.
-      (1, 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', '56469cca701e5c830d08a5db2889e1b2',
+      (1, 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', 'pre 56469cca701e5c830d08a5db2889e1b2',
        $o$'^sub_[A-Za-z0-9]+$'$o$, $n$'^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
       (2, 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', NULL,
-       $o$'^in_[A-Za-z0-9]+$'$o$, $n$'^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
-      (3, 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', '367f6ce91cac2436329a5664af5b0a86',
+       $o$'^in_[A-Za-z0-9]+$'$o$, $n$'^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'
+     OR (p_stripe_subscription_id LIKE 'iap:%') <> (p_stripe_invoice_id LIKE 'iap:%')$n$),
+      (3, 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', 'post 248f3096a10fa5b719d8b248bd2f3436',
        $o$  IF NOT EXISTS (SELECT 1 FROM public.vip_subscriptions s WHERE s.user_id = p_user_id
      AND s.stripe_subscription_id = p_stripe_subscription_id AND s.tier = 'monthly' AND s.status = 'active') THEN$o$,
        $n$  -- A store month is proved by the store's own event (smarter_private.iap_vip_paid_month).
@@ -155,11 +185,12 @@ BEGIN
      ELSE EXISTS (SELECT 1 FROM public.vip_subscriptions s WHERE s.user_id = p_user_id
      AND s.stripe_subscription_id = p_stripe_subscription_id AND s.tier = 'monthly' AND s.status = 'active') END) THEN$n$),
       -- 2. Every month after it.
-      (4, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', '03f07683a35584dd60a7188562702a14',
+      (4, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', 'pre 03f07683a35584dd60a7188562702a14',
        $o$'^sub_[A-Za-z0-9]+$'$o$, $n$'^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
       (5, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', NULL,
-       $o$'^in_[A-Za-z0-9]+$'$o$, $n$'^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
-      (6, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', 'fa6a7815c7fad0c0df55e3f5fe122efa',
+       $o$'^in_[A-Za-z0-9]+$'$o$, $n$'^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'
+     OR (p_stripe_subscription_id LIKE 'iap:%') <> (p_stripe_invoice_id LIKE 'iap:%')$n$),
+      (6, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', NULL,
        $o$  IF NOT EXISTS (
     SELECT 1 FROM public.vip_subscriptions s
      WHERE s.user_id = p_user_id AND s.stripe_subscription_id = p_stripe_subscription_id$o$,
@@ -171,8 +202,19 @@ BEGIN
     SELECT 1 FROM public.vip_subscriptions s
      WHERE p_stripe_invoice_id NOT LIKE 'iap:%'
        AND s.user_id = p_user_id AND s.stripe_subscription_id = p_stripe_subscription_id$n$),
+      -- The VIP stipend is paid once per Chicago day. A second store month on the same day is owed, not
+      -- lost: it stays on record as unpaid and the daily retry pays it, so nobody is alarmed.
+      (6.1, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', NULL,
+       $o$      IF COALESCE(v_stipend ->> 'reason', '') = 'diamond_issuance_frozen' THEN
+        v_err := 'frozen';$o$,
+       $n$      IF COALESCE(v_stipend ->> 'reason', '') = 'diamond_issuance_frozen' THEN
+        v_err := 'frozen';
+      ELSIF p_stripe_invoice_id LIKE 'iap:%' AND v_stipend ->> 'reason' = 'action_limit' THEN
+        v_err := 'daily_limit';$n$),
+      (6.2, 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', 'post 2f327b57949b49d79dddf9b76d82b6af',
+       $o$    ELSIF v_err <> 'frozen' THEN$o$, $n$    ELSIF v_err NOT IN ('frozen', 'daily_limit') THEN$n$),
       -- 3. The paid month on record, for the retry, the cosmetic and the member's history.
-      (7, 'smarter_private.vip_bind_paid_invoice_term()', '6f771b5c16ff0e6c4a5dbad11dc9d8c4',
+      (7, 'smarter_private.vip_bind_paid_invoice_term()', 'pre 6f771b5c16ff0e6c4a5dbad11dc9d8c4',
        $o$  SELECT * INTO STRICT v_sub FROM public.vip_subscriptions s
    WHERE s.stripe_subscription_id = NEW.stripe_subscription_id
      AND s.user_id = NEW.user_id AND s.status = 'active' FOR SHARE;$o$,
@@ -184,20 +226,75 @@ BEGIN
    WHERE s.stripe_subscription_id = NEW.stripe_subscription_id
      AND s.user_id = NEW.user_id AND s.status = 'active' FOR SHARE;
   END IF;$n$),
-      (8, 'smarter_private.vip_bind_paid_invoice_term()', '7c1ed6e1ece9961a8777549631c16928', NULL, NULL),
+      (8, 'smarter_private.vip_bind_paid_invoice_term()', 'post 7c1ed6e1ece9961a8777549631c16928', NULL, NULL),
       -- 4. A refunded store month holds its awards.
-      (9, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', '208b6c040885a1b6e2d88054d0813af8',
+      (9, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', 'pre 208b6c040885a1b6e2d88054d0813af8',
        $o$'^in_[A-Za-z0-9]+$'$o$, $n$'^(in_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
       (10, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', NULL,
        $o$'^sub_[A-Za-z0-9]+$'$o$, $n$'^(sub_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
-      (11, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', 'e4940259db3c0778fb6510348e25cce3',
-       $o$'^(ch|py)_[A-Za-z0-9]+$'$o$, $n$'^((ch|py)_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'$n$),
+      (11, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', NULL,
+       $o$'^(ch|py)_[A-Za-z0-9]+$'$o$, $n$'^((ch|py)_[A-Za-z0-9]+|iap:[A-Za-z0-9._-]+)$'
+     OR (p_stripe_invoice_id LIKE 'iap:%') <> (p_stripe_subscription_id LIKE 'iap:%')
+     OR (p_stripe_invoice_id LIKE 'iap:%') <> (p_charge_id LIKE 'iap:%')
+     OR (p_event = 'store.refund_reversed' AND p_stripe_invoice_id NOT LIKE 'iap:%')$n$),
+      -- A card refund never comes back. A store's can (REFUND_REVERSED), and then nothing is held.
+      (11.1, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', NULL,
+       $o$       'charge.dispute.funds_reinstated'
+     ) THEN$o$,
+       $n$       'charge.dispute.funds_reinstated',
+       'store.refund_reversed'
+     ) THEN$n$),
+      (11.2, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', NULL,
+       $o$  IF p_event IN ('charge.dispute.closed:won', 'charge.dispute.funds_reinstated') THEN$o$,
+       $n$  IF p_event IN ('charge.dispute.closed:won', 'charge.dispute.funds_reinstated', 'store.refund_reversed') THEN$n$),
+      (11.3, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', NULL,
+       $o$    IF NOT v_refunded AND (NOT v_withdrawn OR v_reinstated) THEN$o$,
+       $n$    IF p_event = 'store.refund_reversed' OR (NOT v_refunded AND (NOT v_withdrawn OR v_reinstated)) THEN$n$),
+      (11.4, 'public.fn_sp_vip_promo_payment_reversed(text,text,text,text)', 'post e350bbb71bbed76bc2be53a4016d0f14',
+       $o$             resolution = 'Stripe dispute won and no money is missing: nothing was refunded, and any withdrawn funds were returned.'$o$,
+       $n$             resolution = CASE WHEN p_event = 'store.refund_reversed' THEN 'The store took its refund back, so the payment stands.'
+               ELSE 'Stripe dispute won and no money is missing: nothing was refunded, and any withdrawn funds were returned.' END$n$),
       -- 5. The store settlement.
-      (12, 'public.fn_iap_settle_event(jsonb)', '9cad271a4730cb9924c9e2be31f2e4da',
+      (12, 'public.fn_iap_settle_event(jsonb)', 'pre 9cad271a4730cb9924c9e2be31f2e4da',
        $o$  v_product_id text := p_event ->> 'product_id';$o$,
        $n$  -- Google Play sends <product>:<base plan>; the whole id stays in iap_events.raw.
   v_product_id text := split_part(p_event ->> 'product_id', ':', 1);
-  v_award      jsonb;$n$),
+  v_award      jsonb;
+  v_keep       boolean := false;
+  v_moved_from uuid;$n$),
+      -- MEMBERSHIP IS WRITTEN ONCE PER EVENT. An event sent again for its award, or one that arrives after
+      -- a later event of the same subscription, must not put the membership back to what it was.
+      (12.1, 'public.fn_iap_settle_event(jsonb)', NULL,
+       $o$      IF v_profile.vip_tier = 'lifetime' THEN
+        v_effective_tier := 'lifetime';$o$,
+       $n$      v_keep := COALESCE(v_evt.result ->> 'membership_applied' = 'true', false) OR EXISTS (
+        SELECT 1 FROM public.vip_subscriptions s
+         WHERE s.stripe_subscription_id = 'iap:' || v_orig_txn
+           AND (s.current_period_end > v_expires
+             OR (s.user_id = v_user_id AND s.current_period_end = v_expires AND s.status = 'canceled')));
+      IF v_keep THEN
+        v_effective_tier := COALESCE(v_evt.result ->> 'tier', v_profile.vip_tier, v_tier);
+      ELSIF v_profile.vip_tier = 'lifetime' THEN
+        v_effective_tier := 'lifetime';$n$),
+      (12.2, 'public.fn_iap_settle_event(jsonb)', NULL,
+       $o$      IF v_has_active_stripe_sub THEN
+        BEGIN$o$,
+       $n$      IF v_keep THEN
+        NULL;
+      ELSIF v_has_active_stripe_sub THEN
+        BEGIN$n$),
+      (12.3, 'public.fn_iap_settle_event(jsonb)', NULL,
+       $o$      ELSE
+        INSERT INTO public.vip_subscriptions (user_id,$o$,
+       $n$      ELSE
+        -- The store moved this subscription to another account. One account holds it: the last one the
+        -- store named. The account that had it keeps the VIP time it paid for, and is not renewed.
+        UPDATE public.vip_subscriptions s
+           SET stripe_subscription_id = NULL, status = 'canceled', canceled_at = COALESCE(s.canceled_at, now()),
+               cancel_reason = 'store_subscription_moved', updated_at = now()
+         WHERE s.stripe_subscription_id = 'iap:' || v_orig_txn AND s.user_id <> v_user_id
+        RETURNING s.user_id INTO v_moved_from;
+        INSERT INTO public.vip_subscriptions (user_id,$n$),
       (13, 'public.fn_iap_settle_event(jsonb)', NULL,
        $o$      v_result := jsonb_build_object(
         'success', true,
@@ -222,28 +319,42 @@ BEGIN
         'tier', v_effective_tier,
         'expires_at', v_expires,
         'stripe_subscription_preserved', v_has_active_stripe_sub,
+        'moved_from_another_account', v_moved_from IS NOT NULL,
         'award', v_award
-      );
-      IF NOT COALESCE((v_award ->> 'settled')::boolean, false) THEN
-        -- The membership stands. The event stays open, so the store's next delivery tries again.
-        v_result := v_result || jsonb_build_object('success', false, 'error',
-          CASE WHEN 'frozen' IN (v_award ->> 'status', v_award ->> 'chips_status') THEN 'frozen' ELSE 'vip_award_failed' END);
-        UPDATE public.iap_events SET processed_at = NULL, locked_at = NULL, result = v_result WHERE event_id = v_event_id;
-        RETURN v_result;
-      END IF;$n$),
-      (14, 'public.fn_iap_settle_event(jsonb)', 'e6ca866f62bedf7adaaba01ecacf28a0',
+      );$n$),
+      (14, 'public.fn_iap_settle_event(jsonb)', NULL,
        $o$      v_result := jsonb_build_object('success', true, 'kind', 'vip', 'cancel_at_period_end', true);$o$,
        $n$      v_result := jsonb_build_object('success', true, 'kind', 'vip', 'cancel_at_period_end', true);
       -- CUSTOMER_SUPPORT is the store giving the money back, so nothing more is owed for it.
       IF v_env = 'PRODUCTION' AND upper(COALESCE(p_event ->> 'cancel_reason', '')) = 'CUSTOMER_SUPPORT' THEN
-        v_result := v_result || jsonb_build_object('refund_held', public.fn_sp_vip_promo_payment_reversed(
-          'iap:' || v_txn, 'iap:' || v_orig_txn, 'charge.refunded', 'iap:' || v_txn));
-      END IF;$n$)
+        v_result := v_result || jsonb_build_object('refund_held', smarter_private.iap_vip_refunded('iap:' || v_txn)
+          AND public.fn_sp_vip_promo_payment_reversed('iap:' || v_txn, 'iap:' || v_orig_txn, 'charge.refunded', 'iap:' || v_txn));
+      END IF;
+    ELSIF v_type = 'REFUND_REVERSED' AND v_env = 'PRODUCTION' THEN
+      -- The money is ours again: the hold ends, and whatever it held back is given now.
+      v_result := jsonb_build_object('success', true, 'kind', 'vip', 'refund_lifted',
+        public.fn_sp_vip_promo_payment_reversed('iap:' || v_txn, 'iap:' || v_orig_txn, 'store.refund_reversed', 'iap:' || v_txn));
+      v_award := smarter_private.iap_vip_month_award(v_user_id, 'iap:' || v_orig_txn, 'iap:' || v_txn);
+      v_result := v_result || jsonb_build_object('award', v_award);$n$),
+      (15, 'public.fn_iap_settle_event(jsonb)', 'post c319756280247e92ae5bfc42f89c6331',
+       $o$  UPDATE public.iap_events SET processed_at = now(), locked_at = NULL, result = v_result WHERE event_id = v_event_id;
+
+  IF COALESCE((v_result ->> 'success')::boolean, false)$o$,
+       $n$  IF v_award IS NOT NULL AND NOT COALESCE((v_award ->> 'settled')::boolean, false) THEN
+    -- The membership stands. The event stays open, so the store's next delivery tries the award again.
+    v_result := v_result || jsonb_build_object('success', false, 'membership_applied', true, 'error',
+      CASE WHEN 'frozen' IN (v_award ->> 'status', v_award ->> 'chips_status') THEN 'frozen' ELSE 'vip_award_failed' END);
+    UPDATE public.iap_events SET processed_at = NULL, locked_at = NULL, result = v_result WHERE event_id = v_event_id;
+    RETURN v_result;
+  END IF;
+  UPDATE public.iap_events SET processed_at = now(), locked_at = NULL, result = v_result WHERE event_id = v_event_id;
+
+  IF COALESCE((v_result ->> 'success')::boolean, false)$n$)
     ) AS e(step, fn, md5, was, becomes) ORDER BY step
   LOOP
     v_body := pg_get_functiondef(edit.fn::regprocedure);
-    -- The first step of a function carries production's body; the last carries the body it must leave.
-    IF edit.md5 IS NOT NULL AND edit.step IN (1, 4, 7, 9, 12) AND md5(v_body) <> edit.md5 THEN
+    -- The first step of a function names production's body ('pre'); the last, the body it must leave.
+    IF edit.md5 LIKE 'pre %' AND 'pre ' || md5(v_body) <> edit.md5 THEN
       RAISE EXCEPTION 'preimage: % changed (md5 %)', edit.fn, md5(v_body);
     END IF;
     IF edit.was IS NOT NULL THEN
@@ -253,19 +364,23 @@ BEGIN
       EXECUTE replace(v_body, edit.was, edit.becomes);
       v_body := pg_get_functiondef(edit.fn::regprocedure);
     END IF;
-    IF edit.step IN (3, 6, 8, 11, 14) AND md5(v_body) <> edit.md5 THEN
+    IF edit.md5 LIKE 'post %' AND 'post ' || md5(v_body) <> edit.md5 THEN
       RAISE EXCEPTION 'postimage: % is not the body that was tested (md5 %)', edit.fn, md5(v_body);
     END IF;
   END LOOP;
 END;
 $patch$;
 
+-- @probe-for: smarter_private.iap_vip_refunded
 -- @probe-for: smarter_private.iap_vip_paid_month
 -- @probe-for: smarter_private.iap_vip_month_award
 DO $probe$
 DECLARE
   v_award jsonb;
 BEGIN
+  IF smarter_private.iap_vip_refunded('iap:probe') THEN
+    RAISE EXCEPTION 'probe: a payment with no store event reads as refunded';
+  END IF;
   -- A month no store event paid for is no month.
   PERFORM FROM smarter_private.iap_vip_paid_month('00000000-0000-0000-0000-000000000000', 'iap:probe', 'iap:probe');
   IF FOUND THEN
@@ -281,7 +396,7 @@ BEGIN
   END IF;
   IF (SELECT bool_or(has_function_privilege(r, f, 'EXECUTE'))
         FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
-             unnest(ARRAY['smarter_private.iap_vip_paid_month(uuid,text,text)',
+             unnest(ARRAY['smarter_private.iap_vip_refunded(text)', 'smarter_private.iap_vip_paid_month(uuid,text,text)',
                           'smarter_private.iap_vip_month_award(uuid,text,text)']) f) THEN
     RAISE EXCEPTION 'probe: a caller outside the settlement can ask for an app VIP award';
   END IF;
