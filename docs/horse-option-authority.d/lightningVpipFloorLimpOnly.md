@@ -1,6 +1,27 @@
 # lightningVpipFloorLimpOnly: authority for the live switch
 
-Owner ruling of 2026-11-18 10:52 America/Chicago and Prime-Time Lightning floor ruling of 2026-12-17 20:49 America/Chicago. Evidence NOT MET for the current source as of 2026-12-20. PR #13693 changed `server/src/engine/HorseLogic.ts`, one of the three files covered by the December 19 grade. The replay rows and source hash below describe `616ecb8a78c6`. A new grade is required before using them to support a new activation. The live switch remains as recorded in audit #296.
+**State: on** (since audit #296, `2026-12-19T15:13:12Z`; `docs/horse-option-switch-state.json`).
+
+**Evidence MET** (re-graded 2026-12-30 on `2d9c3e1944c9` under pre-registered bars `1d3cd8eafb64d918f851c6f0a409a912b0521ce6d8ae6273991716e43706e4cb`, window `2026-12-27 00:00` to `2026-12-30 00:00` America/Chicago; symbol-scoped `Graded-Code` hash `8c93a04e0f3acef9849648a94912a048260cc3d49925a479d74afcc404719b58` verified identical on `2d9c3e1944c9` and current `main`). Owner ruling of 2026-11-18 10:52 America/Chicago and Prime-Time Lightning floor ruling of 2026-12-17 20:49 America/Chicago.
+
+## Re-grade verdict (2026-12-30, verbatim)
+
+```text
+lvf RE-GRADE of lightningVpipFloorLimpOnly (BARS.md): Evidence MET for the current source (pin 2d9c3e1944c9e9af9cce1e063b8ac023f23a3b8a)
+R1 PASS
+R2 PASS
+R3 PASS
+R4 PASS
+W1 PASS
+W2 PASS
+R1 34254 decisions compared, off v row absent: 0 differences (34254 decisions compared: same action, amount, full decision JSON and receipts)
+R2 option acts on 217 decisions at the pin, 217 at the graded source; differ where it acts 0; differ over 678 preflop Lightning decisions 0; receipts pin {"lightning_vpip_floor_limp_only_seen": 588, "lightning_vpip_floor_limp_only_fold_kept": 23, "lightning_vpip_floor_limp_only_limp": 126, "lightning_vpip_floor_limp_only_priced_out": 112}
+R4 6 files, 61 tests, 0 failed
+W1 Horse sittings of 30+ hands ended in the window: 1211, closed vpip_evicted 1 (0.08%)
+W2 counter by day {"2026-12-27": 138108, "2026-12-28": 136779, "2026-12-29": 143966}; row now on; audit rows in the window 0
+REPORTED, no bar: people sittings by close reason [reason, sittings, of 30+ hands, hands] [["system", 9, 0, 63], ["voluntary", 14, 6, 412]]; Horse [["system", 71, 62, 9624], ["voluntary", 1312, 1148, 280525], ["vpip_evicted", 1, 1, 270]]
+REPORTED, no bar: chips are not priced by this job (BARS.md, CHIPS).
+```
 
 ## Historical grade
 
@@ -120,10 +141,10 @@ On 2026-12-18, during the first Prime-Time evening (`17:00-23:00` America/Chicag
 
 Machine-read (README.md, "The Replay row"); a run row is written by the scorer and copied unedited.
 
-- Graded-Code: sha256 64e6d3767083b9ae9d1d8d5758faab56a9916d799395d5aa997076b31db45138; files server/src/engine/HorseLogic.ts, server/src/lightning/LightningHorseVpipLedger.ts, server/src/lightning/LightningHandHost.ts; graded 2026-12-19 on 616ecb8a78c6
-- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3280; unjudged 0; set HVH48-A-plo5-lightning; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3280 of 3280
-- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3763; unjudged 0; set HVH48-B-plo45-table; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 3763 of 3884
-- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D-holdem-cash; scorer 6f27c1c445e; source placed verdict-only; arm LVF vs off; replayed 2734 of 3891
+- Graded-Code: sha256 8c93a04e0f3acef9849648a94912a048260cc3d49925a479d74afcc404719b58; files server/src/engine/HorseLogic.ts#LIGHTNING_POOL_VPIP_LIMP_CUSHION_HANDS, server/src/engine/HorseLogic.ts#lightningVpipFloorLimpOnlyInputs, server/src/lightning/LightningHorseVpipLedger.ts, server/src/lightning/LightningHandHost.ts#LightningHandHost.horseVpipFloorFor, server/src/lightning/LightningHandHost.ts#LightningHandHost.recordVpipHand, server/src/lightning/LightningHandHost.ts#LightningHandHost.evaluatePoolVpipFloor; graded 2026-12-30 on 2d9c3e1944c9
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3280; unjudged 0; set HVH48-A-plo5-lightning; scorer e04be4d522e; source placed verdict-only; arm LVF vs off; replayed 3280 of 3280; memory off
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 3763; unjudged 0; set HVH48-B-plo45-table; scorer e04be4d522e; source placed verdict-only; arm LVF vs off; replayed 3763 of 3884; memory off
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D-holdem-cash; scorer e04be4d522e; source placed verdict-only; arm LVF vs off; replayed 2734 of 3891; memory off
 
 What the rows mean (2026-12-19): replayed from stored public `hand_history` nodes against today's live switch set (`docs/horse-option-switch-state.json`), `0` of `9,777` audited decisions change (`0` newly wrong, `0` illegal, `0` refused). Stored public `hand_history` nodes do not carry the in-memory `LightningHorseVpipLedger` sitting counter (`gameState.lightningVpipFloor`), and sets B and D confirm zero leakage onto non-Lightning cash tables; the live Lightning sitting behaviour is proved by `server/src/lightning/aLightningHorseHeldToThePoolFloorIsNeverEvicted.law.test.ts` (`0/100` NLH and `0/100` PLO4 evictions across 100 150-hand sittings).
 
