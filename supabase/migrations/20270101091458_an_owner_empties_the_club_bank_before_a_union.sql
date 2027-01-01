@@ -578,6 +578,7 @@ END
 $after$;
 
 -- @probe-for: public.fn_club_union_join_blockers
+-- @probe-for: smarter_private.club_bank_emptying_reason
 -- @probe-for: public.fn_club_bank_emptying_state
 -- @probe-for: public.fn_club_empties_its_bank
 -- A caller nobody signed in as is answered and moves nothing.
@@ -591,6 +592,9 @@ BEGIN
   r := public.fn_club_empties_its_bank(gen_random_uuid(), 'Nobody', 1, gen_random_uuid());
   IF r->>'error' IS DISTINCT FROM 'Authentication Required' THEN
     RAISE EXCEPTION 'CLUB_BANK_PROBE: %', r;
+  END IF;
+  IF smarter_private.club_bank_emptying_reason(gen_random_uuid()) IS NULL THEN
+    RAISE EXCEPTION 'CLUB_BANK_PROBE_NO_REASON_FOR_NO_CLUB';
   END IF;
   BEGIN
     PERFORM public.fn_club_bank_emptying_state(gen_random_uuid());
