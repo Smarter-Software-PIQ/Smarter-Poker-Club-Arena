@@ -14,6 +14,7 @@ import {
   type CustomizationCertificationEnvironment,
   type TemporaryCustomizationAccount,
 } from './support/temporaryCustomizationAccount';
+import { createPasswordGrantFetch } from './support/passwordGrantSession';
 
 const CERTIFICATION_ENABLED = process.env.DAILY_MISSIONS_CERTIFICATION === '1';
 const RESPONSE_LOSS_MUTATION_DIAMONDS = 37;
@@ -911,6 +912,7 @@ test.describe('Daily Missions Database Settlement Certification', () => {
       // recalculation cannot make the tabs bump and reload one another.
       const secondTabClient = createClient(environment.supabaseUrl, environment.publishableKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: createPasswordGrantFetch() },
       });
       const { error: secondTabSignInError } = await secondTabClient.auth.signInWithPassword({
         email: account.email,
