@@ -17,6 +17,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { newestFunctionText } from './helpers/newestFunctionText';
 import { PromoStory } from './helpers/promoStory';
 
 const fixture = (name: string) =>
@@ -659,6 +660,11 @@ describe('every unlock is counted again from the raw fees', () => {
         `select md5(pg_get_functiondef('fn_ca_promo_recount_unlocks(integer)'::regprocedure));`
       );
       swapRule();
+      s.play(
+        `create table if not exists ca_drift_incidents();
+        alter table ca_drift_incidents add column if not exists source text, add column if not exists metadata jsonb, add column if not exists last_seen_at timestamptz;
+        ${newestFunctionText('ca_money_finding_read')};`
+      );
     });
     afterAll(() => {
       s.migrate('_a_promo_recount_rule_gap_is_not_a_money_loss.sql');
@@ -727,8 +733,16 @@ describe('every unlock is counted again from the raw fees', () => {
       expect(s.wallet(who).promo).toBe(0);
       expect(recount()).toEqual({ checked: 1, short: 1 });
       expect(filed(who)).toBe(`promo_job:unlock_recount ledger_imbalance critical ${short}`);
+      expect(secondReading(who)).toEqual({ state: 'stands', amount: Number(short) });
     });
 
+    /* THE OWNER'S DOOR READS IT AGAIN (20270101214947). On December 30 it could not, and 7.44
+       chips that were never missing were sent at once. */
+    const secondReading = (who: string) =>
+      JSON.parse(
+        s.play(`select smarter_private.ca_money_finding_read(jsonb_populate_record(null::ca_drift_incidents,
+          jsonb_build_object('source','promo_job:unlock_recount','metadata',metadata))) from lab_incidents where member=lu('${who}');`)
+      );
     it('files the critical when the comparison itself cannot be made', () => {
       story('blind', 32.56, spin('blind', 'blind-spin', 7.44, 7.44));
       s.play(
@@ -742,6 +756,26 @@ describe('every unlock is counted again from the raw fees', () => {
       expect(
         s.play(`select metadata->>'comparison_error' from lab_incidents where member=lu('blind');`)
       ).toContain('fn_ca_promo_fee_events');
+      // Read again, the comparison can be made: the fee is on its record and no chips are missing.
+      expect(secondReading('blind')).toMatchObject({
+        state: 'stands',
+        amount: 0,
+        why: expect.stringContaining('on a raw record'),
+      });
+      // Once the recount's own rule counts the fee there is nothing left to find.
+      swapRule(true);
+      expect(secondReading('blind')).toEqual({ state: 'gone' });
+      swapRule();
+    });
+
+    it('a recount that reads another way is not read again: the finding is sent', () => {
+      s.play(
+        `alter function fn_ca_promo_recount_unlocks(integer) rename to l_recount_away;
+         create function fn_ca_promo_recount_unlocks(integer) returns jsonb language sql as $$select '{}'::jsonb$$;`
+      );
+      expect(secondReading('blind')).toMatchObject({ state: 'unreadable' });
+      s.play(`drop function fn_ca_promo_recount_unlocks(integer);
+        alter function l_recount_away(integer) rename to fn_ca_promo_recount_unlocks;`);
     });
   });
 
