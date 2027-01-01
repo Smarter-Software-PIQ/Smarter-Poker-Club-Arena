@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { GameServer } from '../GameServer.js';
 import { createRouter } from '../router.js';
 import { STALL_WATCH_FAMILIES, stallWatchExposition } from './stallWatchExposition.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 /**
  * The database stall watch reads /metrics/stall-watch every ten seconds
@@ -82,7 +84,6 @@ describe('GET /metrics/stall-watch', () => {
     const named = samples(page, 'poker_table_ms_since_progress');
     expect(named).toHaveLength(2);
     expect(named[0]).toMatch(/table_id="dead",paused="0"\} 95000$/);
-    vi.restoreAllMocks();
   });
 
   it('names stalled tables worst first, capped, with the uncapped count beside them', () => {
