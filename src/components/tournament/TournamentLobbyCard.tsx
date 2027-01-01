@@ -63,6 +63,7 @@ import { useAppNavigate } from '../../context/InTabLobbyContext';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useEntryFreeze } from '../../hooks/useEntryFreeze';
+import { formatCardStartTime } from '../lobby/cardStartTime';
 import styles from './TournamentLobbyCard.module.css';
 import { reportError } from '../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
@@ -595,6 +596,11 @@ function TournamentLobbyCardInner({
     setLateRegActive(next.active);
     setLateRegCountdown(next.label);
   };
+
+  /* Evaluated on every render (the countdown re-renders the card each second),
+     so a player who changes time zone reads the new local time at once. */
+  const localStart = formatCardStartTime(tournament.startsAt, Date.now());
+  const startsLabel = localStart ? `Starts ${localStart}` : 'Starts In';
 
   const handleRegister = async () => {
     if (
@@ -1308,7 +1314,9 @@ function TournamentLobbyCardInner({
             tournament.status === 'registering' &&
             countdown && (
               <div className={styles.row}>
-                <span className="sc-label sc-ink--blue">Starts In</span>
+                {/* The label says when, in the viewer's current time zone, over
+                    the countdown (owner, 2027-01-01; cardStartTime.ts). */}
+                <span className="sc-label sc-ink--blue">{startsLabel}</span>
                 <span
                   className={`${styles.value} ${isCountdownCritical ? 'sc-ink--gold' : 'sc-ink--silver'}`}
                 >

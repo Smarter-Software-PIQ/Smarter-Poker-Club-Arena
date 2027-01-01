@@ -132,7 +132,7 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
       { file: 'src/pages/UnionDashboardPage.tsx' },
       { file: 'src/components/gameplay/PlayerNotesPanel.tsx' },
       { file: 'src/pages/NotificationsPage.tsx' },
-      { file: 'src/components/customization/AvatarGallery.tsx' },
+      { file: 'src/components/customization/AvatarHead.tsx' },
       { file: 'src/components/modals/CompleteProfileModal.tsx' },
     ];
 

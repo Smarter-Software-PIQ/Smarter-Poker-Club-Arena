@@ -6,7 +6,14 @@ import { KINGS_CLUB_UUID } from '../lib/constants';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { unionEcoSettingsPatch } from '../utils/unionEco';
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
-import { getTournamentEntryCapacity } from '../utils/tournamentPresentation';
+import {
+  getTournamentEntryCapacity,
+  tournamentStartsWhenFull,
+} from '../utils/tournamentPresentation';
+import {
+  sortFinishedTournamentsNewestFirst,
+  sortTournamentsByStart,
+} from '../lib/tournamentStartOrder';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  CLUB ENGINE — Union Detail Page
@@ -97,8 +104,11 @@ interface FinancialSummary {
 // MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/* The last eleven columns decide whether late registration is open
+   (TOURNAMENT_ENTRY_WINDOW_COLUMN_LIST), so a running event that can still be
+   entered is placed on top (src/lib/tournamentStartOrder.ts). */
 const UNION_TOURNAMENTS_SELECT =
-  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, game_type, tournament_type, guaranteed_prize, clubs(name)';
+  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, game_type, tournament_type, guaranteed_prize, clubs(name), current_level, late_reg_levels, rebuy_levels, late_reg_mins, started_at, prize_pool_finalized, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at';
 const UNION_TOURNAMENTS_LIMIT = 200;
 const UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT = 50;
 const UNION_ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'ANNOUNCED', 'RUNNING'] as const;
@@ -110,12 +120,6 @@ const UNION_TOURNAMENT_STATUS_ORDER: Record<string, number> = {
   COMPLETED: 3,
   CANCELLED: 4,
 };
-
-function parseTournamentStartTimeMs(startTime: string | null | undefined): number | null {
-  if (!startTime) return null;
-  const ms = new Date(startTime).getTime();
-  return Number.isFinite(ms) ? ms : null;
-}
 
 export async function fetchUnionTournaments(
   unionId: string,
@@ -161,20 +165,20 @@ export async function fetchUnionTournaments(
     return true;
   });
 
-  combined.sort((a: Tournament, b: Tournament) => {
-    const aOrder = UNION_TOURNAMENT_STATUS_ORDER[a.status] ?? 5;
-    const bOrder = UNION_TOURNAMENT_STATUS_ORDER[b.status] ?? 5;
-    if (aOrder !== bOrder) return aOrder - bOrder;
-    const aMs = parseTournamentStartTimeMs(a.start_time);
-    const bMs = parseTournamentStartTimeMs(b.start_time);
-    if (aMs === null && bMs === null) return 0;
-    if (aMs === null) return 1;
-    if (bMs === null) return -1;
-    return aOrder <= 2 ? aMs - bMs : bMs - aMs;
-  });
+  /* The shared start order (owner 2027-01-01, src/lib/tournamentStartOrder.ts):
+     late registration open on top, then strictly by start time, name, id;
+     closed running events below; finished ones last, newest first. Equal
+     starts used to compare 0 and keep the order the two reads returned. */
+  const orderNow = Date.now();
+  const active = combined.filter((t) => (UNION_TOURNAMENT_STATUS_ORDER[t.status] ?? 5) <= 2);
+  const finished = combined.filter((t) => (UNION_TOURNAMENT_STATUS_ORDER[t.status] ?? 5) > 2);
+  const ordered = [
+    ...sortTournamentsByStart(active, orderNow, tournamentStartsWhenFull),
+    ...sortFinishedTournamentsNewestFirst(finished),
+  ];
 
   return {
-    tournaments: combined,
+    tournaments: ordered,
     activeError: activeRes.error ?? null,
     closedError: closedRes.error ?? null,
   };

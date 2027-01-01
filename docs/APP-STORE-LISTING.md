@@ -54,7 +54,7 @@ their club's agent is private and off-platform.
 Diamonds and VIP membership are bought inside the app through the App Store /
 Google Play. Diamonds unlock cosmetics, throwables and table themes; VIP adds
 rabbit hunt, stack in big blinds, offline protection, auto time bank and a
-daily diamond bonus. VIP renews monthly or yearly through your store account
+daily diamond bonus. VIP renews monthly through your store account
 and can be cancelled there at any time.
 
 You must be 18 or older to create an account.
@@ -141,7 +141,7 @@ Notes:
 - Chips are club play credits. Smarter.Poker does not sell, redeem or pay out
   chips and assigns them no monetary value; any arrangement between a member
   and their club's agent is private and off-platform.
-- All purchases (diamonds, a consumable; VIP monthly and yearly, auto-renewing
+- All purchases (diamonds, a consumable; VIP monthly, auto-renewing
   subscriptions) go through the store's own billing. Restore Purchases and
   Manage Subscription are on the Marketplace > VIP Membership tab.
 - Account deletion: Menu > App Settings > Account Data & Closure > Close
