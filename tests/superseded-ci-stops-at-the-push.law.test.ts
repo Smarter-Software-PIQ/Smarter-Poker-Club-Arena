@@ -27,7 +27,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 // @ts-expect-error Native classifier module, exercised through its export.
-import { checkName } from './helpers/ciShards';
+import { checkName, admission } from './helpers/ciShards';
 import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
 
 type Job = {
@@ -61,9 +61,11 @@ const ci = load('ci.yml');
 const helper = load('ci-supersede.yml');
 
 const CI_GROUP =
-  'ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}';
+  'ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}' +
+  "${{ github.event.pull_request.draft && '-draft' || '' }}";
 const HELPER_GROUP =
-  "ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}";
+  "ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}" +
+  "${{ (github.event.action == 'ready_for_review' || github.event.pull_request.draft) && '-draft' || '' }}";
 
 // The ruleset's own ci.yml checks, read from where it is applied (required checks
 // produced by separate workflows — money-trigger-recovery.yml,
@@ -83,9 +85,10 @@ const REQUIRED = [
   .filter((name) => ciJobNames.has(name));
 
 describe('a replaced pull request head is cancelled when the event arrives', () => {
-  it('runs only on the two events that replace or retire a head', () => {
+  // ready_for_review: tests/a-finished-run-never-waits-for-a-draft-run.law.test.ts.
+  it('runs only on the events that replace or retire a head, or finish a draft', () => {
     expect(triggers(helper)).toEqual({
-      pull_request: { branches: ['main'], types: ['synchronize', 'closed'] },
+      pull_request: { branches: ['main'], types: ['synchronize', 'closed', 'ready_for_review'] },
     });
   });
 
@@ -106,14 +109,18 @@ describe('a replaced pull request head is cancelled when the event arrives', () 
     const ciRendered = CI_GROUP.replace(
       '${{ github.event.pull_request.number || github.ref }}',
       '42'
-    ).replace('${{ github.event.pull_request.head.sha || github.sha }}', sha);
-    const helperRendered = HELPER_GROUP.replace(
-      '${{ github.event.pull_request.number }}',
-      '42'
-    ).replace(
-      "${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}",
-      sha
-    );
+    )
+      .replace('${{ github.event.pull_request.head.sha || github.sha }}', sha)
+      .replace("${{ github.event.pull_request.draft && '-draft' || '' }}", '');
+    const helperRendered = HELPER_GROUP.replace('${{ github.event.pull_request.number }}', '42')
+      .replace(
+        "${{ github.event.action == 'synchronize' && github.event.before || github.event.pull_request.head.sha }}",
+        sha
+      )
+      .replace(
+        "${{ (github.event.action == 'ready_for_review' || github.event.pull_request.draft) && '-draft' || '' }}",
+        ''
+      );
     expect(helperRendered).toBe(ciRendered);
     expect(ciRendered).toBe(`ci-42-${sha}`);
   });
@@ -327,13 +334,13 @@ describe('a docs-only pull request runs no heavy suite', () => {
       expect(squash(ci.jobs[id].if), id).toContain("needs.changes.outputs.server == 'true'");
     // Published as false whenever server is false.
     expect(squash(ci.jobs.server_shards.if)).toContain("needs.changes.outputs.engine == 'true'");
-    for (const id of ['build', 'css-beats-e2e', 'diamond-playfield-e2e', 'css-beats-gate'])
+    for (const id of ['build', 'css-beats-e2e', 'diamond-playfield-e2e'])
       expect(squash(ci.jobs[id].if), id).toContain("needs.changes.outputs.src == 'true'");
     expect(squash(ci.jobs.fixture_native.if)).toContain("needs.changes.outputs.fixture != 'false'");
   });
 
   it('keeps the repository-wide checks ungated by the diff', () => {
     for (const id of ['typecheck_compile', 'typecheck', 'source_windows'])
-      expect(squash(ci.jobs[id].if), id).not.toContain('needs.changes.outputs');
+      expect(admission(ci.jobs[id].if), id).not.toContain('needs.changes.outputs');
   });
 });

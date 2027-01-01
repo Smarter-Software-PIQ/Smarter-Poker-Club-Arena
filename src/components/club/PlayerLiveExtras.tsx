@@ -8,7 +8,7 @@ import {
 } from '../../lib/rosterLiveView';
 
 /**
- * The live extras a player card carries above its table strips, and the four
+ * The live extras a player card carries above its table strips, and the three
  * live keys above a player list (2026-12-31). One set of markup for Player
  * Management and the Agent Desk (2027-01-01): both pages print these, so a
  * tag, a roll-up or a key reads and looks the same on each. Dress:
@@ -20,7 +20,7 @@ const chipFigure = (value: number): string =>
 const signedChipFigure = (value: number): string =>
   (value > 0 ? '+' : value < 0 ? '-' : '') + chipFigure(Math.abs(value));
 
-/** The card's Needs Attention tags (src/lib/rosterAttention.ts). */
+/** The card's own tags (src/lib/rosterAttention.ts). */
 export function PlayerAttentionTags({ flags }: { flags: readonly AttentionFlag[] }) {
   if (flags.length === 0) return null;
   return (
@@ -62,8 +62,8 @@ export function PlayerCashRollup({ rollup }: { rollup: CashRollup }) {
 }
 
 /**
- * The four live keys with their counts: At Cash, In Tournaments, Browsing,
- * Needs Attention. A key with nobody behind it is off unless it is the one
+ * The three live keys with their counts: At Cash, In Tournaments, Browsing.
+ * A key with nobody behind it is off unless it is the one
  * pressed; a second tap on the pressed key clears it.
  */
 export function PlayerLiveKeys({
@@ -84,7 +84,6 @@ export function PlayerLiveKeys({
           key={value}
           type="button"
           data-live-key={value}
-          data-flagged={value === 'attention' && counts.attention > 0 ? '' : undefined}
           disabled={disabled || (counts[value] === 0 && active !== value)}
           aria-pressed={active === value}
           aria-label={`${LIVE_FILTER_LABEL[value]}, ${counts[value].toLocaleString()}`}

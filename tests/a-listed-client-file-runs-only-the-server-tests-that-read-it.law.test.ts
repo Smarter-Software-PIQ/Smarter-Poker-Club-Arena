@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { admission } from './helpers/ciShards';
 import {
   classifyChangedPaths,
   engineSuiteChanged,
@@ -362,7 +363,7 @@ describe('the required Server Engine check', () => {
 
   it('waits for the listed job and reads its result', () => {
     expect(gate.needs).toContain('server_listed_client_tests');
-    expect(gate.if).toBe('always()');
+    expect(admission(gate.if)).toBe('always()');
     expect(suites.env.LISTED_RESULT).toBe('${{ needs.server_listed_client_tests.result }}');
     expect(suites.env.LISTED_ONLY).toBe('${{ needs.changes.outputs.listed_client_only }}');
   });
