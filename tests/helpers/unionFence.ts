@@ -83,6 +83,7 @@ const TABLES = `
     pre_to_balance numeric, post_to_balance numeric, metadata jsonb);`;
 
 const NEIGHBOURS = `
+  create table smarter_private.club_horse_visits(club_id uuid, horse_id uuid, status text);
   create function smarter_private.club_rake_recorded(uuid, uuid, timestamptz, timestamptz) returns boolean language sql as 'select false';
   create function smarter_private.club_stands_alone_again(uuid) returns void language sql as 'select';
   create function fn_union_week_start(timestamptz) returns timestamptz language sql as 'select $1';
