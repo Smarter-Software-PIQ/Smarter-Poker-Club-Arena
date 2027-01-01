@@ -179,7 +179,7 @@ describe("a new schedule is written on its owner's own clock", () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-31T00:50:00Z'));
     const rpc = mockRpc();
-    const { container } = render(
+    const { baseElement: container } = render(
       <CreateTournamentModal
         clubId="synthetic-club"
         initialFormat="mtt_freezeout"
@@ -225,7 +225,7 @@ describe('an acknowledged schedule survives a later one-off failure', () => {
       .mockRejectedValueOnce(new Error('One-Off Refused'))
       .mockResolvedValueOnce({ id: 'event' });
     const onSuccess = vi.fn();
-    const { container } = render(
+    const { baseElement: container } = render(
       <CreateTournamentModal
         clubId="synthetic-club"
         initialFormat="mtt_freezeout"

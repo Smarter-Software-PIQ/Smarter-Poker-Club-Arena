@@ -24,6 +24,11 @@ const f = vi.hoisted(() => ({
   whereListener: null as null | ((locations: Map<string, unknown>, show: boolean) => void),
   presenceListener: null as null | ((answer: Map<string, boolean>) => void),
   watchAccess: vi.fn(),
+  trail: vi.fn(),
+}));
+vi.mock('../../src/lib/memberLocationTrail', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/memberLocationTrail')>()),
+  readMemberLocationTrail: f.trail,
 }));
 vi.mock('../../src/services/ClubRosterService', () => ({
   default: { getRosterPage: f.page, getSummary: f.summary, getMembersWinLoss: f.period },
@@ -126,8 +131,9 @@ const at = (page: string, extra: Partial<MemberLocation> = {}): MemberLocation =
 
 beforeEach(() => {
   vi.useFakeTimers();
-  for (const mock of [f.page, f.summary, f.navigate, f.watchAccess, f.toast.error])
+  for (const mock of [f.page, f.summary, f.navigate, f.watchAccess, f.toast.error, f.trail])
     mock.mockReset();
+  f.trail.mockResolvedValue({ showLocations: true, rows: [] });
   f.period.mockResolvedValue(new Map());
   f.seatListener = f.whereListener = f.presenceListener = null;
   sessionStorage.clear();
@@ -313,4 +319,108 @@ it('shows nothing about where anyone is when the club hides locations', async ()
     [...document.querySelectorAll('.member-flags > .player-tag')].map((tag) => tag.textContent)
   ).toEqual(['Stuck']);
   expect(key('Needs Attention')).toHaveAccessibleName('Needs Attention, 1');
+});
+
+/* Page Not Reported (2027-01-01): online, off a table, no page on record. */
+const fayOnline = () =>
+  act(() => {
+    f.presenceListener?.(
+      new Map([
+        ['u-dee', true],
+        ['u-eve', true],
+        ['u-fay', true],
+      ])
+    );
+  });
+const fayStrip = () =>
+  [...document.querySelectorAll('[data-player-card]')]
+    .find((card) => card.querySelector('.member-alias')?.textContent === 'Fay')
+    ?.querySelector('.member-location');
+
+it('says Page Not Reported Yet under a steel lamp for an online member with no page', async () => {
+  await open();
+  goLive();
+  expect(fayStrip()).toBeNull();
+  fayOnline();
+  const strip = fayStrip();
+  expect(strip).toHaveTextContent('Currently Viewing');
+  expect(strip).toHaveTextContent('Page Not Reported Yet');
+  expect(strip).toHaveAttribute('data-idle');
+  expect(strip).toHaveAccessibleName('Currently Viewing Page Not Reported Yet');
+  expect(strip?.tagName).toBe('SPAN');
+});
+
+it('never says Page Not Reported Yet when the club hides locations', async () => {
+  await open();
+  goLive(false);
+  fayOnline();
+  expect(document.querySelector('.member-location')).toBeNull();
+});
+
+it('never says Page Not Reported Yet to a viewer who is listed only a downline', async () => {
+  f.summary.mockResolvedValue({
+    viewer_role: 'agent',
+    capabilities: {
+      can_view_financials: true,
+      can_export: false,
+      can_manage_members: false,
+      can_view_notes: false,
+    },
+    counts: { total: 6, online: 0, seated: 0, agents: 0, admins: 0 },
+    data_version: null,
+    page_size: 80,
+  });
+  await open();
+  goLive();
+  fayOnline();
+  expect(fayStrip()).toBeNull();
+});
+
+/* Activity Trail (2027-01-01): a Trail key beside a location strip and after
+   a Seen line that names a last page. */
+const trailKeys = () =>
+  screen
+    .queryAllByRole('button', { name: /^Activity Trail, / })
+    .map((key) => key.getAttribute('aria-label'));
+
+it('puts a Trail key beside each location strip and opens that member\u2019s trail', async () => {
+  await open();
+  goLive();
+  expect(trailKeys()).toEqual(['Activity Trail, Dee', 'Activity Trail, Eve']);
+  const key = screen.getByRole('button', { name: 'Activity Trail, Eve' });
+  expect(key).toHaveTextContent('Trail');
+  expect(key.closest('.member-where')?.querySelector('.member-location')).not.toBeNull();
+  await act(async () => {
+    fireEvent.click(key);
+  });
+  expect(f.trail).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000043', 'u-eve');
+  expect(screen.getByRole('dialog', { name: 'Activity Trail, Eve' })).toHaveTextContent(
+    'No Pages Recorded In The Last 24 Hours'
+  );
+  // The key opens the trail, never the member's record.
+  expect(f.navigate).not.toHaveBeenCalled();
+});
+
+it('puts a small Trail key after a Seen line that names a last page', async () => {
+  f.page.mockResolvedValue({
+    items: [row('u-amy', 'Amy', { last_login: new Date(Date.now() - 5 * 60_000).toISOString() })],
+    next_cursor: null,
+    has_more: false,
+    filtered_total: 1,
+  });
+  await open();
+  expect(trailKeys()).toEqual([]);
+  act(() => {
+    f.whereListener?.(new Map([['u-amy', at('Cashier', { online: false })]]), true);
+  });
+  const key = screen.getByRole('button', { name: 'Activity Trail, Amy' });
+  expect(key).toHaveClass('member-trail-key--inline');
+  expect(key.closest('.member-seen-row')?.querySelector('.member-seen')).not.toBeNull();
+});
+
+it('shows no Trail key when the club hides locations', async () => {
+  await open();
+  goLive(false);
+  expect(trailKeys()).toEqual([]);
+  expect(document.querySelector('.member-where')).toBeNull();
 });

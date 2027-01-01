@@ -88,6 +88,21 @@ export function attentionFlags(input: AttentionInput): AttentionFlag[] {
   return flags;
 }
 
+/**
+ * The tags the Needs Attention key counts (owner, 2027-01-01). Sitting down is
+ * routine, so Just Sat stays a tag on the card and is never counted. A new tag
+ * must be given an answer here before it compiles.
+ */
+export const COUNTS_AS_ATTENTION: Record<AttentionFlag, boolean> = {
+  stuck: true,
+  just_sat: false,
+  cashier_empty: true,
+};
+
+/** Whether a card's tags (as one key) put the member under Needs Attention. */
+export const needsAttention = (key: string | undefined): boolean =>
+  attentionFromKey(key).some((flag) => COUNTS_AS_ATTENTION[flag]);
+
 /** Flags as one comparable value, so a memoized card re-renders only on a change. */
 export const attentionKey = (flags: readonly AttentionFlag[]): string => flags.join(',');
 

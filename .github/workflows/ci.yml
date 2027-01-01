@@ -1329,6 +1329,20 @@ jobs:
             tests/superseded-certificates-never-fund.law.test.ts
             .github/workflows/ci.yml
             tests/the-weekly-refusal-check-reads-the-receipt-cover.law.test.ts
+            scripts/ci/test-weekly-cron-cadence-and-freeze.py
+            tests/the-monday-payout-keeps-its-minute.law.test.ts
+            scripts/dev/probe-rebuy-format-money-pg17.*
+            scripts/dev/probe-blind-overflow-ante-pg17.*
+            scripts/dev/fixtures/blind-overflow-ante/**
+            server/src/tournament/BlindOverflowAnte.guard.test.ts
+            scripts/dev/probe-lease-heartbeat-keyshare-pg17.*
+            server/src/services/LeaseHeartbeatKeyShare.guard.test.ts
+            scripts/dev/test-shared-hands-postgres.sh
+            scripts/dev/shared-hands/**
+            tests/a-shared-hand-link-reads-without-writing.law.test.ts
+            scripts/dev/fixtures/rebuy-format-money/**
+            server/src/tournament/RebuyFormatMoney.guard.test.ts
+            tests/a-postgres-proof-is-never-skipped-in-ci.law.test.ts
         shell: bash
         run: |
           set -uo pipefail
@@ -1355,12 +1369,46 @@ jobs:
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17
+        with:
+          packages: postgresql-17 postgresql-17-cron
       # Runs as the runner user (non-root), exactly as the ci.yml step would.
       - name: Weekly refusal receipt cover
         if: steps.relevant.outputs.run == 'true'
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 -B scripts/ci/test-weekly-refusal-cover-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"
+      # Five proofs that only ever ran on a developer's machine (2026-12-31): their tests looked for
+      # PostgreSQL 17 or pg_cron on a runner that has neither and passed without running, or read the
+      # text of a script nothing started.
+      - name: The Monday payout keeps its minute on a real pg_cron
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 -B scripts/ci/test-weekly-cron-cadence-and-freeze.py --pg-bin "$PG_BIN" --require-pg-cron
+      - name: A rebuy, re-entry or add-on conserves every chip on every format
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/probe-rebuy-format-money-pg17.sh
+      - name: A blind level past the structure keeps the ante its ladder gives
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/probe-blind-overflow-ante-pg17.sh
+      - name: A lease heartbeat never waits behind a foreign key check
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/probe-lease-heartbeat-keyshare-pg17.sh
+      - name: A shared hand link reads without writing
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG17_BINDIR: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/dev/test-shared-hands-postgres.sh
       - name: Cash refusal pointer batch preserves the original refusal owner
         if: steps.relevant.outputs.run == 'true'
         env:

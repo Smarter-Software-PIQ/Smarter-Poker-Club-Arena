@@ -364,3 +364,7 @@ Dan, 2026-12-31: "Yes diamons purchased should deliver regular unrestricted chip
 **The two doors that took Diamonds without asking the packs are closed.** `fn_ca_burn` (an expired lifetime month, a staff correction; migration 20270101073551) and `fn_offerwall_settle` (a partner's reversal; World Hub migration 20270101073525) lower the wallet themselves and now call `fn_ca_clip_purchase_lots` straight after. Before, they could leave a pack counting Diamonds that were gone, and free Diamonds the Mint gave next read as purchased. Both install after 20270101034500. One more door lowers a wallet and asks nothing, `fn_atomic_buyin`: only the service role may call it and nothing does, so it is left for its own retirement.
 
 **A bridge that ends by itself.** Until 2027-01-15, a page that was open at the change is given half the true purchased figure on a mixed spin, because the sentence it prints would otherwise promise too much. The date is in the function, so no later release has to remember it. The follow-up "remove the old page figure from `fn_ca_my_diamond_spin_funding_preview`" then deletes the words.
+
+## Ruling 12 built: KingFish has no send limit (Dan, 2027-01-01; migration 20270101075014; docs/changelog/2027-01-01-kingfish-has-no-diamond-send-limit.md)
+
+Dan, verbatim: "do not put any limits on the amount of diamonds KingFish can send, 2-5k a day is for EVERYONE ELSE! not my account EVER!" The owner's table of ruling 12 is `smarter_private.diamond_send_limit_exemptions`; KingFish is its one row. Everyone else keeps the limits.

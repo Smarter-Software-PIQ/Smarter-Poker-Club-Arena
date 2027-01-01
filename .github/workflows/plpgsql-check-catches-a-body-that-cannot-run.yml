@@ -165,3 +165,36 @@ jobs:
           done
           judge plc_dropall 20261223143000_drop_with_its_callers.sql 0
           judge plc_recreate 20261223143100_drop_and_recreate.sql 0
+      # 2027-01-01 (migration 20270101062111): a statement trigger reads the two
+      # transition tables its own trigger names. Reading them must pass; a column
+      # they do not have and a name the trigger does not give must be refused,
+      # both when the migration defines the body and when it changes the table.
+      - name: A statement trigger's body is judged with its transition tables
+        run: |
+          set -uo pipefail
+          D=scripts/ci/fixtures/plpgsql-check/transition-table
+          PSQL_ADMIN="docker exec -i -e PGPASSWORD=plc-only plc-db psql -U supabase_admin"
+          judge() { # db  file  expected-exit  sqlstate
+            $PSQL_ADMIN -d postgres -qc "DROP DATABASE IF EXISTS $1" -c "CREATE DATABASE $1" >/dev/null
+            $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -qc 'CREATE EXTENSION IF NOT EXISTS plpgsql_check' >/dev/null
+            for f in 00_a_statement_trigger_reads_what_changed.sql "$2"; do
+              $PSQL_ADMIN -d "$1" -v ON_ERROR_STOP=1 -q < "$D/$f" || { echo "::error::$1: $f did not install"; exit 1; }
+            done
+            echo "ALTER TABLE public.ca_fixture_alert ADD COLUMN note text;" > "$RUNNER_TEMP/20270101090000_$1.sql"
+            for way in defines changes; do
+              dir="$D"; file="$2"
+              [ "$way" = changes ] && { dir="$RUNNER_TEMP"; file="20270101090000_$1.sql"; }
+              echo "$dir/$file" > "$RUNNER_TEMP/$1.changed"
+              rc=0
+              REHEARSAL_PSQL="$PSQL_ADMIN -d $1" MIG_DIR="$dir" CHANGED="$RUNNER_TEMP/$1.changed" \
+                bash scripts/ci/plpgsql-check-changed.sh 2> "$RUNNER_TEMP/$1.log" || rc=$?
+              cat "$RUNNER_TEMP/$1.log"
+              [ "$rc" -eq "$3" ] || { echo "::error::$1 ($way): exited $rc, expected $3"; exit 1; }
+              if grep -q UNCHECKED "$RUNNER_TEMP/$1.log"; then echo "::error::$1 ($way): the body was not judged"; exit 1; fi
+              [ -z "${4:-}" ] || grep -q "ERROR.*ca_fixture_alerts_closed().*$4" "$RUNNER_TEMP/$1.log" \
+                || { echo "::error::$1 ($way): the refusal did not name $4"; exit 1; }
+            done
+          }
+          judge plc_reads 20270101080000_reads_its_transition_tables.sql 0
+          judge plc_column 20270101080100_reads_a_column_it_does_not_have.sql 1 42703
+          judge plc_name 20270101080200_reads_a_table_its_trigger_does_not_name.sql 1 42P01
