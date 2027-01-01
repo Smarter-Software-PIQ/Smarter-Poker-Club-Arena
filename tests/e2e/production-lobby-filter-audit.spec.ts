@@ -1081,7 +1081,9 @@ async function assertSort(page: Page, type: Tab | 'ALL', sort: string, raw: Map<
           );
         const groups = new Map<string, number[][]>();
         for (const item of actual) {
-          if (!cash && (item.pinned || item.favorite)) continue;
+          // A pinned scheduled event keeps its place on the clock (owner
+          // 2027-01-01), so its order is checked; a seat-first pin floats.
+          if (!cash && ((item.pinned && item.kind !== 'mtt') || item.favorite)) continue;
           if (type === 'ALL' && item.kind !== 'cash') return ['Unexpected Non-Cash ALL Row'];
           const row = raw.get(item.id);
           if (!row) return ['Missing Raw Row'];
