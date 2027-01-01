@@ -1,11 +1,8 @@
-# EngineMainThreadFull and TournamentHorseTurnsWaitTooLong (2027-01-01).
+# EngineMainThreadFull (2027-01-01).
 # The first two cases are production's own readings, one a minute from 7:45 PM
 # Chicago (minute 0), read from Prometheus on engine-01. December 31 is the
 # evening 95 cash hands started late. December 27 is the busiest evening of the
 # week with none.
-# The turn counters had no production history when this was written: their
-# cases use December 31's volume (30 tournament turns a second) and the waits
-# the real lane gives at that volume.
 rule_files:
   - ../../infra/monitoring/alert-rules.yml
 evaluation_interval: 1m
@@ -154,73 +151,5 @@ tests:
         eval_time: 20m
         exp_alerts: []
       - alertname: EngineMainThreadFull
-        eval_time: 30m
-        exp_alerts: []
-
-  - name: turns that keep up, and December 31 volume behind by a second
-    interval: 1m
-    input_series:
-      - series: 'poker_tournament_horse_turns_waited_total{job="engine_game_server",instance="engine"}'
-        values: '0+1800x15 28800+1800x15'
-      - series: 'poker_tournament_horse_turn_wait_ms_total{job="engine_game_server",instance="engine"}'
-        values: '0+414000x15 6624000+1836000x15'
-      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
-        values: '0x31'
-    alert_rule_test:
-      - alertname: TournamentHorseTurnsWaitTooLong
-        eval_time: 14m
-        exp_alerts: []
-      - alertname: TournamentHorseTurnsWaitTooLong
-        eval_time: 19m
-        exp_alerts: []
-      - alertname: TournamentHorseTurnsWaitTooLong
-        eval_time: 28m
-        exp_alerts:
-          - exp_labels:
-              job: engine_game_server
-              instance: engine
-              severity: warning
-              component: engine
-            exp_annotations:
-              summary: "Tournament Horse turns wait too long for the engine's main thread"
-              description: |
-                A tournament Horse turn that had to wait waited over half a second on
-                average, for five minutes outside a break. A Horse thinks for as
-                little as a third of a second, so the quickest turns are now late.
-                Agents: the thread is short of time for tournament turns. Read
-                EngineMainThreadFull and the runbook; never lengthen a Horse's clock.
-              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
-
-  - name: a few slow turns are no load, and a break is not one
-    interval: 1m
-    input_series:
-      - series: 'poker_tournament_horse_turns_waited_total{job="engine_game_server",instance="engine"}'
-        values: '0+30x30'
-      - series: 'poker_tournament_horse_turn_wait_ms_total{job="engine_game_server",instance="engine"}'
-        values: '0+60000x30'
-      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
-        values: '0x30'
-    alert_rule_test:
-      - alertname: TournamentHorseTurnsWaitTooLong
-        eval_time: 20m
-        exp_alerts: []
-      - alertname: TournamentHorseTurnsWaitTooLong
-        eval_time: 30m
-        exp_alerts: []
-
-  - name: turns that wait during a break are not reported
-    interval: 1m
-    input_series:
-      - series: 'poker_tournament_horse_turns_waited_total{job="engine_game_server",instance="engine"}'
-        values: '0+1800x30'
-      - series: 'poker_tournament_horse_turn_wait_ms_total{job="engine_game_server",instance="engine"}'
-        values: '0+1836000x30'
-      - series: 'poker_maintenance_break_active{job="engine_game_server",instance="engine"}'
-        values: '1x30'
-    alert_rule_test:
-      - alertname: TournamentHorseTurnsWaitTooLong
-        eval_time: 20m
-        exp_alerts: []
-      - alertname: TournamentHorseTurnsWaitTooLong
         eval_time: 30m
         exp_alerts: []

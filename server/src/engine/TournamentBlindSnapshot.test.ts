@@ -59,10 +59,7 @@ import { MaintenanceBreak } from '../maintenance/MaintenanceBreak.js';
 import { GameServer } from '../GameServer.js';
 
 const engines: any[] = [];
-/** The event loop turns between two captures, as it does between two turns (tournamentHorseTurnLane.ts). */
-const nextPass = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-afterEach(async () => {
-  await nextPass();
+afterEach(() => {
   for (const engine of engines.splice(0)) {
     engine.cancelHorseDecisionWork();
     engine.running = false;
@@ -366,7 +363,6 @@ describe('tournament levels belong to the hand that was created with them', () =
       for (let folds = 0; folds < 2; folds++) {
         expect(first.performAction(first.getState().currentPlayerSeat, 'fold')).toBe(true);
       }
-      await nextPass();
       const second = await deal();
       second.start();
       expect(capture(second).gameState).toMatchObject({

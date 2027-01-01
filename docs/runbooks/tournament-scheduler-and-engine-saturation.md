@@ -10,7 +10,6 @@ Use this runbook when any of these alerts fires:
 - `TournamentBountyOutboxBacklogStuck`
 - `EngineCoreOutOfHeadroom`
 - `EngineMainThreadFull`
-- `TournamentHorseTurnsWaitTooLong`
 - `EngineCoreSaturated`
 
 The first two rules are diagnostic: do not restart the engine simply because
@@ -171,16 +170,3 @@ delay was first put down to the database.
    the thread spent on garbage collection. About 5 is usual; December 31 showed 9 to 11
    for minor collections alone.
 3. Take a CPU profile while it lasts, and reduce the largest share.
-
-## Tournament Horse Turns Wait Too Long
-
-`TournamentHorseTurnsWaitTooLong` fires when the turns that waited for their share of
-the main thread waited over 500 ms on average for five minutes. The lane
-(`server/src/engine/tournamentHorseTurnLane.ts`) gives cash tables the thread first.
-
-1. An average near 1,000 ms means the lane runs on its larger share: turns are late
-   by up to a second, and the line does not grow.
-2. An average that keeps rising means the line grows without end. At 30 turns a
-   second this starts when the other work in one pass of the loop takes more than
-   about 100 ms. Turns will then reach their deadlines: treat it as urgent.
-3. The remedy is less work on the thread. Do not lengthen a Horse's clock.

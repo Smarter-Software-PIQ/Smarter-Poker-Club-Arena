@@ -551,15 +551,6 @@
       "verificationCommand": "bash scripts/ci/test-fleet-throughput.sh",
       "incidentClass": "engine_saturation"
     },
-    "TournamentHorseTurnsWaitTooLong": {
-      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
-      "sourcePaths": [
-        "server/src/engine/tournamentHorseTurnLane.ts",
-        "infra/monitoring/alert-rules.yml"
-      ],
-      "verificationCommand": "bash scripts/ci/test-fleet-throughput.sh",
-      "incidentClass": "engine_saturation"
-    },
     "EngineSheddingPrecisionForHours": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": ["server/src/GameServer.ts", "infra/monitoring/alert-rules.yml"],

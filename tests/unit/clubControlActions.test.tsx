@@ -6,6 +6,7 @@ import ClubControlActions from '../../src/components/club/ClubControlActions';
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   read: vi.fn(),
+  details: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   emit: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('../../src/lib/supabase', () => ({
     },
   },
 }));
+vi.mock('../../src/services/clubPrivateDetails', () => ({ readClubPrivateDetails: mocks.details }));
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mocks.emit } }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 const open = () =>
@@ -48,9 +50,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.workspace.canControlClub = true;
   mocks.read.mockResolvedValue({
-    data: { lobby_message: 'Welcome', is_public: true, requires_approval: true },
+    data: { is_public: true, requires_approval: true },
     error: null,
   });
+  mocks.details.mockResolvedValue({ lobby_message: 'Welcome' });
   mocks.rpc.mockResolvedValue({ data: { ok: true, lobby_message: 'New Message' }, error: null });
 });
 async function edit() {
@@ -105,6 +108,12 @@ describe('Control edits through the club message transaction', () => {
     open();
     await screen.findByRole('alert');
     expect(screen.queryByText(/Public Club/)).toBeNull();
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true);
+  });
+  it('never offers an unread message as an empty one', async () => {
+    mocks.details.mockResolvedValue(null);
+    open();
+    await screen.findByRole('alert');
     expect((screen.getByLabelText('Message') as HTMLTextAreaElement).disabled).toBe(true);
   });
   it('does not send a toast to a different page after an interrupted write', async () => {
