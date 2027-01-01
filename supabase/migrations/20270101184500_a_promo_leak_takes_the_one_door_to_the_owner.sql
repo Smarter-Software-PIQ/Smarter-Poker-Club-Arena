@@ -19,8 +19,9 @@
 --     ledger rows. What is gone by then, or only test accounts, stays with the agents.
 --   The same leak an hour later is the same finding: one message, not one an hour.
 --   It closes when #15719's re-check finds the flagged rows accounted for.
--- On December 31 this would have sent one message, not none: the check was wrong,
--- and it would have been wrong again 30 seconds later.
+-- On the wrong check this alone would have sent one message, not none: it would have
+-- been wrong again 30 seconds later. With the rule of 20261231171047 in place that
+-- morning sends none.
 --
 -- Messenger: this file sends nothing. It adds no all-clear.
 --

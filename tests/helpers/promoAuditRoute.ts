@@ -44,3 +44,33 @@ export function startPromoAudit(name: string, door = true): OwnerAlertRoute {
     throw error;
   }
 }
+
+/** The migration that taught the check that a prize from bought Diamonds is not a leak. */
+export const RULE_FIXED = '20261231171047';
+const CHECK = 'fn_ca_promo_untracked_leak_check';
+/**
+ * The check production runs, on a ledger, in place of the list of leaks. `before` gives the
+ * check as it was before that migration: on December 31 the wrong one ran until 1:35 PM.
+ */
+export function installLeakRule(db: OwnerAlertRoute, before?: string) {
+  db.sql(`CREATE TABLE IF NOT EXISTS public.chip_ledger (id uuid PRIMARY KEY, created_at timestamptz, club_id uuid, from_type text, from_entity_id uuid, from_label text,
+      to_type text, to_entity_id uuid, tournament_id uuid, amount numeric, category text, status text DEFAULT 'posted', idempotency_key text, metadata jsonb DEFAULT '{}');
+    CREATE TABLE IF NOT EXISTS public.chip_transactions (transaction_type text, to_user_id uuid, created_at timestamptz, metadata jsonb DEFAULT '{}');
+    CREATE TABLE IF NOT EXISTS public.wheel_spins (id uuid PRIMARY KEY, user_id uuid, payout_unrestricted boolean);
+    CREATE TABLE IF NOT EXISTS public.wheel_bonus_awards (id uuid PRIMARY KEY, spin_id uuid);
+    CREATE TABLE IF NOT EXISTS public.agents (club_id uuid, user_id uuid, status text);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_play_through_grants (source_ledger_id uuid);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_daily_prizes (ledger_id uuid);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_freeroll_payout_receipts (ledger_id uuid);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_event_realization_receipts (ledger_id uuid, principal numeric);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_profit_event_winnings_receipts (ledger_id uuid, returned numeric);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_integrity_event_receipts (ledger_id uuid, principal numeric);
+    CREATE TABLE IF NOT EXISTS public.ca_promo_profit_event_integrity_overlap_returns (ledger_id uuid, amount numeric);
+    ALTER TABLE public.club_members ADD COLUMN IF NOT EXISTS role text;
+    CREATE OR REPLACE FUNCTION public.fn_ca_promo_is_freeroll_tournament(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;`);
+  const replaced = (text: string) =>
+    `${text.replace(/^CREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION')};`;
+  db.sql(replaced(functionNow('fn_ca_promo_prize_was_bought').text));
+  db.sql(`DROP FUNCTION public.${CHECK}(timestamptz);`);
+  db.sql(replaced((before ? functionNow(CHECK, before) : functionNow(CHECK)).text));
+}

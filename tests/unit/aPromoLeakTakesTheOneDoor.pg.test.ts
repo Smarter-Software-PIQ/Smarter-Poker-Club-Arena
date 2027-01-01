@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { HIS_CLUB, migration, type OwnerAlertRoute } from '../helpers/ownerAlertRoute';
-import { AUDIT, startPromoAudit } from '../helpers/promoAuditRoute';
+import { AUDIT, RULE_FIXED, installLeakRule, startPromoAudit } from '../helpers/promoAuditRoute';
 import { functionNow } from '../helpers/newestFunctionText';
 
 /**
@@ -110,6 +110,34 @@ const morning = async () => {
       `SELECT string_agg(leak_count || ' for ' || total_leak_amount, ', ' ORDER BY checked_at) FROM public.ca_promo_leak_audit_runs`
     ),
   ];
+};
+/** The same morning on the ledger: ten chip prizes of spins paid with bought Diamonds. */
+const morningOnTheLedger = async (bought = true) => {
+  const told: number[] = [];
+  const found: string[] = [];
+  for (const clock of ['10:35', '11:35', '12:35', '13:35']) {
+    const now = minutes(clock);
+    db.sql(
+      'DELETE FROM public.chip_ledger; DELETE FROM public.chip_transactions; DELETE FROM public.wheel_spins;'
+    );
+    PRIZES.forEach(([at, amount], i) => {
+      if (minutes(at) >= now) return;
+      const when = `date_trunc('second', clock_timestamp()) - interval '${Math.round((now - minutes(at)) * 60)} seconds'`;
+      db.sql(`INSERT INTO public.wheel_spins VALUES ('${id(200 + i)}', '${PLAYER}', ${bought});
+        WITH l AS (INSERT INTO public.chip_ledger (id, created_at, club_id, from_type, to_type, to_entity_id, amount, category, idempotency_key)
+          VALUES ('${id(100 + i)}', ${when}, '${HIS_CLUB}', 'promo_wallet', 'player_wallet', '${PLAYER}', ${amount}, 'wheel_prize', 'wheel-prize:${id(200 + i)}') RETURNING *)
+        INSERT INTO public.chip_transactions SELECT 'wheel_prize', to_entity_id, created_at, jsonb_build_object('spin_id', '${id(200 + i)}', 'funding_key', idempotency_key) FROM l;`);
+    });
+    audit();
+    found.push(
+      db.one(
+        'SELECT leak_count FROM public.ca_promo_leak_audit_runs ORDER BY checked_at DESC LIMIT 1'
+      )
+    );
+    await hour();
+    told.push(bells());
+  }
+  return [told, found.join(' ')];
 };
 const FOUND = '6 for 6.51, 10 for 10.01, 4 for 3.50, 0 for 0';
 
@@ -229,5 +257,26 @@ describe('with the migration', () => {
     audit();
     await hour();
     expect(bells()).toBe(2);
+  });
+});
+
+describe('that morning on the ledger, with the check itself', () => {
+  it('BEFORE the rule was corrected a second reading found the same and he had one message', async () => {
+    installLeakRule(db, RULE_FIXED);
+    const was = messages();
+    // The last audit finds nothing: by 1:35 PM every prize is older than its two hours.
+    expect(await morningOnTheLedger()).toEqual([[1, 1, 1, 1], '6 10 4 0']);
+    expect(messages()).toBe(was + 1);
+  });
+
+  it('with the rule production holds he has no message: regular chips from bought Diamonds are right', async () => {
+    installLeakRule(db);
+    const was = messages();
+    expect(await morningOnTheLedger()).toEqual([[0, 0, 0, 0], '0 0 0 0']);
+    expect([messages(), incidents()]).toEqual([was, '']);
+  });
+
+  it('the same ten prizes of reward Diamonds with no play-through are still a leak', async () => {
+    expect(await morningOnTheLedger(false)).toEqual([[1, 1, 1, 1], '6 10 4 0']);
   });
 });

@@ -6,6 +6,6 @@
 
 **Why it broke.** The audit wrote to the bell itself and was limited only to one message an hour. It never passed the door that files a finding once and reads it twice.
 
-**The fix.** The audit files one finding and sends nothing. The gate reads the same credits again 30 seconds later, for the same window. The same leak an hour later is the same finding, and it closes on the re-check of #15719. That morning would have been one message and not three: the rule in the check was wrong, so a second reading would have found the same.
+**The fix.** The audit files one finding and sends nothing. The gate reads the same credits again 30 seconds later, for the same window. The same leak an hour later is the same finding, and it closes on the re-check of #15719. A second reading of a wrong rule proves nothing, so the rule matters first: on the old check that morning is one message, and on the check production holds since 20261231171047 it is none, because regular chips from bought Diamonds are right (ruling 27). Ten prizes from reward Diamonds with no play-through are still reported.
 
 **What keeps it fixed.** `tests/unit/aPromoLeakTakesTheOneDoor.pg.test.ts` replays that morning before and after. A law names every function that can message an owner and fails when a new one appears. Fifteen others still say something about money past the door. The one to change first is `weekly_close_record`: on December 28 at 4:37 AM it said 0.00 against 262,248.51 while the documents were still being sent, and said they matched at 5:07 AM.
