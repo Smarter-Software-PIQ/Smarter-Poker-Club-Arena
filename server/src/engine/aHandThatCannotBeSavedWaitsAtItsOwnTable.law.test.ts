@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as schedule from '../maintenance/maintenanceSchedule.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { TournamentManagerBase } from '../tournament/TournamentManagerBase.js';
 import {
@@ -26,6 +27,11 @@ const batch = { version: 1, sequence: 1, controller: '{}', events: [], engine: {
 const START = Date.UTC(2027, 0, 1, 18, 0, 0);
 const MINUTE = 60_000;
 let now = START;
+
+vi.mock('../maintenance/maintenanceSchedule.js', async (read) => {
+  const real = await read<typeof schedule>();
+  return { ...real, nextMaintenanceAnnouncement: vi.fn(real.nextMaintenanceAnnouncement) };
+});
 
 beforeEach(() => {
   now = START;
@@ -133,6 +139,35 @@ describe('a hand that cannot be saved waits at its own table', () => {
     handed.pauseAfterHand = vi.fn();
     m.requestSuccessorDrain();
     expect(mayToo()).toBe(false);
+  });
+
+  it('lets go three minutes before a scheduled break is called, so the event is handed on in time', async () => {
+    // 1:00 PM Chicago is a cutover: its last hand is called at 12:58.
+    const called = Date.UTC(2027, 0, 1, 18, 58, 0);
+    now = called - 8 * MINUTE;
+    const { done } = save(engine().unansweredSaveMayWait(now), Infinity);
+    await expect(done).rejects.toThrow('[transport_error sqlstate=57014]');
+    expect(called - now).toBeLessThan(3 * MINUTE);
+    expect(called - now).toBeGreaterThan(2.5 * MINUTE);
+    // An hour with no cutover has no such call.
+    now = Date.UTC(2027, 0, 1, 19, 57, 0);
+    expect(engine().unansweredSaveMayWait(now)()).toBe(true);
+
+    // The one schedule the break is called by decides, and unreadable it changes nothing.
+    now = called - 2 * MINUTE;
+    const may = engine().unansweredSaveMayWait(now);
+    expect(may()).toBe(false);
+    vi.mocked(schedule.nextMaintenanceAnnouncement).mockImplementationOnce(() => {
+      throw new Error('daily_maintenance_schedule_unresolvable');
+    });
+    expect(may()).toBe(true);
+  });
+
+  it('a save that starts inside those three minutes gets the ordinary attempts and no more', async () => {
+    now = Date.UTC(2027, 0, 1, 18, 56, 0);
+    const { done, calls } = save(engine().unansweredSaveMayWait(now), Infinity);
+    await expect(done).rejects.toThrow('[transport_error sqlstate=57014]');
+    expect(calls).toHaveLength(HAND_CONTINUATION_RETRY_DELAYS_MS.length + 1);
   });
 
   it('an engine that lost the hand or the lease never goes on waiting', async () => {

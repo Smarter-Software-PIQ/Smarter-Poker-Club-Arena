@@ -503,7 +503,8 @@ if "--bootstrap" in sys.argv:
  root=here.parents[3]
  names={"fn_award_satellite_seat","atomic_distribute_rake","credit_club_rake_to_treasury","fn_ca_autoledger","fn_ca_autoledger_delete","fn_ca_post_leg","fn_club_members_ledger_writer","fn_horse_fund_from_treasury","fn_horse_seat_from_treasury","trg_entry_purchase_receipt_is_immutable"}
  fixture=here.joinpath("fixture.sql").read_text()
- fixture+="\n"+original_cash_funding_tables(root)
+ from horse_funding_neighbours import horse_funding_neighbours
+ fixture+="\n"+original_cash_funding_tables(root)+"\n"+horse_funding_neighbours(root)
  definitions=authoritative_function_closure(root,fixture,names)
  receipt_trigger="""
 CREATE TRIGGER z_entry_purchase_receipt_is_immutable
