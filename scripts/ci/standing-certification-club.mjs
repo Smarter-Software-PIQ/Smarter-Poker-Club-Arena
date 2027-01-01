@@ -153,6 +153,7 @@ export async function emptyStandingClub({
   close,
   endTournament,
   settleCashOuts,
+  clearPrizes,
   note: report,
   sleep,
 }) {
@@ -202,6 +203,7 @@ export async function emptyStandingClub({
   if (seated.length) return false; // Chips on a table are the engine's until it returns them.
 
   await settleCashOuts(note);
+  await clearPrizes(note);
   const members = rowsOf(
     await svc(
       `club_members?club_id=eq.${clubId}&user_id=neq.${owner.userId}&select=user_id,chip_balance`

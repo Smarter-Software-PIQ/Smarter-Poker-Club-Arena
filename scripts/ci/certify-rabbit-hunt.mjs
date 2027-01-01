@@ -46,6 +46,7 @@ import {
   standaloneRefusal,
 } from './standalone-club-case.mjs';
 import { settleStandaloneCashOuts } from './standalone-club-owner-case.mjs';
+import { clearPrizes } from './standalone-club-prize-case.mjs';
 import {
   clubReading,
   emptyStandingClub,
@@ -1046,6 +1047,8 @@ async function main() {
             svc, rpc, note, clubId: S.clubId, ownerId: P.owner.userId,
             ownerToken: P.owner.token, playerId: P[roles[0]].userId,
           }),
+        clearPrizes: (note) =>
+          clearPrizes({ svc, rpc, note, clubId: S.clubId, players: roles.map((role) => P[role]) }),
       };
       // Whatever a run that died left behind is put away before this one starts.
       const left = [];
