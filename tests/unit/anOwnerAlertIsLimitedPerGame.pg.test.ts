@@ -13,6 +13,7 @@ import {
   startOwnerAlertRoute,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
+import { goOn } from '../helpers/alertRouteToday';
 import { carriedPast } from '../helpers/laterBodies';
 
 /**
@@ -1270,6 +1271,7 @@ it('one frozen tournament is one message, whichever alert sees it first', () => 
 
   // The migration, whole. Any order is one message, for 30 minutes.
   db.sql(migration('20270101193211_'));
+  goOn(db, '_one_frozen_event_is_one_message.sql');
   for (const order of [
     [0, 1, 2],
     [1, 2, 0],

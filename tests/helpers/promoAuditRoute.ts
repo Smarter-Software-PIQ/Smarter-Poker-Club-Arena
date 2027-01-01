@@ -19,7 +19,20 @@ export function startPromoAudit(name: string, door = true): OwnerAlertRoute {
     db.sql(migration('_an_alert_never_holds_up_the_write_that_raised_it.sql'));
     db.sql(migration('_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql'));
     if (door) db.sql(migration('_a_money_alert_proves_itself_before_it_reaches_the_owner.sql'));
-    db.sql(`CREATE SCHEMA IF NOT EXISTS auth;
+    installPromoAudit(db);
+    db.sql(
+      `CREATE TRIGGER trg_ca_resolution_needs_a_cause BEFORE UPDATE ON public.ca_drift_incidents FOR EACH ROW EXECUTE FUNCTION public.fn_ca_resolution_needs_a_cause();`
+    );
+    return db;
+  } catch (error) {
+    db.stop();
+    throw error;
+  }
+}
+
+/** The audit itself and what it reads, on a route that has the money checks. */
+export function installPromoAudit(db: OwnerAlertRoute) {
+  db.sql(`CREATE SCHEMA IF NOT EXISTS auth;
       CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
       CREATE OR REPLACE FUNCTION public.fn_caller_is_engine() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
       CREATE FUNCTION public.fn_ca_promo_recount_unlocks(integer) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
@@ -32,17 +45,9 @@ export function startPromoAudit(name: string, door = true): OwnerAlertRoute {
         SELECT jsonb_build_object('leak_count', count(*), 'leaks', COALESCE(jsonb_agg(to_jsonb(l)), '[]'::jsonb))
           FROM (SELECT * FROM public.leaks x WHERE x.created_at >= p_since ORDER BY x.created_at DESC, x.ledger_id DESC LIMIT 50) l $$;
       ALTER TABLE public.ca_drift_incidents ADD COLUMN acknowledged_by uuid, ADD COLUMN acknowledged_at timestamptz, ADD COLUMN assigned_to uuid;`);
-    for (const fn of ['fn_ca_incident_action', 'fn_ca_resolution_needs_a_cause'])
-      db.sql(`${functionNow(fn).text};`);
-    db.sql(
-      `CREATE TRIGGER trg_ca_resolution_needs_a_cause BEFORE UPDATE ON public.ca_drift_incidents FOR EACH ROW EXECUTE FUNCTION public.fn_ca_resolution_needs_a_cause();`
-    );
-    db.sql(`${functionNow('fn_ca_promo_run_scheduled_leak_audit', PROMO_DOOR).text};`);
-    return db;
-  } catch (error) {
-    db.stop();
-    throw error;
-  }
+  for (const fn of ['fn_ca_incident_action', 'fn_ca_resolution_needs_a_cause'])
+    db.sql(`${functionNow(fn).text};`);
+  db.sql(`${functionNow('fn_ca_promo_run_scheduled_leak_audit', PROMO_DOOR).text};`);
 }
 
 /** The migration that taught the check that a prize from bought Diamonds is not a leak. */

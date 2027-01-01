@@ -21,7 +21,17 @@ export function startMondayClose(name: string): OwnerAlertRoute {
   const db = startPromoAudit(name);
   try {
     db.sql(migration('_a_promo_leak_takes_the_one_door_to_the_owner.sql'));
-    db.sql(`INSERT INTO public.unions (id, owner_id, name) VALUES ('${UNION}', '${DAN}', 'Midway Union');
+    installMondayBooks(db);
+    return db;
+  } catch (error) {
+    db.stop();
+    throw error;
+  }
+}
+
+/** The books the close check reads, and the check as it was before 20270101190500. */
+export function installMondayBooks(db: OwnerAlertRoute) {
+  db.sql(`INSERT INTO public.unions (id, owner_id, name) VALUES ('${UNION}', '${DAN}', 'Midway Union');
       CREATE TABLE public.union_clubs (union_id uuid, club_id uuid);
       CREATE TABLE public.union_accounting_runs (union_id uuid, scope_kind text, scope_id uuid, period_start timestamptz, period_end timestamptz, status text, attempts integer, started_at timestamptz DEFAULT now());
       CREATE TABLE public.union_settlement_rounds (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), union_id uuid, period_end timestamptz, round_no integer, payees integer, amount numeric, detail jsonb DEFAULT '{}', executed_at timestamptz DEFAULT now());
@@ -42,35 +52,30 @@ export function startMondayClose(name: string): OwnerAlertRoute {
       -- What it posted to him: his bell, and the Messenger post behind it.
       CREATE FUNCTION smarter_private.weekly_close_post(p_recipient uuid, text, p_kind text, p_title text, p_text text, p_meta jsonb) RETURNS jsonb LANGUAGE sql AS $$
         INSERT INTO public.notifications (user_id, type, title, message, data) VALUES ($1, $3, $4, $5, $6) RETURNING '{"sent": true}'::jsonb $$;`);
-    db.sql(
-      clubs
-        .map(
-          ([id, club]) => `INSERT INTO public.clubs VALUES ('${id}', '${club}', '${DAN}', NULL);
+  db.sql(
+    clubs
+      .map(
+        ([id, club]) => `INSERT INTO public.clubs VALUES ('${id}', '${club}', '${DAN}', NULL);
           INSERT INTO public.union_clubs VALUES ('${UNION}', '${id}');`
-        )
-        .join('\n')
-    );
-    // The clock of a union week, as installed: it ends Monday midnight Pacific and runs at 4 AM Central.
-    db.sql(`CREATE FUNCTION public.fn_union_week_start(p_at timestamptz DEFAULT now()) RETURNS timestamptz LANGUAGE sql IMMUTABLE AS $$
+      )
+      .join('\n')
+  );
+  // The clock of a union week, as installed: it ends Monday midnight Pacific and runs at 4 AM Central.
+  db.sql(`CREATE FUNCTION public.fn_union_week_start(p_at timestamptz DEFAULT now()) RETURNS timestamptz LANGUAGE sql IMMUTABLE AS $$
         SELECT date_trunc('week', (p_at AT TIME ZONE 'America/Los_Angeles')) AT TIME ZONE 'America/Los_Angeles' $$;
       CREATE FUNCTION public.fn_union_accounting_run_at(p_period_end timestamptz) RETURNS timestamptz LANGUAGE sql IMMUTABLE AS $$
         SELECT (((p_period_end AT TIME ZONE 'America/Chicago')::date + time '04:00') AT TIME ZONE 'America/Chicago') $$;`);
-    for (const fn of [
-      'weekly_close_figure',
-      'weekly_close_week_label',
-      'weekly_square_up_delivery_check',
-      'weekly_close_check_payouts',
-      'weekly_close_check_square_ups',
-      'weekly_close_record',
-      'weekly_close_tick',
-      'fn_weekly_close_check_ran',
-    ])
-      db.sql(installNewest(fn, MONDAY_CLOSE));
-    return db;
-  } catch (error) {
-    db.stop();
-    throw error;
-  }
+  for (const fn of [
+    'weekly_close_figure',
+    'weekly_close_week_label',
+    'weekly_square_up_delivery_check',
+    'weekly_close_check_payouts',
+    'weekly_close_check_square_ups',
+    'weekly_close_record',
+    'weekly_close_tick',
+    'fn_weekly_close_check_ran',
+  ])
+    db.sql(installNewest(fn, MONDAY_CLOSE));
 }
 
 /** What happened that Monday, step by step, at the times its rows carry (UTC). */
