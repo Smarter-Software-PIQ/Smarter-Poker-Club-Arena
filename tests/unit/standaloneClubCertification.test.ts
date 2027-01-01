@@ -999,7 +999,7 @@ describe('every part of the certificate is run by it', () => {
   it('puts the roles back before the club is emptied, and keeps no picture', () => {
     expect(runner).toContain('putRolesBack: (note) =>');
     expect(runner).toContain('/storage/v1/object/club-assets');
-    expect(caseSource).toContain('await removePictures(pictures)');
+    expect(caseSource).toContain('remove: removePictures');
   });
 
   it('a club the screen could not make is still made, played in and closed', () => {

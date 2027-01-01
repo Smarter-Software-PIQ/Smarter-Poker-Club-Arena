@@ -614,7 +614,7 @@ export async function runStandaloneClubCase({
     const openClub = ({ owner, name, description }) =>
       inABrowser(async (browser) => {
         const { signedInPage } = await import('./standalone-club-pages.mjs');
-        const { createClubThroughTheScreens, clubPictures } =
+        const { createClubThroughTheScreens, takePicturesOff } =
           await import('./standalone-club-create-case.mjs');
         const page = await signedInPage(browser, { session: owner, origin, browserId });
         try {
@@ -629,10 +629,11 @@ export async function runStandaloneClubCase({
         } finally {
           // The pictures go as soon as they have been seen, so none is kept per run.
           const mine = await svc(
-            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=logo_url,card_image_url`
+            `clubs?owner_id=eq.${owner.userId}&name=eq.${encodeURIComponent(name)}&select=id,logo_url,card_image_url`
           );
-          const pictures = Array.isArray(mine) ? mine.flatMap(clubPictures) : [];
-          if (pictures.length) await removePictures(pictures);
+          if (Array.isArray(mine))
+            for (const club of mine)
+              await takePicturesOff({ club, owner: ownerApi(owner.token), remove: removePictures });
         }
       });
     await runClosingCase({
