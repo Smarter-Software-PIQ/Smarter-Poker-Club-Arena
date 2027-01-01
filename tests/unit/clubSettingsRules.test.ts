@@ -223,6 +223,29 @@ describe('blockingRetirementReason', () => {
     expect(blockingRetirementReason({ ...clean, runningTables: 1 })).toMatch(/1 running table /);
   });
 
+  it('lets a played club close once nobody else holds anything, whatever its own bank holds', () => {
+    const own = {
+      ...clean,
+      walletChips: 99506.45,
+      activeTournaments: 12,
+      runningTables: 12,
+      openObligations: 17,
+    };
+    expect(blockingRetirementReason(own)).not.toBeNull();
+    expect(
+      blockingRetirementReason({ ...own, played: { reason: null, clubChips: 99506.45 } })
+    ).toBeNull();
+    const reason = '2 Players Are Still Seated. Close Their Tables First.';
+    expect(blockingRetirementReason({ ...own, played: { reason, clubChips: null } })).toBe(reason);
+    expect(
+      blockingRetirementReason({
+        ...own,
+        unionAffiliated: true,
+        played: { reason: null, clubChips: 1 },
+      })
+    ).toMatch(/union/);
+  });
+
   it('says to turn Spins off first, or the boards it asks to close open again', () => {
     for (const change of [{ activeTournaments: 2 }, { activeTournaments: 2, runningTables: 2 }])
       expect(blockingRetirementReason({ ...clean, ...change })).toMatch(/turn them off first/);

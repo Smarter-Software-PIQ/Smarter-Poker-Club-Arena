@@ -529,7 +529,9 @@ test.describe('Production Cashier Certification', () => {
        A wallet is then picked by hand wherever a named wallet is needed. */
     const choices = transferDialog.getByRole('group', { name: 'Send From' });
     await expect(choices.getByRole('button', { pressed: true })).toHaveCount(1);
-    await expect(choices.getByRole('region', { name: /^From Your .+ Wallet$/ })).toHaveCount(1);
+    // An owner's form can open on The Main Bank or The Club Promo Wallet, so
+    // the chosen row is any "From ..." source, not only a "Your ... Wallet".
+    await expect(choices.getByRole('region', { name: /^From (Your|The) \S/ })).toHaveCount(1);
     // Exercise the actual control, without submitting a transfer.
     const promo = choices.getByRole('button', { name: /^From Your Promo Wallet/ });
     const agent = choices.getByRole('button', { name: /^From Your Agent Wallet/ });
