@@ -441,7 +441,7 @@ describe('a write that changed nothing never reports success', () => {
     // The warning must reach the eye, not the cheerful banner.
     const warnBranch = save.slice(save.indexOf('created.placed === false'));
     expect(warnBranch.indexOf('setActionError')).toBeLessThan(
-      warnBranch.indexOf('setNotice(editingId')
+      warnBranch.search(/setNotice\(\s*editingId/)
     );
   });
 });

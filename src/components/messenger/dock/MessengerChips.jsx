@@ -58,7 +58,7 @@ const format = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
  * Send Chips and Claim Back inside a direct chat. The server names the clubs in which the viewer
  * may send chips to this person (fn_messenger_chip_clubs); with none there is nothing to show.
  */
-export default function MessengerChips({ db, viewer, conversation }) {
+export default function MessengerChips({ db, viewer, conversation, onClub }) {
   const recipient = conversation?.otherUser?.id;
   if (
     !recipient ||
@@ -80,6 +80,7 @@ export default function MessengerChips({ db, viewer, conversation }) {
       recipient={recipient}
       alias={conversation.pokerAlias}
       chatClubId={conversation.clubId}
+      onClub={onClub}
     />
   );
 }
@@ -98,7 +99,7 @@ const bar = {
   flexShrink: 0,
 };
 
-function ChipClubs({ db, viewer, recipient, alias, chatClubId }) {
+function ChipClubs({ db, viewer, recipient, alias, chatClubId, onClub }) {
   const [clubs, setClubs] = useState(null);
   const [chosen, setChosen] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -125,6 +126,14 @@ function ChipClubs({ db, viewer, recipient, alias, chatClubId }) {
     };
   }, [db, viewer, recipient, chatClubId, attempt]);
 
+  const club = (clubs || []).find(({ id }) => id === chosen) ?? null;
+  const clubId = club?.id ?? null;
+  // The player's name in this chat opens the record in the same club.
+  useEffect(() => {
+    onClub?.(clubId ? { viewerId: viewer, playerId: recipient, clubId } : null);
+    return () => onClub?.(null);
+  }, [onClub, viewer, recipient, clubId]);
+
   if (clubs === false)
     return (
       <div style={bar}>
@@ -144,7 +153,6 @@ function ChipClubs({ db, viewer, recipient, alias, chatClubId }) {
       </div>
     );
   if (!clubs?.length) return null;
-  const club = clubs.find(({ id }) => id === chosen) ?? null;
   return (
     <div style={bar}>
       {clubs.length > 1 && (
