@@ -37,7 +37,8 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261224042900_primetime_phase7_push_outbox_indexes.sql',
                            '20261231084438_home_game_review_and_hosting_alerts_obey_their_switches.sql',
                            '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
-                           '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql']
+                           '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql',
+                           '20270101040852_the_bell_knows_the_member_attention_alerts.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
