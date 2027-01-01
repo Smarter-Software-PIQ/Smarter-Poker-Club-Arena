@@ -166,6 +166,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tournamentOwnedTables = new Set();
       server.idleCashTableSince = new Map();
       server.evictingIdleCashTables = new Map();
+      server.lightningHosting = { handsOnTable: () => 0 };
       server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionOperations = new Map();
       server.releaseWeeklyPayout = vi.fn();
@@ -178,6 +179,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
         isRunning: () => true,
         seatedCount: () => 0,
         hasActiveHand: () => false,
+        isHeldForLightning: () => false,
         getEngineLeaseAuthority: () => ({
           scope: 'cash' as const,
           verified: true,
@@ -218,6 +220,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tournamentOwnedTables = new Set(['tourn-owned']);
       server.idleCashTableSince = new Map();
       server.evictingIdleCashTables = new Map();
+      server.lightningHosting = { handsOnTable: () => 0 };
       server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionOperations = new Map();
       server.releaseWeeklyPayout = vi.fn();
@@ -229,6 +232,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
         isRunning: () => true,
         seatedCount: () => 0,
         hasActiveHand: () => false,
+        isHeldForLightning: () => false,
         getEngineLeaseAuthority: () => ({ scope: 'cash', verified: true, generation: 'g' }),
         stop: vi.fn().mockResolvedValue(undefined),
         hasReleasedProcessOwnership: () => true,
@@ -273,6 +277,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tournamentOwnedTables = new Set();
       server.idleCashTableSince = new Map();
       server.evictingIdleCashTables = new Map();
+      server.lightningHosting = { handsOnTable: () => 0 };
       server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionLeaseGenerations = new Map();
       server.directTableAdmissionOperations = new Map();
@@ -289,6 +294,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
         isRunning: () => running,
         seatedCount: () => 0,
         hasActiveHand: () => false,
+        isHeldForLightning: () => false,
         getEngineLeaseAuthority: () => ({
           scope: 'cash' as const,
           verified: true,
@@ -338,6 +344,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tournamentOwnedTables = new Set();
       server.idleCashTableSince = new Map();
       server.evictingIdleCashTables = new Map();
+      server.lightningHosting = { handsOnTable: () => 0 };
       server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionOperations = new Map();
       server.releaseWeeklyPayout = vi.fn();
@@ -350,6 +357,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
         isRunning: () => true,
         seatedCount: () => 0,
         hasActiveHand: () => false,
+        isHeldForLightning: () => false,
         getEngineLeaseAuthority: () => ({
           scope: 'cash' as const,
           verified: true,
@@ -386,6 +394,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tournamentOwnedTables = new Set();
       server.idleCashTableSince = new Map();
       server.evictingIdleCashTables = new Map();
+      server.lightningHosting = { handsOnTable: () => 0 };
       server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionOperations = new Map();
       server.releaseWeeklyPayout = vi.fn();
@@ -399,6 +408,7 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
         isRunning: () => true,
         seatedCount: () => 0,
         hasActiveHand: () => false,
+        isHeldForLightning: () => false,
         getEngineLeaseAuthority: () => ({
           scope: 'cash' as const,
           verified: true,
