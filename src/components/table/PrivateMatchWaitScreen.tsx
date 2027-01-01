@@ -35,6 +35,7 @@ import {
   hasShareSheet,
   shareButtonLabel,
   shareLink,
+  shareOutcomeLine,
 } from '../../lib/share';
 import {
   closePrivateMatchRefusal,
@@ -226,12 +227,10 @@ export function PrivateMatchWaitScreen({
       text: gameInviteText(eventName),
       url: inviteUrl,
     });
-    if (outcome === 'copied') {
-      setCopied(true);
-      onNotify?.('success', 'Game Invite Link Copied');
-    } else if (outcome === 'shared') onNotify?.('success', 'Game Invite Link Shared');
-    else if (outcome === 'failed') setFallbackUrl(inviteUrl);
-  }, [eventName, inviteUrl, onNotify]);
+    setCopied(outcome === 'copied');
+    setRemindNote(shareOutcomeLine(outcome));
+    if (outcome === 'failed') setFallbackUrl(inviteUrl);
+  }, [eventName, inviteUrl]);
 
   const copy = useCallback(async () => {
     setFallbackUrl('');
@@ -530,7 +529,6 @@ export function PrivateMatchWaitScreen({
                     mode="inline"
                     kind="tournament"
                     senderUserId={heroId}
-                    senderName={heroName}
                     tableId={invite.tableId}
                     tournamentId={invite.tournamentId}
                     clubId={invite.clubId}
@@ -544,7 +542,6 @@ export function PrivateMatchWaitScreen({
                           name: contact.displayName,
                         })
                       );
-                      onNotify?.('success', `Invite Sent To ${contact.displayName}`);
                     }}
                   />
                 )}

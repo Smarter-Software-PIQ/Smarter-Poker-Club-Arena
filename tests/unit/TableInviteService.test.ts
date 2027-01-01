@@ -22,11 +22,14 @@ vi.mock('../../src/utils/errorReporter', () => ({
 
 import {
   buildTableInviteTargetKey,
+  describeGameInvites,
   fetchInvitableContacts,
   fetchUserActiveTableTarget,
   getTableInviteCooldownRemainingMs,
   resetTableInviteCooldowns,
+  sendGameInvites,
   sendInAppTableInvite,
+  type GameInviteStatus,
   TABLE_INVITE_COOLDOWN_MS,
 } from '../../src/services/TableInviteService';
 
@@ -49,79 +52,6 @@ describe('TableInviteService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetTableInviteCooldowns();
-  });
-
-  describe("Share With Player: the sender's own line", () => {
-    const ME = '11111111-1111-4111-8111-111111111111';
-    const CLUB = '22222222-2222-4222-8222-222222222222';
-    const EVENT = '33333333-3333-4333-8333-333333333333';
-    const AGENT = '44444444-4444-4444-8444-444444444444';
-    const OWNER = '55555555-5555-4555-8555-555555555555';
-    const player = (n: number) => `66666666-6666-4666-8666-${String(n).padStart(12, '0')}`;
-
-    function arrange(opts: { agentId: string | null; downline: string[]; lineError?: unknown }) {
-      const profileReads: string[][] = [];
-      mockRpc.mockImplementation((name: string) =>
-        Promise.resolve(
-          name === 'ca_tournament_my_downline_ids'
-            ? { data: opts.downline, error: opts.lineError ?? null }
-            : { data: [], error: null }
-        )
-      );
-      mockFrom.mockImplementation((table: string) => {
-        if (table === 'ca_listed_profiles') {
-          const chain = createChain({ data: [], error: null });
-          chain.in = vi.fn((_col: string, ids: string[]) => {
-            profileReads.push(ids);
-            return Promise.resolve({
-              data: ids.map((id) => ({ id, alias: `P${id.slice(-4)}`, username: id })),
-              error: null,
-            });
-          });
-          return chain;
-        }
-        if (table === 'clubs') return createChain({ data: { owner_id: OWNER }, error: null });
-        if (table === 'club_members') {
-          const clubmates = createChain({ data: [], error: null });
-          clubmates.select = vi.fn((cols: string) =>
-            cols.includes('agent_id')
-              ? createChain({ data: [{ agent_id: opts.agentId, status: 'active' }], error: null })
-              : clubmates
-          );
-          return clubmates;
-        }
-        return createChain({ data: [], error: null });
-      });
-      return profileReads;
-    }
-
-    it('lists the upline first, then the downline, read 100 profiles at a time', async () => {
-      const downline = Array.from({ length: 150 }, (_, i) => player(i));
-      const reads = arrange({ agentId: AGENT, downline });
-      const contacts = await fetchInvitableContacts(ME, CLUB, EVENT);
-      expect(contacts[0]).toMatchObject({ userId: AGENT, source: 'upline' });
-      expect(contacts.filter((c) => c.source === 'downline')).toHaveLength(150);
-      expect(Math.max(...reads.map((r) => r.length))).toBe(100);
-    });
-
-    it('a player with no agent has the club owner as upline, and nobody is their own', async () => {
-      arrange({ agentId: null, downline: [ME] });
-      const contacts = await fetchInvitableContacts(ME, CLUB, EVENT);
-      expect(contacts.map((c) => [c.userId, c.source])).toEqual([[OWNER, 'upline']]);
-    });
-
-    it('a line that could not be read is an error, never an empty line', async () => {
-      arrange({ agentId: AGENT, downline: [], lineError: { message: 'down' } });
-      await expect(fetchInvitableContacts(ME, CLUB, EVENT)).rejects.toMatchObject({
-        message: 'down',
-      });
-    });
-
-    it('asks for no line when no event is named', async () => {
-      arrange({ agentId: AGENT, downline: [player(1)] });
-      expect(await fetchInvitableContacts(ME, CLUB)).toEqual([]);
-      expect(mockRpc).not.toHaveBeenCalledWith('ca_tournament_my_downline_ids', expect.anything());
-    });
   });
 
   /*
@@ -419,90 +349,127 @@ describe('TableInviteService', () => {
   });
 
   describe('fetchInvitableContacts', () => {
-    it('merges bidirectional friends and active clubmates, prefers friend source, and excludes self/banned', async () => {
-      let friendshipCall = 0;
-      const profileSelectSpy = vi.fn();
-
-      mockFrom.mockImplementation((table: string) => {
-        if (table === 'friendships') {
-          friendshipCall++;
-          if (friendshipCall === 1) {
-            return createChain({
-              data: [
-                { friend_id: 'hidden' },
-                { friend_id: 'u-alice' },
-                { friend_id: 'u-shared' },
-                { friend_id: 'u-outside' },
-              ],
-              error: null,
-            });
-          }
-          return createChain({
-            data: [{ user_id: 'u-bob' }],
-            error: null,
-          });
-        }
-        if (table === 'club_members') {
-          return createChain({
-            data: [
-              { user_id: 'u-shared', status: 'active' },
-              { user_id: 'u-clubmate', status: 'active' },
-              { user_id: 'u-banned', status: 'banned' },
-              { user_id: 'hero-1', status: 'active' },
-            ],
-            error: null,
-          });
-        }
-        if (table === 'ca_listed_profiles') {
-          const chain = createChain({
-            data: [
-              {
-                id: 'u-alice',
-                alias: 'AliceAce',
-                username: 'alice',
-                avatar_url: '/a.png',
-                level: 5,
-              },
-              { id: 'u-outside', alias: 'NotAMember', username: 'outside', level: 9 },
-              { id: 'u-bob', alias: 'BobBluff', username: 'bob', avatar_url: null, level: 2 },
-              { id: 'u-shared', alias: 'SharedShark', username: 'shared', is_vip: true },
-              { id: 'u-clubmate', alias: 'ClubMateZ', username: 'clubz', level: 3 },
-            ],
-            error: null,
-          });
-          const origSelect = chain.select as ReturnType<typeof vi.fn>;
-          chain.select = vi.fn((cols: string) => {
-            profileSelectSpy(cols);
-            return origSelect(cols);
-          });
-          return chain;
-        }
-        return createChain({ data: [], error: null });
+    it('reads the whole list in one server call, for cash as well as tournaments', async () => {
+      mockRpc.mockResolvedValue({
+        data: {
+          ok: true,
+          contacts: [
+            {
+              id: FRIEND_1,
+              source: 'upline',
+              depth: 2,
+              online: true,
+              alias: 'AliceAce',
+              username: 'alice',
+              avatar_url: '/a.png',
+              level: 5,
+              here: 'seen',
+              last_invited_at: '2027-01-01T20:00:00Z',
+            },
+            { id: FRIEND_2, source: 'something new', username: 'bob' },
+            { source: 'friend' },
+          ],
+        },
+        error: null,
       });
+      const contacts = await fetchInvitableContacts({ kind: 'cash', tableId: TABLE_A }, TABLE_B);
+      expect(mockRpc).toHaveBeenCalledTimes(1);
+      expect(mockRpc).toHaveBeenCalledWith('fn_game_invite_contacts', {
+        p_kind: 'cash',
+        p_table_id: TABLE_A,
+        p_tournament_id: null,
+        p_cluster_id: null,
+        p_club_id: TABLE_B,
+        p_held: false,
+      });
+      expect(mockFrom).not.toHaveBeenCalled();
+      expect(contacts).toHaveLength(2);
+      expect(contacts[0]).toMatchObject({
+        userId: FRIEND_1,
+        displayName: 'AliceAce',
+        source: 'upline',
+        depth: 2,
+        online: true,
+        here: 'seen',
+        lastInvitedAtMs: Date.parse('2027-01-01T20:00:00Z'),
+      });
+      expect(contacts[1]).toMatchObject({ source: 'clubmate', online: false, here: undefined });
+    });
 
-      // u-outside is a friend who has never joined this club.
-      const inThisClub = ['u-alice', 'u-bob', 'u-shared'];
-      mockRpc.mockResolvedValue({ data: inThisClub, error: null });
-      const contacts = await fetchInvitableContacts('hero-1', 'club-77');
-      expect(mockRpc).toHaveBeenCalledWith('fn_game_invite_friends', { p_club_id: 'club-77' });
+    it('a list that could not be read is an error, never an empty list', async () => {
+      mockRpc.mockResolvedValueOnce({ data: null, error: { message: 'down' } });
+      const game = { kind: 'tournament' as const, tournamentId: TOURNAMENT };
+      await expect(fetchInvitableContacts(game)).rejects.toMatchObject({ message: 'down' });
+      mockRpc.mockResolvedValueOnce({ data: { ok: false, reason: 'not_found' }, error: null });
+      await expect(fetchInvitableContacts(game)).rejects.toMatchObject({ reason: 'not_found' });
+    });
+  });
 
-      expect(contacts.map((c) => [c.userId, c.source])).toEqual([
-        ['u-alice', 'friend'],
-        ['u-bob', 'friend'],
-        ['u-shared', 'friend'],
-        ['u-clubmate', 'clubmate'],
-      ]);
-      // Enforces arena avatar separation and never queries is_horse
-      expect(profileSelectSpy).toHaveBeenCalledTimes(1);
-      const selectedCols = String(profileSelectSpy.mock.calls[0][0]);
-      expect(selectedCols).toContain('avatar_url:arena_avatar_url');
-      expect(selectedCols).not.toContain('is_horse');
+  describe('sendGameInvites', () => {
+    const game = { kind: 'tournament' as const, tournamentId: TOURNAMENT, inviteCode: 'AB12CD' };
 
-      // An answer it could not read offers no friend, only the club's own members.
-      friendshipCall = 0;
-      mockRpc.mockResolvedValue({ data: null, error: { message: 'timeout' } });
-      const unread = await fetchInvitableContacts('hero-1', 'club-77');
-      expect(unread.map((c) => c.userId)).toEqual(['u-clubmate', 'u-shared']);
+    it('sends each player once and returns the answer for each', async () => {
+      mockRpc.mockResolvedValue({
+        data: {
+          ok: true,
+          sent: 1,
+          seen_later: 1,
+          results: [
+            { user_id: FRIEND_1, status: 'sent' },
+            { user_id: FRIEND_2, status: 'already_playing' },
+          ],
+        },
+        error: null,
+      });
+      const result = await sendGameInvites(game, [FRIEND_1, FRIEND_2, FRIEND_1]);
+      expect(mockRpc.mock.calls[0][0]).toBe('fn_send_game_invites');
+      expect(mockRpc.mock.calls[0][1]).toMatchObject({
+        p_recipient_ids: [FRIEND_1, FRIEND_2],
+        p_kind: 'tournament',
+        p_tournament_id: TOURNAMENT,
+      });
+      expect(result).toMatchObject({ ok: true, sent: 1, seenLater: 1 });
+      expect(describeGameInvites(result)).toEqual({
+        tone: 'good',
+        text: 'Invite Sent To 1 Player. 1 Of Them Is Away With Alerts Off And May Not See It In Time. 1 Player Is Already In This Game.',
+      });
+    });
+
+    it.each([
+      [{ data: null, error: { message: 'x' } }, 'Could Not Send Invite Right Now'],
+      [{ data: { ok: false, reason: 'not_found' }, error: null }, 'No Longer Open For Invites'],
+      [{ data: { ok: true }, error: null }, 'Could Not Send Invite Right Now'],
+    ])('never reports a failed send as sent: %j', async (answer, words) => {
+      mockRpc.mockResolvedValue(answer);
+      const result = await sendGameInvites(game, [FRIEND_1]);
+      expect(result.ok).toBe(false);
+      expect(describeGameInvites(result)).toMatchObject({
+        tone: 'bad',
+        text: expect.stringContaining(words),
+      });
+    });
+
+    it('has a sentence for every answer the server can give', () => {
+      const statuses: GameInviteStatus[] = [
+        'sent',
+        'already_sent',
+        'already_playing',
+        'not_a_member',
+        'not_allowed',
+        'self',
+        'rate_limited',
+        'recipient_busy',
+        'not_delivered',
+      ];
+      for (const status of statuses) {
+        const sent = status === 'sent' ? 1 : 0;
+        const said = describeGameInvites(
+          { ok: true, sent, seenLater: 0, statuses: new Map([['a', status]]) },
+          'Ace'
+        );
+        expect(said.text.length, status).toBeGreaterThan(10);
+        expect(said.tone, status).toBe(sent ? 'good' : 'bad');
+      }
     });
   });
 

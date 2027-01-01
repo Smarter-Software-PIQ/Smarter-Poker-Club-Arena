@@ -1,16 +1,18 @@
 /**
- * ═══════════════════════════════════════════════════════════════════════════════
- *  ONLINE FRIEND INVITE PICKER - One-Tap In-App Table Invite Surface
- * ═══════════════════════════════════════════════════════════════════════════════
+ * INVITE TO GAME - the one popup every Invite button opens (2027-01-01).
  *
  * Reusable in two modes:
- *   - mode="modal"  : standalone native <dialog> hosting SpadeConsole (e.g. TablePage)
- *   - mode="inline" : embedded directly inside another surface (e.g. HeadsUpWaitingModal)
+ *   - mode="modal"  : standalone native <dialog> hosting SpadeConsole: Share
+ *                     Link, then Share With Player (lobbies, tournaments, tables)
+ *   - mode="inline" : the player list alone, inside another surface (the
+ *                     Invite A Friend popup, HeadsUpWaitingModal)
  *
- * Live online status comes solely from useProfilePresence (fn_profile_presence).
- * Online friends and clubmates sort to the top; one tap writes a real
- * `table_invite` notification and transitions cleanly to a cooldown-guarded
- * "Invited" state without ever faking success on DB failure.
+ * Live online status comes from useProfilePresence (fn_profile_presence), and
+ * from the same rule in the list's own read until that answers. Online players
+ * sort first, then the ones this player invited lately. One tap invites one
+ * player, the players chosen, or everyone online in the list shown. What the
+ * server did is said in the popup itself: a toast would sit behind the dialog,
+ * which is how a closed share sheet came to look like a dead button.
  */
 
 import { NotedPlayerMark } from '../common/PlayerNoteMarker';
@@ -23,15 +25,19 @@ import { PlayerAvatar } from '../avatars/PlayerAvatar';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
-  buildTableInviteTargetKey,
+  MAX_INVITES_PER_TAP,
   compareInvitableSource,
+  describeGameInvites,
   fetchInvitableContacts,
-  getTableInviteCooldownRemainingMs,
-  sendInAppTableInvite,
+  GAME_NOT_OPEN_FOR_INVITES,
+  GameInviteRefused,
+  sendGameInvites,
   type InvitableContact,
   type InvitableContactSource,
   type TableInviteKind,
 } from '../../services/TableInviteService';
+import { gameInviteText, hasShareSheet, shareLink, shareOutcomeLine } from '../../lib/share';
+import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import './OnlineFriendInvitePicker.css';
 
 export interface OnlineFriendInvitePickerProps {
@@ -43,8 +49,6 @@ export interface OnlineFriendInvitePickerProps {
   onClose?: () => void;
   /** Current user ID (falls back to signed-in auth user if omitted). */
   senderUserId?: string | null;
-  /** Current player display name (falls back to signed-in auth user if omitted). */
-  senderName?: string | null;
   /** Target game type. */
   kind: TableInviteKind;
   /** Cash or seat-first table ID. */
@@ -61,10 +65,10 @@ export interface OnlineFriendInvitePickerProps {
   inviteCode?: string | null;
   /** Heads Up seat-hold token, carried in the deep link as `?invite=`. */
   inviteToken?: string | null;
-  /** Optional fallback callback to switch to external link sharing. */
-  onShareLink?: () => void;
-  /** Optional callback fired after a confirmed in-app invite insert. */
-  onInviteSent?: (contact: InvitableContact, actionUrl: string) => void;
+  /** The game's own link, shared from the top of the popup. */
+  share?: { url: string; source: string } | null;
+  /** Fired once for each player an invite was delivered to. */
+  onInviteSent?: (contact: InvitableContact) => void;
 }
 
 const SOURCE_LABEL: Record<InvitableContactSource, string> = {
@@ -76,6 +80,8 @@ const SOURCE_LABEL: Record<InvitableContactSource, string> = {
 
 /** An owner's downline is the whole club: search finds the rest. */
 const MAX_ROWS = 60;
+/** Players whose online dot is re-asked while the list is open. */
+const MAX_WATCHED = 200;
 
 interface EnrichedContact extends InvitableContact {
   isOnline: boolean;
@@ -87,12 +93,13 @@ function eyebrowForKind(kind: TableInviteKind): string {
   return 'Table Invite';
 }
 
+const HERE_LABEL = { playing: 'In This Game', seen: 'Seen', sent: 'Invited' } as const;
+
 export function OnlineFriendInvitePicker({
   mode = 'modal',
   isOpen = true,
   onClose,
   senderUserId,
-  senderName,
   kind,
   tableId,
   tournamentId,
@@ -101,7 +108,7 @@ export function OnlineFriendInvitePicker({
   tableName,
   inviteCode,
   inviteToken,
-  onShareLink,
+  share = null,
   onInviteSent,
 }: OnlineFriendInvitePickerProps) {
   const { user } = useAuthUser();
@@ -111,13 +118,11 @@ export function OnlineFriendInvitePicker({
   onCloseRef.current = onClose;
 
   const effectiveSenderId = (senderUserId ?? user?.id ?? '').trim();
-  const effectiveSenderName =
-    (senderName ?? '').trim() || (user ? playerDisplayName(user) : 'A Friend');
 
   const isVisible = mode === 'inline' ? true : isOpen;
-  const targetKey = useMemo(
-    () => buildTableInviteTargetKey({ kind, tableId, tournamentId, clusterId }),
-    [kind, tableId, tournamentId, clusterId]
+  const game = useMemo(
+    () => ({ kind, tableId, tournamentId, clusterId, inviteCode, inviteToken }),
+    [kind, tableId, tournamentId, clusterId, inviteCode, inviteToken]
   );
 
   const [contacts, setContacts] = useState<InvitableContact[]>([]);
@@ -126,9 +131,18 @@ export function OnlineFriendInvitePicker({
   const [searchQuery, setSearchQuery] = useState('');
   const [onlineOnly, setOnlineOnly] = useState(false);
   const [lineFilter, setLineFilter] = useState<'upline' | 'downline' | null>(null);
-  const [sendingIds, setSendingIds] = useState<Set<string>>(() => new Set());
-  const [invitedIds, setInvitedIds] = useState<Set<string>>(() => new Set());
-  const [actionError, setActionError] = useState<string | null>(null);
+  /** The players one send is out for; empty when idle. */
+  const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [outcome, setOutcome] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null);
+  const [fallbackUrl, setFallbackUrl] = useState('');
+  const sendingRef = useRef(false);
+
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setOutcome(null);
+    setFallbackUrl('');
+  }, [game, isOpen]);
 
   // Sync native <dialog> visibility in modal mode.
   useEffect(() => {
@@ -191,7 +205,7 @@ export function OnlineFriendInvitePicker({
     };
   }, [mode]);
 
-  // Load accepted friends and optional clubmates whenever visible.
+  // Who can be brought to this game, read whenever the list opens.
   useEffect(() => {
     if (!isVisible) return;
     if (!effectiveSenderId) {
@@ -203,37 +217,32 @@ export function OnlineFriendInvitePicker({
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    setActionError(null);
 
-    fetchInvitableContacts(effectiveSenderId, clubId, tournamentId)
+    fetchInvitableContacts(game, clubId)
       .then((list) => {
         if (cancelled || !isMounted.current) return;
         setContacts(list);
-        // Hydrate any contacts currently under an active invite cooldown.
-        if (targetKey) {
-          const alreadyInvited = new Set<string>();
-          for (const c of list) {
-            if (getTableInviteCooldownRemainingMs(c.userId, targetKey) > 0) {
-              alreadyInvited.add(c.userId);
-            }
-          }
-          setInvitedIds(alreadyInvited);
-        }
         setLoading(false);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled || !isMounted.current) return;
-        setLoadError('Could Not Load Friends Right Now. Please Try Again.');
+        setContacts([]);
+        setLoadError(
+          error instanceof GameInviteRefused && error.reason === 'not_found'
+            ? GAME_NOT_OPEN_FOR_INVITES
+            : 'Could Not Load Players Right Now. Please Try Again.'
+        );
         setLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isVisible, effectiveSenderId, clubId, tournamentId, targetKey, isMounted]);
+  }, [isVisible, effectiveSenderId, clubId, game, isMounted]);
 
+  // The list arrives online first, so the watched ones are those who matter.
   const contactIds = useMemo(
-    () => (isVisible ? contacts.map((c) => c.userId) : []),
+    () => (isVisible ? contacts.slice(0, MAX_WATCHED).map((c) => c.userId) : []),
     [isVisible, contacts]
   );
   const livePresence = useProfilePresence(contactIds);
@@ -242,10 +251,12 @@ export function OnlineFriendInvitePicker({
     return contacts
       .map((contact) => ({
         ...contact,
-        isOnline: livePresence.get(contact.userId) === true,
+        isOnline: livePresence.get(contact.userId) ?? contact.online === true,
       }))
       .sort((a, b) => {
         if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        const recent = (b.lastInvitedAtMs ?? 0) - (a.lastInvitedAtMs ?? 0);
+        if (recent !== 0) return recent;
         if (a.source !== b.source) return compareInvitableSource(a, b);
         return a.displayName.localeCompare(b.displayName);
       });
@@ -270,83 +281,78 @@ export function OnlineFriendInvitePicker({
   const hasLine = contacts.some((c) => c.source === 'upline' || c.source === 'downline');
   const shownContacts = filteredContacts.slice(0, MAX_ROWS);
 
-  const handleInvite = useCallback(
-    async (contact: EnrichedContact) => {
-      if (!effectiveSenderId) {
-        setActionError('Sign In Required To Send Invites.');
-        return;
-      }
-      if (sendingIds.has(contact.userId)) return;
+  /* Everyone the big key would reach: online, in the list as filtered, and not
+     in this game or invited to it already. */
+  const onlineToInvite = useMemo(
+    () => filteredContacts.filter((c) => c.isOnline && !c.here),
+    [filteredContacts]
+  );
+  const chosen = useMemo(
+    () => contacts.filter((c) => selectedIds.has(c.userId) && !c.here),
+    [contacts, selectedIds]
+  );
+  const group = (chosen.length > 0 ? chosen : onlineToInvite).slice(0, MAX_INVITES_PER_TAP);
+  const showGroupKey = chosen.length > 0 || onlineToInvite.length > 1;
 
-      setActionError(null);
-      setSendingIds((prev) => {
-        const next = new Set(prev);
-        next.add(contact.userId);
-        return next;
-      });
-
+  const invite = useCallback(
+    async (people: readonly InvitableContact[]) => {
+      if (sendingRef.current || people.length === 0) return;
+      sendingRef.current = true;
+      setOutcome(null);
+      setSendingIds(new Set(people.map((c) => c.userId)));
       try {
-        const result = await sendInAppTableInvite({
-          recipientUserId: contact.userId,
-          senderUserId: effectiveSenderId,
-          senderName: effectiveSenderName,
-          kind,
-          tableId,
-          tournamentId,
-          clusterId,
-          tableName,
-          inviteCode,
-          inviteToken,
-        });
-
+        const result = await sendGameInvites(
+          game,
+          people.map((c) => c.userId)
+        );
         if (!isMounted.current) return;
-
-        if (result.ok) {
-          setInvitedIds((prev) => {
-            const next = new Set(prev);
-            next.add(contact.userId);
-            return next;
-          });
-          onInviteSent?.(contact, result.actionUrl);
-        } else if (result.reason === 'cooldown') {
-          setInvitedIds((prev) => {
-            const next = new Set(prev);
-            next.add(contact.userId);
-            return next;
-          });
-          setActionError(result.message);
-        } else {
-          setActionError(result.message);
+        setOutcome(describeGameInvites(result, people[0].displayName, Boolean(share)));
+        if (!result.ok) return;
+        const now = Date.now();
+        const settled = new Map<string, InvitableContact['here']>();
+        for (const [id, status] of result.statuses) {
+          if (status === 'sent' || status === 'already_sent') settled.set(id, 'sent');
+          else if (status === 'already_playing') settled.set(id, 'playing');
         }
-      } catch {
-        if (isMounted.current) {
-          setActionError('Could Not Send Invite Right Now. Please Try Again.');
+        setContacts((prev) =>
+          prev.map((c) =>
+            settled.has(c.userId)
+              ? { ...c, here: settled.get(c.userId), lastInvitedAtMs: c.lastInvitedAtMs ?? now }
+              : c
+          )
+        );
+        setSelectedIds(new Set());
+        for (const contact of people) {
+          if (result.statuses.get(contact.userId) === 'sent') onInviteSent?.(contact);
         }
       } finally {
-        if (isMounted.current) {
-          setSendingIds((prev) => {
-            const next = new Set(prev);
-            next.delete(contact.userId);
-            return next;
-          });
-        }
+        sendingRef.current = false;
+        if (isMounted.current) setSendingIds(new Set());
       }
     },
-    [
-      effectiveSenderId,
-      effectiveSenderName,
-      sendingIds,
-      kind,
-      tableId,
-      tournamentId,
-      clusterId,
-      tableName,
-      inviteCode,
-      inviteToken,
-      isMounted,
-      onInviteSent,
-    ]
+    [game, isMounted, onInviteSent, share]
   );
+
+  const toggleChosen = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const shareGameLink = async () => {
+    if (!share) return;
+    setFallbackUrl('');
+    const answer = await shareLink({
+      source: share.source,
+      title: tableName || 'Club Arena Game',
+      text: gameInviteText(tableName),
+      url: share.url,
+    });
+    if (!isMounted.current) return;
+    setOutcome({ tone: answer === 'failed' ? 'bad' : 'good', text: shareOutcomeLine(answer) });
+    if (answer === 'failed') setFallbackUrl(share.url);
+  };
 
   const pickerBody = (
     <div
@@ -356,9 +362,7 @@ export function OnlineFriendInvitePicker({
       {mode === 'inline' && (
         <div className="friend-invite-picker__inline-header">
           <div className="friend-invite-picker__inline-title-group">
-            <h3 className="friend-invite-picker__inline-title">
-              {kind === 'tournament' ? 'Share With Player' : 'Invite Online Friends'}
-            </h3>
+            <h3 className="friend-invite-picker__inline-title">Share With Player</h3>
             <span className="friend-invite-picker__online-pill">
               <span
                 className="friend-invite-picker__dot friend-invite-picker__dot--online"
@@ -367,11 +371,6 @@ export function OnlineFriendInvitePicker({
               {onlineCount} Online
             </span>
           </div>
-          {onShareLink && (
-            <button type="button" className="friend-invite-picker__share-btn" onClick={onShareLink}>
-              Share Link Instead
-            </button>
-          )}
         </div>
       )}
 
@@ -395,8 +394,8 @@ export function OnlineFriendInvitePicker({
           <input
             type="search"
             className="friend-invite-picker__search"
-            placeholder="Search Friends Or Clubmates..."
-            aria-label="Search Friends Or Clubmates"
+            placeholder="Search Players"
+            aria-label="Search Players"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -433,34 +432,57 @@ export function OnlineFriendInvitePicker({
         </div>
       )}
 
-      {actionError && (
-        <div className="friend-invite-picker__error" role="alert">
-          {actionError}
+      {showGroupKey && (
+        <button
+          type="button"
+          className="friend-invite-picker__invite-btn friend-invite-picker__group-btn"
+          disabled={sendingIds.size > 0}
+          aria-busy={sendingIds.size > 1 || undefined}
+          onClick={() => void invite(group)}
+        >
+          {sendingIds.size > 1
+            ? 'Sending...'
+            : chosen.length > 0
+              ? `Invite ${group.length} Chosen ${group.length === 1 ? 'Player' : 'Players'}`
+              : onlineToInvite.length > group.length
+                ? `Invite The First ${group.length} Online`
+                : `Invite All ${group.length} Online`}
+        </button>
+      )}
+
+      {outcome && (
+        <div
+          className={`friend-invite-picker__outcome friend-invite-picker__outcome--${outcome.tone}`}
+          role={outcome.tone === 'bad' ? 'alert' : 'status'}
+        >
+          {outcome.text}
         </div>
       )}
+      {fallbackUrl && <ShareLinkFallback url={fallbackUrl} label="Game Invite Link" />}
 
       <div className="friend-invite-picker__list" role="list" aria-label="Invitable Players">
         {loading ? (
           <div className="friend-invite-picker__state" role="status">
             Loading Players...
           </div>
-        ) : filteredContacts.length === 0 ? (
+        ) : loadError ? null : filteredContacts.length === 0 ? (
           <div className="friend-invite-picker__state">
             {searchQuery.trim()
               ? 'No Players Match Your Search.'
               : lineFilter && !onlineOnly
                 ? `No ${SOURCE_LABEL[lineFilter]} In This Club Yet.`
                 : onlineOnly
-                  ? 'No Friends Or Clubmates Are Online Right Now.'
-                  : 'No Friends Or Clubmates Found Yet.'}
+                  ? 'Nobody Here Is Online Right Now.'
+                  : 'No Players To Invite Yet.'}
           </div>
         ) : (
           shownContacts.map((contact) => {
             const isSending = sendingIds.has(contact.userId);
-            const isInvited =
-              invitedIds.has(contact.userId) ||
-              getTableInviteCooldownRemainingMs(contact.userId, targetKey) > 0;
-            const roleLabel = SOURCE_LABEL[contact.source];
+            const isChosen = selectedIds.has(contact.userId);
+            const roleLabel =
+              contact.depth && contact.depth > 1
+                ? `${SOURCE_LABEL[contact.source]} ${contact.depth}`
+                : SOURCE_LABEL[contact.source];
             const statusText = contact.isOnline ? 'Online Now' : 'Offline';
 
             return (
@@ -470,7 +492,16 @@ export function OnlineFriendInvitePicker({
                 role="listitem"
                 data-user-id={contact.userId}
                 data-online={contact.isOnline ? 'true' : 'false'}
+                data-here={contact.here}
               >
+                <button
+                  type="button"
+                  className="friend-invite-picker__choose"
+                  aria-pressed={isChosen}
+                  aria-label={`Choose ${contact.displayName}`}
+                  disabled={Boolean(contact.here) || sendingIds.size > 0}
+                  onClick={() => toggleChosen(contact.userId)}
+                />
                 <div className="friend-invite-picker__avatar-wrap">
                   <PlayerAvatar
                     src={getAvatarWithFallback(
@@ -512,29 +543,24 @@ export function OnlineFriendInvitePicker({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  className={`friend-invite-picker__invite-btn ${
-                    isInvited ? 'friend-invite-picker__invite-btn--invited' : ''
-                  }`}
-                  disabled={isSending || isInvited}
-                  aria-busy={isSending || undefined}
-                  aria-label={
-                    isInvited ? `${contact.displayName} Invited` : `Invite ${contact.displayName}`
-                  }
-                  onClick={() => void handleInvite(contact)}
-                >
-                  {isSending ? (
-                    <>
-                      <span className="friend-invite-picker__spinner" aria-hidden="true" />
-                      <span>Sending...</span>
-                    </>
-                  ) : isInvited ? (
-                    'Invited'
-                  ) : (
-                    'Invite'
-                  )}
-                </button>
+                {contact.here ? (
+                  <span
+                    className={`friend-invite-picker__here friend-invite-picker__here--${contact.here}`}
+                  >
+                    {HERE_LABEL[contact.here]}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="friend-invite-picker__invite-btn"
+                    disabled={sendingIds.size > 0}
+                    aria-busy={isSending || undefined}
+                    aria-label={`Invite ${contact.displayName}`}
+                    onClick={() => void invite([contact])}
+                  >
+                    {isSending ? 'Sending...' : 'Invite'}
+                  </button>
+                )}
               </div>
             );
           })
@@ -565,34 +591,24 @@ export function OnlineFriendInvitePicker({
             as="div"
             onClose={onClose}
             eyebrow={eyebrowForKind(kind)}
-            title="Invite Online Friends"
+            title="Invite To Game"
             titleId="friend-invite-dialog-title"
             pill={`${onlineCount} Online`}
             pillInk="blue"
-            plates={
-              onShareLink
+            plates={{
+              secondary: { label: 'Done', onClick: () => onClose?.() },
+              ...(share
                 ? {
-                    secondary: {
-                      label: 'Done',
-                      onClick: () => onClose?.(),
-                    },
                     primary: {
-                      ink: 'white',
-                      label: 'Share Link Instead',
-                      onClick: onShareLink,
+                      ink: 'white' as const,
+                      label: hasShareSheet() ? 'Share Link' : 'Copy Link',
+                      onClick: () => void shareGameLink(),
                     },
                   }
-                : {
-                    secondary: {
-                      label: 'Done',
-                      onClick: () => onClose?.(),
-                    },
-                  }
-            }
+                : {}),
+            }}
           >
-            <p className="friend-invite-dialog__caption">
-              Send A Direct Table Notification For {tableName || 'This Table'}.
-            </p>
+            <p className="friend-invite-dialog__caption">{tableName || 'This Table'}</p>
             {pickerBody}
           </SpadeConsole>
         </div>

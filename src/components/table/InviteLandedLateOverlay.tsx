@@ -11,6 +11,7 @@ import {
   type NextOpenGame,
   type WhenFullGameRow,
 } from '../../lib/nextOpenGame';
+import { requestPushNudge } from '../../lib/pushNudgePolicy';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './TableLoadFailureOverlay.css';
 
@@ -71,7 +72,10 @@ export function InviteLandedLateOverlay({
         if (!alive || error) return;
         if (inviteLandingState(origin, Boolean(entry)) !== 'gone') return;
         const next = await findNextOpenGame(origin);
-        if (alive) setGone({ tableId, origin, next });
+        if (!alive) return;
+        setGone({ tableId, origin, next });
+        // The moment an alert would have been worth having.
+        requestPushNudge('game_invite');
       } catch (err) {
         reportError(err, 'InviteLandedLateOverlay.read_failed', { tableId, tournamentId });
       }

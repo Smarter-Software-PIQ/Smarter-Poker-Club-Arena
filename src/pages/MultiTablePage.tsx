@@ -2554,7 +2554,12 @@ export default function MultiTablePage() {
     }
   }, [hidden, offRoutePath, activeIndex, tables, navigationType, navigate]);
 
-  useMasterBusSubscription('OPEN_LOBBY_TAB', () => {
+  useMasterBusSubscription('OPEN_LOBBY_TAB', (payload) => {
+    if (payload?.tournament) {
+      // Refused at the table cap, which it says out loud; the tables stay put.
+      openTournamentTab(payload.tournament);
+      return;
+    }
     // A lobby tab is a lobby too: it shows every live seat (see `hidden` above).
     if (user?.id) scheduleSeatResync();
     const prev = tablesRef.current;

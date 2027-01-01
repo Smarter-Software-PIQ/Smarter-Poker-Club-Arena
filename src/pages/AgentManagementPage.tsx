@@ -64,6 +64,7 @@ import AgentCommissionDashboard from '@/components/agent/AgentCommissionDashboar
 import { useToast } from '@/components/common/Toast';
 import AgentAssignmentPanel from '@/components/agent/AgentAssignmentPanel';
 import { AgentFollowUpCase } from '../components/agent/AgentFollowUpCase';
+import { GameInviteResultsCase } from '../components/agent/GameInviteResultsCase';
 import { AgentReferralCases } from '../components/agent/AgentReferralCases';
 import AgentCashoutPanel from '@/components/agent/AgentCashoutPanel';
 import { PlayerSearch } from '@/components/admin/PlayerSearch';
@@ -1213,6 +1214,7 @@ export default function AgentManagementPage() {
         {/* AGENTS TAB */}
         {/* ═══════════════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'agents' && clubId && <AgentFollowUpCase clubId={clubId} />}
+        {activeTab === 'agents' && clubId && <GameInviteResultsCase clubId={clubId} />}
         {activeTab === 'agents' && clubId && (
           <AgentReferralCases
             clubId={clubId}
