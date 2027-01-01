@@ -75,7 +75,6 @@
 -- @replaces-md5: public.fn_report_presence_location(text,text)=2981601851214f125173d7e1cfc18bd1
 -- @replaces-md5: public.ca_club_online_locations(uuid)=62a6839372b704836208cdfbd2b6a25e
 -- @n-minus-1-safe: the dropped two-argument writer is replaced in this transaction by one whose three extra arguments default, so a published client's two-named-argument call keeps resolving
--- @install-volume-ok: the probes run the new roster reader once for one club, which reads that club's live seats and sessions; no player waits on an install, and the same read measured 119 ms on production's largest club
 -- @live-proof: (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('ca_club_roster_live', 'fn_ca_set_club_show_locations', 'fn_ca_club_show_locations')) = 3 AND (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'fn_report_presence_location') = 1
 
 BEGIN;
@@ -564,10 +563,20 @@ DECLARE
   v_member uuid;
   v_answer jsonb;
 BEGIN
-  SELECT m.club_id, m.user_id INTO v_club, v_member
-    FROM public.club_members m
-   WHERE coalesce(m.status, 'approved') IN ('active', 'approved')
-   LIMIT 1;
+  -- The smallest club with an active member: the body runs in full, and an
+  -- install never reads a whole large club to prove it (CLAUDE.md section 2).
+  SELECT small.club_id,
+         (SELECT m.user_id FROM public.club_members m
+           WHERE m.club_id = small.club_id
+             AND coalesce(m.status, 'approved') IN ('active', 'approved')
+           LIMIT 1)
+    INTO v_club, v_member
+    FROM (SELECT m.club_id
+            FROM public.club_members m
+           WHERE coalesce(m.status, 'approved') IN ('active', 'approved')
+           GROUP BY m.club_id
+           ORDER BY count(*), m.club_id
+           LIMIT 1) small;
   v_answer := public.ca_club_roster_live(coalesce(v_club, gen_random_uuid()));
   IF jsonb_typeof(v_answer -> 'seats') <> 'array' OR jsonb_typeof(v_answer -> 'locations') <> 'array'
      OR (v_answer ->> 'show_locations')::boolean IS NULL THEN
@@ -598,10 +607,20 @@ DECLARE
   v_club uuid;
   v_member uuid;
 BEGIN
-  SELECT m.club_id, m.user_id INTO v_club, v_member
-    FROM public.club_members m
-   WHERE coalesce(m.status, 'approved') IN ('active', 'approved')
-   LIMIT 1;
+  -- The smallest club with an active member: the body runs in full, and an
+  -- install never reads a whole large club to prove it (CLAUDE.md section 2).
+  SELECT small.club_id,
+         (SELECT m.user_id FROM public.club_members m
+           WHERE m.club_id = small.club_id
+             AND coalesce(m.status, 'approved') IN ('active', 'approved')
+           LIMIT 1)
+    INTO v_club, v_member
+    FROM (SELECT m.club_id
+            FROM public.club_members m
+           WHERE coalesce(m.status, 'approved') IN ('active', 'approved')
+           GROUP BY m.club_id
+           ORDER BY count(*), m.club_id
+           LIMIT 1) small;
   PERFORM * FROM public.ca_club_online_locations(coalesce(v_club, gen_random_uuid()));
   IF v_member IS NOT NULL THEN
     PERFORM set_config('request.jwt.claims',
