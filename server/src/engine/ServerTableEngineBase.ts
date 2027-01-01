@@ -8354,8 +8354,18 @@ export abstract class ServerTableEngineBase {
   protected forgetTimeBank(userId: string): void {
     this.timeBankEngine.removePlayer(this.tableId, userId);
     this.timeBankMeta.delete(userId);
+    this.clearPrewarmedTimeBankForUser(userId);
     this.horseSimulatedPresence?.clearPlayer(userId);
   }
+
+  /**
+   * Fire-and-forget pre-warm of time-bank extras and auto-activate preferences
+   * for newly arriving or moved players. Overridden in ServerTableEngineDealing.
+   */
+  public prewarmTimeBankReadsForArrivals(_userIds: readonly string[]): void {}
+
+  /** Evict any pre-warmed time-bank read for a departing player. Overridden in ServerTableEngineDealing. */
+  protected clearPrewarmedTimeBankForUser(_userId: string): void {}
 
   /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
   private seatedHorseIds = new Set<string>();
@@ -8473,6 +8483,12 @@ export abstract class ServerTableEngineBase {
         this.forgetTimeBank(userId);
       }
       this.applyParkedTimeBanks(nextRoster);
+      const newTournamentArrivals = nextRoster
+        .filter((p) => !previous.has(p.user_id))
+        .map((p) => p.user_id);
+      if (newTournamentArrivals.length > 0) {
+        this.prewarmTimeBankReadsForArrivals(newTournamentArrivals);
+      }
       return [];
     }
     const replaced: string[] = [];
