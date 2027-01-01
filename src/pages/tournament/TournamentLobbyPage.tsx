@@ -38,6 +38,7 @@ import { readClubContextParam } from '../../utils/clubScopedPath';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useCanCreateClubGames } from '../../hooks/useCanCreateClubGames';
 import {
   tournamentService,
   tournamentUnregisterSuccessText,
@@ -261,40 +262,9 @@ function TournamentLobbyBoard() {
   )
     ? smartFilter
     : 'all';
-  const [isInUnion, setIsInUnion] = useState(false);
+  const canCreateGames = useCanCreateClubGames(clubId, user?.id);
 
   const isMounted = useIsMounted();
-
-  // Membership belongs to this mounted club/viewer, including late answers.
-  useEffect(() => {
-    const controller = new AbortController();
-    setIsInUnion(false);
-    if (clubId) {
-      void runWithRequestDeadline(
-        async (signal) => {
-          const resolvedId = await resolveClubUUID(clubId, signal);
-          if (signal.aborted) return;
-          const { data, error } = await supabase
-            .from('union_clubs')
-            .select('union_id')
-            .eq('club_id', resolvedId)
-            .limit(1)
-            .abortSignal(signal)
-            .maybeSingle();
-          if (error) throw error;
-          if (!signal.aborted && !controller.signal.aborted && isMounted.current) {
-            setIsInUnion(Boolean(data?.union_id));
-          }
-        },
-        { signal: controller.signal }
-      ).catch((error) => {
-        // Preserve the existing fail-open creation affordance; server authority remains final.
-        if (!controller.signal.aborted)
-          reportError(error, 'TournamentLobbyPage.unionMembershipUnreadable');
-      });
-    }
-    return () => controller.abort();
-  }, [clubId]);
 
   // Ref to avoid stale closure in subscription callback
   const statusFilterRef = useRef(statusFilter);
@@ -1873,7 +1843,7 @@ function TournamentLobbyBoard() {
             foot="foot"
           >
             <p className={`arena-ops-copy ${styles.emptyCopy}`}>No Tournaments Found</p>
-            {personal === 'browse' && clubId && !isInUnion && (
+            {personal === 'browse' && clubId && canCreateGames && (
               /* 2026-08-27: this linked to /clubs/:id/create-tournament, a
                  route that has never existed — the button 404'd into the
                  catch-all. The create-table picker is the real entry: its
