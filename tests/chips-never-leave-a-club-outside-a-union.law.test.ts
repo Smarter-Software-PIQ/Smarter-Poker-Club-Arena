@@ -56,6 +56,7 @@ it("the bodies played as 'then' are the ones production ran", () => {
     fn_spin_deactivate: 'f11a7e277a92cc6d68706818a080845b',
     fn_spin_move_owner_wallet: '1cbfcf55f0abf1475f76d2861b96b71e',
     fn_ca_autoledger: 'ceb53c916648f025bdae6fe0e03e5e8b',
+    fn_ca_funded_chip_return_journal: '3b6f634ccd6214c9d31300789606b5cd',
   });
 });
 

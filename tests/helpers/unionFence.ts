@@ -106,6 +106,7 @@ const NEIGHBOURS = `
   create function atomic_cancel_tournament(p_id uuid, p_admin uuid) returns jsonb language plpgsql as
     $$begin perform smarter_private.cancellation_lane(p_id); update tournaments set status = 'CANCELLED' where id = p_id;
       return jsonb_build_object('ok', true, 'status', 'CANCELLED', 'fully_settled', true); end$$;
+  create function fn_ca_noncirculating_chip_stores() returns text[] language sql as $$select '{}'::text[]$$;
   create function fn_ca_require_second_factor() returns void language sql as 'select';
   create function fn_platform_frozen() returns boolean language sql as 'select false';
   create function fn_ca_lock_settlement_lane_for_club(uuid) returns void language sql as 'select';
@@ -182,6 +183,8 @@ const TRIGGERS = `
   create function journal_key() returns trigger language plpgsql as
     $$begin new.idempotency_key := coalesce(new.idempotency_key, nullif(current_setting('app.ledger_idempotency_key', true), '')); return new; end$$;
   create trigger journal_key before insert on chip_ledger for each row execute function journal_key();
+  -- Production's own refusal: promo chips go back to a promo wallet, never to a bank.
+  create trigger zz_ca_funded_return_journal before insert on chip_ledger for each row execute function fn_ca_funded_chip_return_journal();
   create trigger trg_sync_agent_wallets before update on agents for each row execute function sync_agent_wallet_columns();
   create trigger trg_club_enters_a_union_empty before insert on union_clubs for each row execute function fn_enforce_club_enters_union_empty();
   create trigger trg_union_clubs_sync_mirror after insert on union_clubs for each row execute function fn_sync_club_union_mirror();
