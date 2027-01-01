@@ -44,6 +44,10 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # alert that can reach the owner stays silent on a quiet floor and through the
 # scheduled break and its restart, and still fires for its own fault.
 #
+# engine-main-thread-full.test.yml (2027-01-01) replays December 31 minute by
+# minute: the full main thread is heard at 8:42 PM, and December 27, the busiest
+# evening with no late cash hands, stays quiet.
+#
 # One processor each, as many files at once as the machine has (2026-12-26): one
 # file takes seven of the eleven minutes they took in a line. xargs fails when
 # any file does.
@@ -69,6 +73,7 @@ rule_tests=(
   cash-pass-after-a-break.test.yml
   next-hand-gap.test.yml
   owner-alert-normal-states.test.yml
+  engine-main-thread-full.test.yml
 )
 rule_test() {
   docker run --rm --network none --read-only \
