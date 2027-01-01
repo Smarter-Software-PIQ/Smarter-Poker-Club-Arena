@@ -20,8 +20,8 @@ export interface KeptImmutable {
   /** requestRetentionBudget: this value's own allowance, its container's key charge excluded. */
   bytes: number;
   nodes: number;
-  /** horseDecision/protocol: this value's canonical decision JSON; null until first asked. */
-  canonical: string | null;
+  /** horseDecision/protocol: this value's canonical decision JSON as UTF-8 bytes; null until first asked. */
+  canonical: Uint8Array | null;
 }
 
 const MAX_DEPTH = 16;
