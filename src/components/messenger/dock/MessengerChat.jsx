@@ -1971,12 +1971,7 @@ export default function MessengerChat({
           <X size={20} />
         </button>
       </header>
-      <MessengerChips
-        db={services.supabase}
-        viewer={actorId}
-        conversation={conversation}
-        account={account}
-      />
+      <MessengerChips db={services.supabase} viewer={actorId} conversation={conversation} />
       {!official && conversation.relationshipTags?.length > 0 && (
         <div className="dock-chat-relationships" aria-label="Club Relationships">
           {conversation.relationshipTags.map((tag) => (
