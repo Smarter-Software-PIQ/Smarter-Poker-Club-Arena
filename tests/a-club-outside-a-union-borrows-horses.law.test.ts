@@ -141,6 +141,7 @@ describe('a chair, a person, and the way home', () => {
       "club_horses_stop(NEW.club_id, 'union')"
     );
     expect(newest('public.fn_enforce_club_enters_union_empty')).toContain('club_horse_visits');
+    expect(newest('smarter_private.club_bank_emptying_reason')).toContain('club_horse_visits');
   });
 });
 

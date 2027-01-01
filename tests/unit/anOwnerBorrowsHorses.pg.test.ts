@@ -718,6 +718,22 @@ describe('a club is never stuck with Horses in it', () => {
     expect(c.state()).toMatchObject({ enabled: false, stopped_reason: 'club' });
   });
 
+  it('the club bank cannot be emptied while a Horse is out with its chips', () => {
+    const c = club();
+    c.set(true);
+    c.sit(ANN, 1);
+    c.arrive();
+    const why = () => c.engine(`SELECT smarter_private.club_bank_emptying_reason('${CLUB}');`);
+    expect(why()).toContain('Your Horses Still Have Chips From The Bank');
+    c.set(false);
+    c.sweep();
+    c.arrive(`'{}'::uuid[]`);
+    c.engine(
+      `CREATE OR REPLACE FUNCTION public.fn_club_settlement_frozen(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT true';`
+    );
+    expect(why()).toContain('Accounting Is Being Closed'); // its own questions, from here on
+  });
+
   it('closing the club sends them home first, then closes', () => {
     const c = club();
     c.set(true);

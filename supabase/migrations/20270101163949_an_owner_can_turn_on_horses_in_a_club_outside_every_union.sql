@@ -14,6 +14,7 @@
 -- OFF MEANS OFF. Every borrowed Horse is asked to leave through the forced departure request the engine already honours,
 -- and its chips go home with its cash-out. It also happens when the club asks to join a union, when its owner closes it,
 -- and when the club stops being one that may have Horses.
+-- THE BANK CANNOT BE EMPTIED WHILE HORSES ARE OUT (20270101091458's door): their chips come back to it.
 -- NOT INCLUDED. Lightning games (the pool deals hands away from the people in it), tournaments, Spins and Sit & Gos.
 -- WHATEVER ENGINE IS RUNNING. Three places every chair passes are replaced here too, each answering from one indexed look
 -- at the open visits, so nothing changes in a union club: the seat guard (only a Horse this bank has lent, only while the
@@ -25,6 +26,7 @@
 -- SUPERSEDES the older record: a Horse belongs to one assigned club (20261102141229) still holds in every union club.
 -- @standalone-clubs: this is the standalone club's own feature. Every union_id test here lets a club outside a union have a borrowed Horse, or keeps the new checks away from union tables; none refuses it anything a union club gets.
 -- @replaces-md5: public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)=77463789e69d8ee4e323e950f7c924f2
+-- @replaces-md5: smarter_private.club_bank_emptying_reason(uuid)=1eb71ce926578a105203c4c9ff5ff7f0
 -- @replaces-md5: public.fn_club_members_bot_follows_horse()=02033ded814911b9a5a74ecf91dfa2e9
 -- @replaces-md5: public.fn_bot_flag_disagreement()=425a565cc08903b6d660def73f712fa7
 -- @replaces-md5: public.fn_ca_reject_automated_user_club_row()=d2d3dfb50e8cdf6bfce78c16526da539
@@ -42,6 +44,7 @@
 -- @replaces-md5: public.fn_ca_horse_roster_seat_guard()=4eded0ca95258105ccd1356770ee2062
 -- @replaces-md5: public.trg_fn_close_session_when_seat_vacated()=0d2b0960664b52d4581d1b07a0fd1c8a
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)'::regprocedure)) = '5074b67a7c72ea8040162ff6bd224952'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.club_bank_emptying_reason(uuid)'::regprocedure)) = '1bd25b1f485f287b0cc69e5f46f92ab3'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_members_bot_follows_horse()'::regprocedure)) = '398a777abb8b8aaba195a56a7f2aa0b0'
 -- @live-proof: md5(pg_get_functiondef('public.fn_bot_flag_disagreement()'::regprocedure)) = '782d275b26f0959066ef6777852a2a44'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_reject_automated_user_club_row()'::regprocedure)) = '14c68bbf04efe0b99679595217a6a8a1'
@@ -69,6 +72,9 @@ DO $before$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)'::regprocedure)) IS DISTINCT FROM '77463789e69d8ee4e323e950f7c924f2' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_ca_horse_club_refusal(uuid,uuid,uuid,boolean)';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.club_bank_emptying_reason(uuid)'::regprocedure)) IS DISTINCT FROM '1eb71ce926578a105203c4c9ff5ff7f0' THEN
+    RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: smarter_private.club_bank_emptying_reason(uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_club_members_bot_follows_horse()'::regprocedure)) IS DISTINCT FROM '02033ded814911b9a5a74ecf91dfa2e9' THEN
     RAISE EXCEPTION 'FENCE_PREIMAGE_MISMATCH: public.fn_club_members_bot_follows_horse()';
@@ -933,6 +939,76 @@ BEGIN
   END IF;
   RETURN NULL;
 END $function$;
+
+CREATE OR REPLACE FUNCTION smarter_private.club_bank_emptying_reason(p_club_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_reason text;
+  b jsonb;
+  v_others numeric;
+  v_rakeback numeric;
+  v_commission numeric;
+BEGIN
+  -- Chips out with the club's Horses come back to this bank, so it is not empty while they are out (owner order, 2027-01-01).
+  IF EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v LEFT JOIN public.club_members m ON m.club_id = v.club_id AND m.user_id = v.horse_id
+              WHERE v.club_id = p_club_id AND (v.status = 'open' OR m.chip_balance > 0 OR m.promo_balance > 0)) THEN
+    RETURN 'Your Horses Still Have Chips From The Bank. Turn Horses Off, Then Try Again In A Minute.';
+  END IF;
+  IF public.fn_club_settlement_frozen(p_club_id) THEN
+    RETURN 'This Week''s Accounting Is Being Closed. Try Again When It Is Done.';
+  END IF;
+  -- Nobody else may hold or be owed anything here: the same questions as closing the club.
+  v_reason := smarter_private.played_club_close_reason(p_club_id);
+  IF v_reason IS NOT NULL THEN
+    RETURN v_reason;
+  END IF;
+  -- And everything a union join counts that is not the club's own.
+  b := public.fn_club_union_join_blockers(p_club_id);
+  v_others := (b->>'total')::numeric - (b->>'club_treasury')::numeric - (b->>'club_promo')::numeric
+            - (b->>'bbj_pool')::numeric - (b->>'spins_pool')::numeric - (b->>'insurance_bank')::numeric
+            + (b->>'old_wallet_insurance')::numeric;
+  IF (b->>'hands_settling')::int > 0 OR v_others <> (b->>'other_stores')::numeric + (b->>'old_wallet_insurance')::numeric THEN
+    RETURN b->'steps'->>0;
+  END IF;
+  IF v_others <> 0 THEN
+    RETURN format('%s Chips Are In An Old Club Wallet That This Page Cannot Empty. Ask Support To Move Them First.',
+                  to_char(v_others, 'FM999,999,999,990.00'));
+  END IF;
+  -- What the club owes and has not paid. It is paid from this bank, so an empty bank could never pay it.
+  SELECT COALESCE(sum(r.rakeback_amount), 0) INTO v_rakeback
+    FROM public.rakeback_periods r
+   WHERE r.club_id = p_club_id AND COALESCE(r.status, 'pending') NOT IN ('paid', 'closed') AND r.rakeback_amount > 0;
+  SELECT COALESCE(sum(a.amount), 0) INTO v_commission
+    FROM public.agent_commissions_unsettled a WHERE a.club_id = p_club_id;
+  IF v_rakeback > 0 OR v_commission > 0 THEN
+    RETURN format('You Still Owe %s. They Are Paid After The Week Closes On Monday. Empty The Bank After That.',
+      concat_ws(' And ',
+        CASE WHEN v_rakeback > 0 THEN to_char(v_rakeback, 'FM999,999,999,990.00') || ' Chips In Rakeback To Your Players' END,
+        CASE WHEN v_commission > 0 THEN to_char(v_commission, 'FM999,999,999,990.00') || ' Chips In Commission To Your Agents' END));
+  END IF;
+  -- A week with rake in it is not over until its own close has run, whatever it turns out to owe.
+  IF EXISTS (
+    SELECT 1 FROM (
+      SELECT s.earned_at AS at FROM public.accounting_cash_rake_sources s
+       WHERE s.club_id = p_club_id AND s.coordinator_union_id IS NULL
+      UNION ALL
+      SELECT r.recognized_at FROM public.accounting_tournament_fee_sources s
+        JOIN public.accounting_tournament_recognized_sources r ON r.source_id = s.id AND r.disposition = 'earned'
+       WHERE s.club_id = p_club_id AND s.coordinator_union_id IS NULL
+    ) rake
+     WHERE public.fn_ca_launch_accounting_accepts(p_club_id, rake.at)
+       AND NOT EXISTS (SELECT 1 FROM public.accounting_routed_settlement_runs w
+                        WHERE w.standalone_club_id = p_club_id AND w.completed_at IS NOT NULL
+                          AND rake.at >= w.period_start AND rake.at < w.period_end)) THEN
+    RETURN 'This Club Took Rake In A Week That Is Not Paid Out Yet. It Closes On Monday. Empty The Bank After That.';
+  END IF;
+  RETURN NULL;
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.fn_club_members_bot_follows_horse()
  RETURNS trigger
@@ -2263,6 +2339,7 @@ REVOKE ALL ON FUNCTION smarter_private.club_horse_seat_check(uuid, uuid, boolean
 REVOKE ALL ON FUNCTION smarter_private.club_horses_state(uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.club_horses_stop_on_application() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION smarter_private.played_club_close_reason(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.club_bank_emptying_reason(uuid) FROM PUBLIC, anon, authenticated;
 -- The same rights these five hold on production already, said again for the check that reads this file.
 REVOKE ALL ON FUNCTION public.fn_ca_horse_split_return_now(uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid, uuid, numeric, uuid) FROM PUBLIC, anon, authenticated;
