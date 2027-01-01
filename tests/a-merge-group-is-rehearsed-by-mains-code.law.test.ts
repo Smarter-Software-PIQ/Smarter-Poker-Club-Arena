@@ -455,6 +455,141 @@ describe('the workflow', () => {
     expect(doc.on.workflow_run).toEqual({
       workflows: ['Money Trigger Merge Group Request'],
       types: ['requested'],
+      // On the request's branch: a queue that is not main's starts no run at all.
+      branches: ['gh-readonly-queue/main/**'],
+    });
+  });
+
+  /**
+   * THE REQUEST OF A QUEUE THAT IS NOT MAIN'S STARTS NO JOB (2027-01-01).
+   *
+   * GitHub runs this listener on main whichever branch's queue asked. For the
+   * queue of `merge-queue-rehearsal` the list job was skipped, "skipped" read
+   * as "the list never ran", and the three required jobs ran, failed and wrote
+   * three failed required names on main's head commit b621f3a4 (runs
+   * 53092420667, 53093621433, 53093624128). Every job condition is evaluated
+   * here as written.
+   */
+  describe('which jobs a request starts', () => {
+    const REQUIRED = ['rehearse', 'ordinary', 'guards'];
+    const REHEARSAL_QUEUE =
+      'gh-readonly-queue/merge-queue-rehearsal/pr-15619-2c1802d06abe2bb1b91a8a146b0b539d6ec784a7';
+    const MAINS_QUEUE = `gh-readonly-queue/main/pr-15700-${'a'.repeat(40)}`;
+    type Request = {
+      event_name: string;
+      head_branch?: string;
+      path?: string;
+      source_event?: string;
+      run_attempt?: string;
+      triggering_actor?: string;
+      fork?: boolean;
+    };
+    const githubOf = (r: Request) => ({
+      event_name: r.event_name,
+      repository: 'o/r',
+      actor: 'someone',
+      triggering_actor: r.triggering_actor ?? 'someone',
+      run_attempt: r.run_attempt ?? '1',
+      event: {
+        pull_request: {
+          head: {
+            repo: {
+              full_name: r.event_name === 'pull_request_target' ? (r.fork ? 'x/r' : 'o/r') : '',
+            },
+          },
+        },
+        workflow_run:
+          r.event_name === 'workflow_run'
+            ? {
+                event: r.source_event ?? 'merge_group',
+                path: r.path ?? '.github/workflows/money-trigger-merge-group-request.yml',
+                head_repository: { full_name: 'o/r' },
+                head_branch: r.head_branch ?? '',
+              }
+            : { event: '', path: '', head_repository: { full_name: '' }, head_branch: '' },
+      },
+    });
+    /** One job condition, as GitHub reads it: a job with a need that did not succeed runs only under always(). */
+    function starts(id: string, r: Request, results: Record<string, any>) {
+      const job = doc.jobs[id];
+      const needs = Object.fromEntries(
+        [job.needs ?? []]
+          .flat()
+          .map((need: string) => [need, results[need] ?? { result: 'skipped', outputs: {} }])
+      );
+      const when = String(job.if ?? 'true').replace(/needs\.([\w-]+)/g, 'needs["$1"]');
+      const answer = new Function('needs', 'github', 'always', 'startsWith', `return (${when});`)(
+        needs,
+        githubOf(r),
+        () => true,
+        (text: string, prefix: string) => String(text ?? '').startsWith(prefix)
+      );
+      const needsMet = Object.values(needs).every((need: any) => need.result === 'success');
+      return Boolean(answer) && (needsMet || /always\(\)/.test(String(job.if)));
+    }
+    /** Which jobs start, given what the list job did when it ran. */
+    function run(
+      r: Request,
+      list: { result: string; rehearse?: string } = { result: 'success', rehearse: 'false' }
+    ) {
+      const results: Record<string, any> = {};
+      const started: string[] = [];
+      for (const id of Object.keys(doc.jobs)) {
+        if (!starts(id, r, results)) {
+          results[id] = { result: 'skipped', outputs: {} };
+          continue;
+        }
+        started.push(id);
+        results[id] =
+          id === 'scope'
+            ? { result: list.result, outputs: { rehearse: list.rehearse ?? '' } }
+            : { result: 'success', outputs: {} };
+      }
+      return started;
+    }
+
+    it('none at all for the queue of another branch: nothing runs, so nothing is written anywhere', () => {
+      expect(run({ event_name: 'workflow_run', head_branch: REHEARSAL_QUEUE })).toEqual([]);
+      expect(
+        run({ event_name: 'workflow_run', head_branch: 'gh-readonly-queue/mainly/pr-1-x' })
+      ).toEqual([]);
+      expect(run({ event_name: 'workflow_run', head_branch: 'main' })).toEqual([]);
+      expect(run({ event_name: 'workflow_run', head_branch: '' })).toEqual([]);
+    });
+
+    it("main's own queue: the list, then the report; the three are skipped only when the list holds no migration", () => {
+      const r = { event_name: 'workflow_run', head_branch: MAINS_QUEUE };
+      expect(run(r)).toEqual(['scope', 'report-merge-group']);
+      expect(run(r, { result: 'success', rehearse: 'true' })).toEqual(Object.keys(doc.jobs));
+    });
+
+    it("main's own queue: a list that failed, or was skipped, still starts the three, and their first step is red", () => {
+      const r = { event_name: 'workflow_run', head_branch: MAINS_QUEUE };
+      expect(run(r, { result: 'failure' })).toEqual(['scope', ...REQUIRED, 'report-merge-group']);
+      // The list job skipped on main's queue: a re-run started by the bot.
+      const bot = { ...r, run_attempt: '2', triggering_actor: 'github-actions[bot]' };
+      expect(run(bot)).toEqual(REQUIRED);
+      // Or a request on main's queue branch that is not GitHub's merge-group request.
+      expect(run({ ...r, path: '.github/workflows/other.yml' })).toEqual(REQUIRED);
+      expect(run({ ...r, source_event: 'push' })).toEqual(REQUIRED);
+      for (const id of REQUIRED) {
+        const [first] = doc.jobs[id].steps;
+        expect(first.if).toBe("needs.scope.result != 'success'");
+        expect(first.run).toMatch(/::error::[\s\S]*\nexit 1\n$/);
+      }
+    });
+
+    it('a pull request and a dispatch start what they started before', () => {
+      for (const event_name of ['pull_request_target', 'workflow_dispatch']) {
+        expect(run({ event_name })).toEqual(['scope']);
+        expect(run({ event_name }, { result: 'success', rehearse: 'true' })).toEqual(
+          Object.keys(doc.jobs).filter((id) => id !== 'report-merge-group')
+        );
+        expect(run({ event_name }, { result: 'failure' })).toEqual(['scope', ...REQUIRED]);
+        expect(run({ event_name }, { result: 'cancelled' })).toEqual(['scope', ...REQUIRED]);
+      }
+      // A fork's pull request: the list job does not start, and the three are red.
+      expect(run({ event_name: 'pull_request_target', fork: true })).toEqual(REQUIRED);
     });
   });
 
@@ -545,7 +680,8 @@ describe('the workflow', () => {
     );
     expect(doc.on.pull_request_target).toEqual({
       branches: ['main'],
-      types: ['opened', 'synchronize', 'reopened', 'ready_for_review'],
+      // Not ready_for_review: a-finished-run-never-waits-for-a-draft-run.law.test.ts.
+      types: ['opened', 'synchronize', 'reopened'],
     });
     const run: string = doc.jobs.scope.steps.find((s: any) => s.id === 'files').run;
     expect(run).toContain(
@@ -556,7 +692,7 @@ describe('the workflow', () => {
     );
     for (const id of ['rehearse', 'ordinary', 'guards']) {
       expect(doc.jobs[id].if).toBe(
-        "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false')"
+        "always() && (needs.scope.result != 'success' || needs.scope.outputs.rehearse != 'false') && (github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/main/'))"
       );
     }
     for (const id of ['capture', 'capture-guards']) {

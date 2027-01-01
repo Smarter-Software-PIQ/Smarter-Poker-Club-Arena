@@ -28,7 +28,7 @@
 
 .tabBadge {
   margin-left: 5px;
-  color: #ffd700;
+  color: #86daff;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -43,7 +43,7 @@
   text-transform: uppercase;
 }
 .severityBadge[data-tone='attention'] {
-  color: #ffd700;
+  color: #ff8a93;
 }
 .severityBadge[data-tone='danger'] {
   color: #ff5a6a;
@@ -88,11 +88,11 @@
   text-transform: uppercase;
 }
 .caseStatus[data-open] {
-  color: #ffd700;
+  color: #86daff;
 }
 .caseFigure {
   margin-left: auto;
-  color: #ffd700;
+  color: #f4f8ff;
   font:
     800 16px/1 'Arial Narrow',
     Arial,
@@ -151,7 +151,7 @@
   color: #74dfff;
 }
 .foldedBadge {
-  color: #ffd700;
+  color: #86daff;
   font-weight: 700;
 }
 .handRank {

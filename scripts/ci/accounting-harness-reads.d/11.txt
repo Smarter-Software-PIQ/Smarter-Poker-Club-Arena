@@ -1,2 +1,3 @@
 scripts/ci/fixtures/mtt-format-preparation/current-satellite-successor-20260917.json
+supabase/migrations/20270101041530_a_club_notification_stays_inside_its_club.sql
 tests/fixtures/union-statement-availability/before.sql

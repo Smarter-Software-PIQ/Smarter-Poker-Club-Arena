@@ -136,6 +136,7 @@ import {
   bindToProcessRoot,
 } from './services/supabase/dataActorContext.js';
 import { tournamentFreezeSignals } from './observability/tournamentFreezeSignals.js';
+import { KnockoutRecoveryPauses } from './tournament/knockoutRecoveryPause.js';
 import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
@@ -8209,6 +8210,9 @@ export class GameServer {
       // observability/tournamentFreezeSignals.ts): watchdog hand-offs in ten
       // minutes and the bust wait across generations.
       ...tournamentFreezeSignals.prometheusLines(),
+      // The announced pause an event takes once its restart budget is spent
+      // (2026-12-31, tournament/knockoutRecoveryPause.ts).
+      ...(this.knockoutRecoveryPauses?.prometheusLines() ?? []),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
@@ -12382,7 +12386,8 @@ export class GameServer {
    *    TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS. A bust recorded (or a bust stage
    *    completed) after the last hand-off is proof it worked and gives the
    *    whole budget back. Past the budget the event is not restarted again:
-   *    its tables keep dealing as they are and it pages once. A hand-off
+   *    it pages once, and an event whose knockouts cannot be recorded takes
+   *    one announced pause (tournament/knockoutRecoveryPause.ts). A hand-off
    *    leaves the budget when it is an hour old, so an event nothing has
    *    cured is retried at that falling rate and never left for good.
    *
@@ -12395,6 +12400,20 @@ export class GameServer {
   static readonly TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS = 60 * 60_000;
   private tournamentWatchdogHandoffsAt?: Map<string, number[]>;
   private tournamentWatchdogBudgetPaged?: Set<string>;
+  /**
+   * The knockouts that were waiting when the event was last handed on. Another
+   * player's knockout recorded since is not proof that the hand-off worked for
+   * these (freeze rehearsal, 2027-01-01): the budget is theirs until they are
+   * recorded. Without this one stuck knockout in a busy field got a fresh budget
+   * with every other bust, and every hand-off freezes the whole field.
+   */
+  private tournamentWatchdogKnockouts?: Map<string, string[]>;
+  /**
+   * AN EVENT OUT OF RESTARTS TAKES AN ANNOUNCED PAUSE (owner order,
+   * 2026-12-30). Past the budget a stalled bust stage is no longer left
+   * dealing: the event takes its own break (tournament/knockoutRecoveryPause.ts).
+   */
+  private knockoutRecoveryPauses?: KnockoutRecoveryPauses;
   /**
    * A REBUILT EVENT GETS TIME TO RECORD ITS BUSTS (2026-12-31).
    *
@@ -12425,8 +12444,20 @@ export class GameServer {
     if (!spent || spent.length === 0) return;
     const progressAt = manager.getLastBustRecordedAtMs?.() ?? 0;
     if (!(progressAt > spent[spent.length - 1])) return;
+    if (this.knockoutsOfTheHandoffStillWait(tournamentId, manager)) return;
+    this.tournamentWatchdogKnockouts?.delete(tournamentId);
     this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
     this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+  }
+
+  private knockoutsOfTheHandoffStillWait(
+    tournamentId: string,
+    manager: TournamentManager
+  ): boolean {
+    const then = this.tournamentWatchdogKnockouts?.get(tournamentId);
+    if (!then || then.length === 0) return false;
+    const now = new Set(manager.waitingKnockouts?.() ?? []);
+    return then.some((userId) => now.has(userId));
   }
 
   /**
@@ -12461,7 +12492,8 @@ export class GameServer {
         `(${why}). Another restart cannot cure it: it is not handed on again before ` +
         `${new Date(
           spent[0] + GameServer.TOURNAMENT_WATCHDOG_HANDOFF_WINDOW_MS
-        ).toISOString()}; its tables keep dealing as they are - read its engine log`;
+        ).toISOString()}; its tables are left as they are (an event whose knockouts ` +
+        `cannot be recorded takes one announced pause) - read its engine log`;
       reportError(new Error(message), errorKey, {
         tournamentId,
         handoffsAt: spent.map((at) => new Date(at).toISOString()),
@@ -12720,29 +12752,57 @@ export class GameServer {
       if (
         uncured &&
         generation !== uncured.generation &&
-        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs
+        (manager.getLastBustRecordedAtMs?.() ?? 0) > uncured.atMs &&
+        !this.knockoutsOfTheHandoffStillWait(tournamentId, manager)
       ) {
         handedOn$.delete(tournamentId);
         uncured = undefined;
       }
       const stalled = manager.getStalledEliminationSweep?.(now);
+      const recoveryPauses = (this.knockoutRecoveryPauses ??= new KnockoutRecoveryPauses({
+        // A pause that did not cure reaches a person through the same durable
+        // door as the other "a restart did not cure it" alerts, under its own
+        // key: the spent budget has already used the shared one this hour.
+        onHeld: (heldTournamentId, message) =>
+          void raiseFinancialAlert(
+            'critical',
+            'GameServer.knockout_recovery_pause_did_not_cure',
+            message,
+            { tournament_id: heldTournamentId },
+            `tournament-knockout-recovery-held:${heldTournamentId}`,
+            heldTournamentId
+          ).catch((alertError) =>
+            reportError(alertError, 'GameServer.knockout_recovery_held_alert_failed', {
+              tournamentId: heldTournamentId,
+            })
+          ),
+      }));
+      recoveryPauses.drive(tournamentId, manager, stalled, now);
+      const bustClockHeldStill = isMaintenanceFrozen() || manager.isOnBreak?.() === true;
       // The bust wait is kept outside the manager, so a hand-off cannot
-      // restart it; a break or the maintenance freeze holds it still. A
+      // restart it; a break or the maintenance freeze holds it still, and a
       // committed finish ends it: the event is over, and its last bust was
       // recorded by the finish itself (three finished heads-up Sit & Gos
       // paged as frozen, 2026-12-31).
       // A manager that is not running its event (stopped, or its lease is
       // gone) cannot vouch for a bust stage either way, so it reports nothing
       // and the wait goes unwitnessed until a running manager speaks.
+      // A knockout recovery pause is a break taken because a bust is waiting:
+      // its wait goes on, so the alert on it is never silenced by the pause.
       if (manager.hasCommittedFinish?.() === true) tournamentFreezeSignals.forget(tournamentId);
       else if (manager.isRunning?.() !== false)
         tournamentFreezeSignals.observeBustStage(
           tournamentId,
           manager,
           stalled
-            ? { msBustWaiting: stalled.msBustWaiting, msSweepInFlight: stalled.msInFlight }
+            ? {
+                // Every knockout from its own start: progress for one player
+                // must not hide another (tournament/knockoutWaits.ts).
+                msBustWaiting: Math.max(stalled.msBustWaiting, stalled.msOldestKnockout ?? 0),
+                msSweepInFlight: stalled.msInFlight,
+              }
             : null,
-          isMaintenanceFrozen() || manager.isOnBreak?.() === true,
+          bustClockHeldStill && (isMaintenanceFrozen() || !recoveryPauses.isOpen(tournamentId)),
           now
         );
       if (!stalled) continue;
@@ -12769,6 +12829,10 @@ export class GameServer {
         )
           continue;
       }
+      // A field parking for its announced pause, or counting it down, is not
+      // handed on underneath it. A pause that did not cure (held) is.
+      const recoveryPhase = recoveryPauses.phaseOf(tournamentId);
+      if (recoveryPhase === 'announced' || recoveryPhase === 'counting') continue;
       // One clock for every path: a drain held at a park that was rebuilt, a
       // stuck table and a manager's own hand-off all count as the last one.
       const last = lastAt$.get(tournamentId);
@@ -12793,10 +12857,16 @@ export class GameServer {
           `bust stage still stalled: sweep in flight ${Math.round(stalled.msInFlight / 1000)}s, ` +
             `oldest bust waiting ${Math.round(stalled.msBustWaiting / 1000)}s`
         )
-      )
+      ) {
+        // No restart is left, and a restart cannot drain a lane: the field
+        // parks on its own break so the bust stage can record.
+        recoveryPauses.request(tournamentId, manager, now, isMaintenanceFrozen());
         continue;
+      }
+      const waiting = manager.waitingKnockouts?.() ?? [];
       if (!manager.requestSuccessorForStalledEliminationSweep?.()) continue;
       this.spendTournamentWatchdogHandoff(tournamentId, now);
+      (this.tournamentWatchdogKnockouts ??= new Map()).set(tournamentId, waiting);
       handedOn$.set(tournamentId, { atMs: now, generation });
       reportError(
         new Error(
@@ -12821,6 +12891,7 @@ export class GameServer {
       );
       tournamentFreezeSignals.noteWatchdogHandoff(tournamentId, 'stalled_bust_stage', now);
     }
+    this.knockoutRecoveryPauses?.forgetAbsent(this.tournamentEngines, now);
     // A spent budget outlives manager replacement, like the table counts
     // below: only its own window, or an event that is gone, lets it go.
     for (const [tournamentId, spent] of [...(this.tournamentWatchdogHandoffsAt ?? [])]) {
@@ -12830,6 +12901,7 @@ export class GameServer {
       ) {
         this.tournamentWatchdogHandoffsAt?.delete(tournamentId);
         this.tournamentWatchdogBudgetPaged?.delete(tournamentId);
+        this.tournamentWatchdogKnockouts?.delete(tournamentId);
       }
     }
     for (const tableId of [...since$.keys()]) {
@@ -13283,9 +13355,15 @@ export class GameServer {
         } else {
           this.tournamentResumeCooldowns.settle(running, (id) => this.tournamentEngines.has(id));
           this.settleQuarantinedTournamentManagers(running, generation);
-          tournamentFreezeSignals.settleRunningBoard(running, (id) =>
-            this.tournamentEngines.has(id)
-          );
+          tournamentFreezeSignals.settleRunningBoard(running, (id) => {
+            const m = this.tournamentEngines.get(id);
+            return Boolean(
+              m &&
+              m.isRunning?.() !== false &&
+              m.hasCommittedFinish?.() !== true &&
+              m.hasCommittedCancellation?.() !== true
+            );
+          });
         }
 
         /**
@@ -13946,7 +14024,9 @@ export class GameServer {
     const accepted = manager.requestEliminationSweep(String(row.reason ?? ''), id, generation);
     // A chair or a stack the database committed is shown now, not at each
     // table's next hand boundary (committedSeatShow.ts). Display only.
-    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.();
+    // The wake's own identity: delivered again while pending, it is the same
+    // committed change and is not read again once shown.
+    if (wakeCommitsASeat(row.reason)) manager.showCommittedSeats?.(`${id}:${generation}`);
     if (row.reason === 'late_registration') {
       await this.admitCapacityTablesOnLateRegistrationWake(tournamentId, manager);
     }

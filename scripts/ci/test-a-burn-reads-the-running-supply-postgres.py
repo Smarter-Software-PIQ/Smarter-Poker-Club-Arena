@@ -8,6 +8,7 @@ and every answer, balance, journal row and register row is the same as before.
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,9 @@ MIGRATION = next(MIGRATIONS.glob('20261231120927_*.sql')).read_text()
 PREDECESSOR = (FIXTURES / 'predecessor.sql').read_text()
 CAPTURE = next(MIGRATIONS.glob('20261213125848_*.sql')).read_text()
 SIGNATURE = 'public.fn_ca_burn(text,text,uuid,numeric,text,text,text)'
+# A burn now tells the packs a player bought (20270101073551). The real function, as the newest migration leaves it.
+CLIP = [found for text in (f.read_text() for f in sorted(MIGRATIONS.glob('2027*.sql')))
+        for found in re.findall(r'CREATE (?:OR REPLACE )?FUNCTION public\.fn_ca_clip_purchase_lots\(.*?\$function\$;', text, re.S)][-1]
 MOVEMENTS = 20000
 
 cluster = Path(tempfile.mkdtemp(prefix='bs-'))
@@ -87,6 +91,7 @@ try:
          f"-k {socket} -c listen_addresses='' -c fsync=off", '-l', cluster / 'log', 'start'])
     started = True
     psql((FIXTURES / 'schema.sql').read_text())
+    psql(CLIP)
     psql(CAPTURE)
     # Movements made before and after the opening row, as production has.
     psql(f"""INSERT INTO ca_mint_ledger(op_id,action,asset,amount)
@@ -114,6 +119,15 @@ try:
 
     psql(MIGRATION)
     need(psql("SELECT count(*) FROM ca_mint_ledger WHERE op_id LIKE 'probe%'").stdout == '0\n', 'the install proof stayed')
+    proofs = [line.split('@live-proof:', 1)[1] for line in MIGRATION.splitlines() if '@live-proof:' in line]
+    # The new body, the supply capture it relies on and leaves alone, and who may call it.
+    need(len(proofs) == 3, 'live proofs missing')
+    for proof in proofs:
+        need(psql(f'SELECT {proof}').stdout == 't\n',
+             'live proof failed: ' + psql(f"SELECT md5(pg_get_functiondef('{SIGNATURE}'::regprocedure))").stdout)
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or the one before the fix.
+    if os.environ.get('PLAY_BODY'):
+        psql(Path(os.environ['PLAY_BODY']).read_text())
     after_rows = register_rows_read()
     need(after_rows <= 2, f'a Diamond burn still read {after_rows} register rows')
     need(observe() == before, 'an answer, balance or recorded row changed')
@@ -125,12 +139,6 @@ try:
     psql("BEGIN; DELETE FROM smarter_private.diamond_supply_parts WHERE writer_pid = 0;"
          f"SELECT {burn(1, 'early')}; DO $$ BEGIN IF (SELECT supply_after FROM ca_mint_ledger WHERE op_id='early')"
          " IS DISTINCT FROM fn_ca_mint_supply('diamonds') THEN RAISE EXCEPTION 'fallback'; END IF; END $$; ROLLBACK;")
-    proofs = [line.split('@live-proof:', 1)[1] for line in MIGRATION.splitlines() if '@live-proof:' in line]
-    # The new body, the supply capture it relies on and leaves alone, and who may call it.
-    need(len(proofs) == 3, 'live proofs missing')
-    for proof in proofs:
-        need(psql(f'SELECT {proof}').stdout == 't\n',
-             'live proof failed: ' + psql(f"SELECT md5(pg_get_functiondef('{SIGNATURE}'::regprocedure))").stdout)
     print(f'PASS: a Diamond burn read {before_rows} register rows before and {after_rows} after; every answer is the same')
 finally:
     if started:

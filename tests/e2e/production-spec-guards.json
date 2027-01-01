@@ -36,6 +36,15 @@
             "tests/unit/hamburgerMenuLaw.test.ts",
             "tests/trivia-live-banner-and-club-freeroll.test.tsx"
           ]
+        },
+        {
+          "asserts": "The rotating Smarter.Poker ad is an 8 to 1 strip right under Club Promotions with its picture drawn",
+          "sources": [
+            "src/components/lobby/SmarterPokerAd.tsx",
+            "src/components/lobby/SmarterPokerAd.css",
+            "src/lib/smarterPokerAds.ts"
+          ],
+          "guards": ["tests/the-lobby-ad-stays-as-dan-approved-it.law.test.tsx"]
         }
       ]
     },

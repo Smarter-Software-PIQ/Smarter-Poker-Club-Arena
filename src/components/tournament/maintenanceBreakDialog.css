@@ -114,7 +114,7 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   line-height: 1.1;
-  color: #f6d57a;
+  color: #86daff;
 }
 
 .maint-break-dialog__timer-box--open .maint-break-dialog__timer-value {
@@ -124,5 +124,5 @@
 .maint-break-dialog__timer-status {
   font-size: 1.15rem;
   font-weight: 700;
-  color: #f6d57a;
+  color: #86daff;
 }

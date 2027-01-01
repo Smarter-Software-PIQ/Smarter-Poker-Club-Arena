@@ -247,7 +247,24 @@
   .arena-workspace[data-player-cards]
     [data-player-card]
     button.member-seated.member-seated--table:has(.player-field) {
-    grid-template-columns: 24% minmax(0, 1fr) 46%;
+    /* The scene sits on top with the game's name under it, both on the left;
+       the four figures keep the right (Dan, 2027-01-01). Phones only. */
+    grid-template-columns: minmax(0, 1fr) 47%;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 5px 6px;
+    padding: 5px 4px;
+  }
+  [data-player-cards] [data-player-card] .member-seated--table:has(.player-field)::before {
+    grid-area: 1 / 1;
+    height: clamp(56px, 17vw, 88px);
+  }
+  [data-player-cards] [data-player-card] .member-seated--table:has(.player-field) > .player-game {
+    grid-area: 2 / 1;
+    align-self: start;
+    padding-inline: 2px;
+  }
+  [data-player-cards] [data-player-card] .member-seated--table > .player-field {
+    grid-area: 1 / 2 / 3 / 3;
   }
   .arena-workspace[data-player-cards] [data-player-card] .player-field {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -330,6 +347,329 @@
 }
 .arena-workspace[data-player-cards] [data-player-card] .member-location strong {
   font: inherit;
-  text-align: right;
+  text-align: left;
   overflow-wrap: anywhere;
+}
+
+/* ── Live card extras (2026-12-31) ─────────────────────────────────────
+   Everything below wears the table strip's own glass, rim and inks. */
+
+/* A small tag: Sitting Out beside a table name, and the card's
+   own tags. Steel by default; cyan for a fresh seat, the error ink for Stuck. */
+.arena-workspace[data-player-cards] [data-player-card] .player-tag {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 2px 7px;
+  border: 1px solid #8eabc9;
+  border-radius: 6px;
+  background: var(--arena-tile);
+  box-shadow: var(--player-bevel);
+  color: #dce5ef;
+  font: 700 clamp(12px, 3.2vw, 13px) / 1.2 var(--player-body);
+  font-style: normal;
+  letter-spacing: 0;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-tag[data-tone='live'] {
+  border-color: #74dfff;
+  color: #74dfff;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-tag[data-tone='danger'] {
+  border-color: #f02849;
+  color: #ff5b6e;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-flags > .player-tag {
+  margin-inline-start: 0;
+}
+
+/* A cash seat's second row: Hands and the result in big blinds. */
+.arena-workspace[data-player-cards] [data-player-card] .player-extra {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid #355574;
+  font: 800 clamp(13px, 3.5vw, 16px) / 1.15 var(--player-body);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-extra > span {
+  padding: 3px 4px 2px;
+  min-width: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-extra > span + span {
+  border-left: 1px solid #355574;
+}
+.arena-workspace[data-player-cards] [data-player-card] .player-extra small {
+  margin-inline-end: 6px;
+  font: 600 clamp(12px, 3.2vw, 14px) / 1.1 var(--player-body);
+  color: #9fddff;
+}
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  button.member-seated--table
+  .player-extra
+  > span:not([data-tone]) {
+  color: white;
+}
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  button.member-seated--table
+  .player-extra
+  > span {
+  font: 800 clamp(14px, 3.7vw, 17px) / 1.15 var(--player-body);
+}
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  :is(.player-extra, .member-rollup)
+  > span[data-tone='up'] {
+  color: #35d95a;
+}
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  :is(.player-extra, .member-rollup)
+  > span[data-tone='down'] {
+  color: #ff5b6e;
+}
+
+/* One line for a member on two or more cash tables. */
+.arena-workspace[data-player-cards] [data-player-card] .member-rollup {
+  display: grid;
+  grid-template-columns: minmax(0, 0.6fr) repeat(3, minmax(0, 1fr));
+  align-items: end;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 3px 4px;
+  background: var(--arena-panel);
+  border: 1px solid #8eabc9;
+  border-radius: 11px;
+  box-shadow: var(--player-bevel);
+  color: white;
+  font: 800 clamp(14px, 3.7vw, 18px) / 1.1 var(--player-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-align: center;
+  text-transform: none;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-rollup > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px;
+  overflow-wrap: anywhere;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-rollup > span + span {
+  border-left: 1px solid #355574;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-rollup small {
+  font: 600 clamp(12px, 3.1vw, 14px) / 1.1 var(--player-body);
+  color: #9fddff;
+}
+
+/* An idle member's lamp goes steel and stops glowing. */
+.arena-workspace[data-player-cards] [data-player-card] .member-location[data-idle]::before {
+  background: #7190aa;
+  box-shadow: 0 0 0 2px #0b2a44;
+}
+/* A member watching a named table: the strip is a key that opens it. */
+.arena-workspace[data-player-cards] [data-player-card] button.member-location--watch {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  min-height: 44px;
+  margin: 0;
+  border-color: #d0f5ff;
+  box-shadow:
+    0 0 5px #047aff,
+    inset 0 1px 5px #59cfff;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+  z-index: 2;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-location--watch::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline: 2px 4px;
+  border: solid white;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+[data-player-cards] [data-player-card] button.member-location--watch:active {
+  filter: brightness(0.86);
+}
+[data-player-cards] [data-player-card] button.member-location--watch:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+
+/* The live keys: a count over its label on the workspace's chrome key. Three
+   across, so every label holds one line and the three counts sit level. */
+.arena-workspace[data-player-cards] .members-live-keys > button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 6px 3px;
+  cursor: pointer;
+}
+.arena-workspace[data-player-cards] .members-live-keys > button > b {
+  color: #f1f5fc;
+  font: 800 21px/1.1 var(--player-display);
+  font-variant-numeric: tabular-nums;
+}
+.arena-workspace[data-player-cards] .members-live-keys > button > span {
+  white-space: nowrap;
+  font: 700 clamp(11.5px, 3.5vw, 15px) / 1.1 var(--player-body);
+  letter-spacing: 0;
+}
+.arena-workspace[data-player-cards] .members-live-keys > button[aria-pressed='true'] > b {
+  color: white;
+}
+.arena-workspace[data-player-cards] .members-live-keys > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.arena-workspace[data-player-cards] .members-live-keys > button:active {
+  filter: brightness(0.86);
+}
+.arena-workspace[data-player-cards] .members-live-keys > button:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+/* Several strips on one card keep a breath between them. */
+.arena-workspace[data-player-cards] [data-player-card] :is(.member-flags, .member-rollup) {
+  margin-bottom: 4px;
+}
+.arena-workspace[data-player-cards]
+  [data-player-card]
+  button.member-seated--table
+  + button.member-seated--table {
+  margin-top: 4px;
+}
+
+/* An offline member's last page rides the Seen line after a middle dot. The
+   parts wrap whole, and the dot that would open a wrapped line is clipped. */
+.arena-workspace[data-player-cards] [data-player-card] .member-seen--located {
+  display: block;
+  overflow: hidden;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-seen__parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: -12px;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-seen__parts > span {
+  position: relative;
+  padding-inline-start: 12px;
+  white-space: nowrap;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-seen__parts > span::before {
+  content: '\00b7';
+  position: absolute;
+  inset-inline-start: 0;
+  width: 12px;
+  text-align: center;
+}
+/* On a wide card the second row sits under the four figures it extends. */
+@media (min-width: 641px) {
+  .arena-workspace[data-player-cards] [data-player-card] .player-extra {
+    grid-column: 3;
+  }
+}
+
+/* ── The Trail key (2027-01-01) ────────────────────────────────────────
+   Opens where a member has been in the last 24 hours. It wears the location
+   strip's own glass and rim, with the live ink, and sits beside the strip
+   as a sibling (a watcher's strip is itself a button). */
+.arena-workspace[data-player-cards] [data-player-card] .member-where {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location {
+  flex: 1 1 0;
+  width: auto;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-trail-key {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 48px;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 7px;
+  background: var(--arena-panel);
+  border: 1px solid #8eabc9;
+  border-radius: 11px;
+  box-shadow: var(--player-bevel);
+  color: #74dfff;
+  font: 800 clamp(13px, 3.5vw, 16px) / 1.1 var(--player-body);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-player-cards] [data-player-card] button.member-trail-key:active {
+  filter: brightness(0.86);
+}
+[data-player-cards] [data-player-card] button.member-trail-key:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 1px;
+}
+/* After a Seen line the key is a small one; its touch area is still 44px. */
+.arena-workspace[data-player-cards] [data-player-card] .member-seen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-trail-key--inline {
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.arena-workspace[data-player-cards] [data-player-card] button.member-trail-key--inline::before {
+  content: '';
+  position: absolute;
+  inset: -9px -6px;
+}
+/* On a phone the key takes width the strip's line needs, so beside a key the
+   small label rides above the line and the line gets the strip's full width. */
+@media (max-width: 640px) {
+  .arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+  .arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location > small {
+    text-align: left;
+  }
+  .arena-workspace[data-player-cards] [data-player-card] .member-where > .member-location > strong {
+    grid-column: 1 / 3;
+    grid-row: 2;
+  }
+  .arena-workspace[data-player-cards]
+    [data-player-card]
+    .member-where
+    > button.member-location--watch::after {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
 }

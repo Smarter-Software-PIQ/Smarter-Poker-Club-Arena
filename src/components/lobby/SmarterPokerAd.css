@@ -1,0 +1,74 @@
+/* One fluid picture, whole at every width. Its frame, title and button are in the art. */
+.smarter-poker-ad {
+  grid-column: 1 / -1;
+  justify-self: center;
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  aspect-ratio: 8 / 1;
+  overflow: hidden;
+  container-type: inline-size;
+  background: #04152c;
+}
+.smarter-poker-ad > img:first-child {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.smarter-poker-ad:active {
+  opacity: 0.78;
+}
+.smarter-poker-ad:focus-visible {
+  outline: 2px solid #45adff;
+  outline-offset: 2px;
+}
+/* Between the painted words and the picture. */
+.smarter-poker-ad__live {
+  position: absolute;
+  left: 43%;
+  top: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2em;
+  color: #fff;
+  font:
+    700 max(12px, 3cqw) / 1.1 'Roboto Condensed',
+    sans-serif;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 6px #000;
+  white-space: nowrap;
+}
+.smarter-poker-ad__live b {
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.smarter-poker-ad__line {
+  position: absolute;
+  left: 3.1%;
+  top: 67%;
+  color: #fff;
+  max-width: 54%;
+  overflow: hidden;
+  font:
+    700 max(11px, 2.75cqw) / 1.2 'Roboto Condensed',
+    sans-serif;
+  text-shadow: 0 1px 2px #000;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.smarter-poker-ad__cover {
+  position: absolute;
+  left: 65%;
+  top: 4%;
+  width: 11.5%;
+  border: 1px solid #8fa3b5;
+  box-shadow: 0 0 2.5cqw #1e8cff88;
+  transform: rotate(5deg);
+}

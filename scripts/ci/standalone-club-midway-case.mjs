@@ -58,11 +58,26 @@ const BOUNTIES = ['bounty', 'progressive_bounty', 'mystery_bounty'];
 const ENGINE_ONLY =
   /^(?:midway.*|fixedBoard|previousStartTimes|startTimesEffectiveFrom|spawnAheadMinutes|horsesToRegister|satelliteTargetName|variant)$/;
 
+/**
+ * The payouts behind the names Midway's schedules use, as the engine pays them
+ * (SCHEDULE_PAYOUT_PRESETS). An owner's form sends the places themselves, and
+ * the door refuses an event without them.
+ */
+export const PAYOUTS = Object.freeze({
+  FIVE: [40, 25, 18, 10, 7],
+  NINE: [30, 20, 15, 10, 8, 6, 5, 3.5, 2.5],
+});
+
 /** The same tournament, as an owner's Create Event form sends it. */
 export function asOwnersEvent(config, { startTime, name, satelliteTargetId = null }) {
   const own = Object.fromEntries(Object.entries(config).filter(([key]) => !ENGINE_ONLY.test(key)));
   return {
     ...own,
+    payoutStructure: config.payoutStructure?.length
+      ? config.payoutStructure
+      : (PAYOUTS[String(config.payoutPreset).toUpperCase()] ?? PAYOUTS.NINE).map(
+          (percentage, i) => ({ place: i + 1, percentage })
+        ),
     name,
     type: BOUNTIES.includes(config.type) ? config.type : 'mtt',
     gameVariant: String(config.gameVariant).toUpperCase(),
@@ -109,8 +124,16 @@ export function differentTerms(config, own, midwayEvent) {
       ? String(value).toUpperCase()
       : Number(value);
   };
+  // The database counts a repeated blind level once, for Midway's own events as
+  // well (12 levels of late registration are stored as 11), so what Midway's
+  // event carries is the same terms too.
+  const asStored = { late_reg_levels: midwayEvent?.late_reg_levels };
   const differs = Object.entries(wanted)
-    .filter(([key, value]) => plain(value) !== plain(own[key]))
+    .filter(
+      ([key, value]) =>
+        plain(value) !== plain(own[key]) &&
+        (asStored[key] == null || plain(asStored[key]) !== plain(own[key]))
+    )
     .map(([key, value]) => `${key}: Midway ${value ?? null}, here ${own[key] ?? null}`);
   const price = Number(own.buy_in_amount) + Number(own.buy_in_fee);
   if (Math.abs(price - Number(config.buyIn)) > 0.001)
@@ -147,7 +170,7 @@ export async function runMidwayTournaments({
   for (const { key, schedule } of midwayTournamentKinds(schedules)) {
     const satellite = schedule.config.type === 'satellite';
     const [midway] = await svc(
-      `tournaments?schedule_id=eq.${schedule.id}&select=buy_in_amount,buy_in_fee&order=created_at.desc&limit=1`
+      `tournaments?schedule_id=eq.${schedule.id}&select=buy_in_amount,buy_in_fee,late_reg_levels&order=created_at.desc&limit=1`
     );
     const created = await rpc(owner.token, 'fn_create_tournament_request', {
       p_club_id: clubId,

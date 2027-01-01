@@ -5,7 +5,7 @@
      schedule and command back; a second install changes nothing; a command that is no longer the expected one is refused.
   2. Runs a two-statement command whose function raises a NOTICE and then works for eight seconds, beside a job due every
      second: with the old front the scheduler starts nothing until it ends, with the new front it keeps its second.
-Prints "skipped" when this machine has no pg_cron. Never touches production.
+Prints "skipped" when this machine has no pg_cron, unless --require-pg-cron is given, as CI does. Never touches production.
 """
 import argparse, os, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -13,9 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = next((ROOT / 'supabase/migrations').glob('*_the_monday_payout_runs_every_minute*.sql'))
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--pg-bin', type=Path, default=Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin')))
-pg = parser.parse_args().pg_bin
+parser.add_argument('--require-pg-cron', action='store_true', help='fail, never skip, when pg_cron is missing (CI)')
+args = parser.parse_args()
+pg = args.pg_bin
 libdir = subprocess.run([str(pg / 'pg_config'), '--pkglibdir'], capture_output=True, text=True, check=True).stdout.strip()
 if not list(Path(libdir).glob('pg_cron.*')):
+    if args.require_pg_cron:
+        sys.exit('pg_cron is missing, and this proof may not be skipped here')
     print('skipped: this machine has no pg_cron'); sys.exit(0)
 OLD = "SELECT set_config('statement_timeout',"
 NEW = "SELECT set_config('client_min_messages','error',false),set_config('statement_timeout',"

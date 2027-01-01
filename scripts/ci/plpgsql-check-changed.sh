@@ -63,6 +63,13 @@
 # function that calls a name no function has any more is an ERROR too
 # (plpgsql_check does not read SQL functions).
 #
+# A TRIGGER FUNCTION IS JUDGED AT EVERY TRIGGER IT SERVES (2027-01-01). It was
+# judged at the first one only. Ten functions of production serve triggers whose
+# transition tables have different names (REFERENCING OLD TABLE AS a NEW TABLE
+# AS b), and 51 read a column that only some of their tables have: right where
+# they ask TG_OP or TG_TABLE_NAME first, and refused or passed by chance of
+# which trigger came first. scripts/ci/plpgsql-check-judge.sql has the rule.
+#
 #   BASELINE_OUT    optional: write the findings on the altered tables' functions
 #                   to this file and exit 0 (judges nothing; run before installing)
 #   BASELINE        optional: the file BASELINE_OUT wrote, read after installing
@@ -74,6 +81,8 @@
 set -euo pipefail
 : "${REHEARSAL_PSQL:?}" "${MIG_DIR:?}" "${CHANGED:?}"
 read -r -a PSQL <<<"$REHEARSAL_PSQL"
+JUDGE="$(dirname "${BASH_SOURCE[0]}")/plpgsql-check-judge.sql"
+[ -s "$JUDGE" ] || { echo "::error::$JUDGE is missing, so no body can be judged" >&2; exit 1; }
 say() { echo "$*" >&2; echo "$*" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 
 names=()
@@ -248,7 +257,7 @@ fi
 # fn<TAB>table<TAB>verdict<TAB>key<TAB>detail; key leaves out the line number, so
 # a baseline taken before the install matches the same finding after it.
 check_tables() {
-  "${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v tables="$tables_list" -v skip="$list" -v dropped="$dropped_list" <<'SQL'
+  "${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v tables="$tables_list" -v skip="$list" -v dropped="$dropped_list" < <(cat "$JUDGE" - <<'SQL'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'plpgsql_check') THEN
     CREATE EXTENSION plpgsql_check;
@@ -323,18 +332,11 @@ BEGIN
         RETURN NEXT; CONTINUE;
       END IF;
       BEGIN
-        FOR c IN EXECUTE format(
-          $q$SELECT sqlstate, message, lineno, coalesce(query, '') AS q
-               FROM %I.plpgsql_check_function_tb($1, $2, fatal_errors => false,
-                    other_warnings => false, performance_warnings => false,
-                    extra_warnings => false, security_warnings => false)
-              WHERE level = 'error'$q$, v_ns)
-          USING r.oid::regprocedure, r.relid::regclass
-        LOOP
+        FOR c IN SELECT * FROM pg_temp.ca_judge(r.oid, r.relid, v_ns) x WHERE x.verdict = 'ERROR' LOOP
           fn := r.sig; rel := t; verdict := 'ERROR';
-          key := r.sig || '|' || t || '|' || coalesce(c.sqlstate, '') || '|' || c.message;
-          detail := format('line %s %s: %s %s', coalesce(c.lineno::text, '?'), coalesce(c.sqlstate, ''),
-                           c.message, left(regexp_replace(c.q, '\s+', ' ', 'g'), 200));
+          key := r.sig || '|' || t || '|' || c.state || '|' || c.message;
+          detail := format('line %s %s: %s %s', c.lineno, c.state, c.message,
+                           left(regexp_replace(c.q, '\s+', ' ', 'g'), 200));
           RETURN NEXT;
         END LOOP;
       EXCEPTION WHEN OTHERS THEN
@@ -347,6 +349,7 @@ BEGIN
 END $f$;
 SELECT fn, rel, verdict, key, detail FROM pg_temp.ca_check_tables(:'tables', :'skip', :'dropped');
 SQL
+  )
 }
 
 if [ -n "${BASELINE_OUT:-}" ]; then
@@ -376,7 +379,7 @@ fi
 errors=0
 if [ -n "$list" ]; then
   say "- functions: ${list//,/, }"
-  out=$("${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v names="$list" <<'SQL'
+  out=$("${PSQL[@]}" -X -q -At -F $'\t' -v ON_ERROR_STOP=1 -v names="$list" < <(cat "$JUDGE" - <<'SQL'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'plpgsql_check') THEN
     CREATE EXTENSION plpgsql_check;
@@ -397,7 +400,7 @@ CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
 );
 CREATE OR REPLACE FUNCTION pg_temp.ca_check_named(p_names text)
 RETURNS TABLE(fn text, verdict text, detail text) LANGUAGE plpgsql AS $f$
-DECLARE r record; c record; v_rel oid; v_ns text;
+DECLARE r record; c record; v_ns text;
 BEGIN
   SELECT n.nspname INTO v_ns FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
    WHERE e.extname = 'plpgsql_check';
@@ -409,28 +412,19 @@ BEGIN
        AND n.nspname || '.' || p.proname = ANY (string_to_array(p_names, ','))
      ORDER BY 2
   LOOP
-    v_rel := 0;
     IF r.prorettype = 'event_trigger'::regtype THEN
       fn := r.sig; verdict := 'UNCHECKED'; detail := 'event trigger function'; RETURN NEXT; CONTINUE;
     END IF;
-    IF r.prorettype = 'trigger'::regtype THEN
-      SELECT t.tgrelid INTO v_rel FROM pg_trigger t WHERE t.tgfoid = r.oid ORDER BY t.oid LIMIT 1;
-      IF v_rel IS NULL THEN
-        fn := r.sig; verdict := 'UNCHECKED'; detail := 'trigger function attached to no table'; RETURN NEXT; CONTINUE;
-      END IF;
+    IF r.prorettype = 'trigger'::regtype AND NOT EXISTS (
+         SELECT 1 FROM pg_trigger t WHERE t.tgfoid = r.oid AND NOT t.tgisinternal AND t.tgparentid = 0) THEN
+      fn := r.sig; verdict := 'UNCHECKED'; detail := 'trigger function attached to no table'; RETURN NEXT; CONTINUE;
     END IF;
     BEGIN
-      FOR c IN EXECUTE format(
-        'SELECT level, sqlstate, message, lineno, coalesce(query, '''') AS q
-           FROM %I.plpgsql_check_function_tb($1, $2, fatal_errors => false,
-                other_warnings => false, performance_warnings => false,
-                extra_warnings => false, security_warnings => false)', v_ns)
-        USING r.oid::regprocedure, v_rel::regclass
-      LOOP
+      FOR c IN SELECT * FROM pg_temp.ca_judge(r.oid, 0, v_ns) LOOP
         fn := r.sig;
-        verdict := CASE WHEN c.level = 'error' THEN 'ERROR' ELSE 'WARNING' END;
-        detail := format('line %s %s: %s %s', coalesce(c.lineno::text, '?'), coalesce(c.sqlstate, ''),
-                         c.message, left(regexp_replace(c.q, '\s+', ' ', 'g'), 200));
+        verdict := c.verdict;
+        detail := format('line %s %s: %s %s', c.lineno, c.state, c.message, left(regexp_replace(c.q, '\s+', ' ', 'g'), 200))
+                  || CASE WHEN c.shapes = '' THEN '' ELSE ' [' || c.shapes || ']' END;
         RETURN NEXT;
       END LOOP;
     EXCEPTION WHEN OTHERS THEN
@@ -452,12 +446,14 @@ BEGIN
 END $f$;
 SELECT fn, verdict, detail FROM pg_temp.ca_check_named(:'names');
 SQL
+  )
 )
   while IFS=$'\t' read -r fn verdict detail; do
     [ -n "$fn" ] || continue
     case "$verdict" in
       ERROR) errors=$((errors + 1)); say "- **ERROR** \`$fn\`: $detail" ;;
       WARNING) say "- warning \`$fn\`: $detail" ;;
+      NOTE) say "- note \`$fn\`: fails only at some of its triggers, and the body asks which one it runs for: $detail" ;;
       UNCHECKED) say "- UNCHECKED \`$fn\`: $detail" ;;
       CHECKED) ;;
     esac
@@ -494,4 +490,7 @@ if [ -n "$tables_list$dropped_list" ]; then
   rechecked=$(grep -c $'\tCHECKED\t' <<<"$touched" || true)
   say "- $rechecked function(s) re-checked, $new new error(s)"
 fi
+# The checker names a line, not a statement, so a line is judged as one statement:
+# telling them apart by its words let bodies through that fail on every write.
+[ "$errors" -eq 0 ] || say "- A line is judged as one statement. If a refused line holds several, put each statement on its own line."
 [ "$errors" -eq 0 ]

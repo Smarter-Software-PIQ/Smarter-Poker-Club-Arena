@@ -251,6 +251,10 @@ import {
 } from './multiDayStages.js';
 import { horseAddOnRateFor, horsesTakingAddOn } from '../services/FreeBuy.js';
 import {
+  guaranteeCoverNow,
+  horseAddOnsThatFit,
+} from '../services/horsesPassOnceTheGuaranteeIsCovered.js';
+import {
   peekTournamentBrainContext,
   refreshTournamentBrainContextAfterClockCommit,
 } from '../services/TournamentBrainContext.js';
@@ -308,6 +312,20 @@ import {
   type TableOpenGate,
   type TableOpenSlot,
 } from './tableOpenWaves.js';
+import type { KnockoutWaits } from './knockoutWaits.js';
+import { EventTableOpenBatches } from './eventTableOpenBatches.js';
+
+/**
+ * One event's dealers reopen in batches its own database lane can serve
+ * (eventTableOpenBatches.ts). One per process, keyed by tournament id.
+ */
+const eventTableOpenBatches = new EventTableOpenBatches({
+  lane: (eventId) => {
+    const snapshot = eventDatabaseBulkhead.snapshot();
+    const lane = snapshot.events.find((event) => event.key === eventId);
+    return { limit: lane?.limit ?? snapshot.maxPerEvent, parked: lane?.parked ?? 0 };
+  },
+});
 
 /**
  * What one ask of the abandoned-generation door came to.
@@ -1162,11 +1180,9 @@ export abstract class TournamentManagerBase {
   /** Chunk size for fn_process_tournament_horse_addons_batch (<= 32 SQL cap). */
   static readonly BATCH_HORSE_ADD_ON_CHUNK_SIZE = 12;
   /**
-   * Horse add-on batches in flight at once. The database serves one purchase of
-   * an event at a time, so the second batch never overtakes the first: it waits
-   * on the event's lane and starts the moment the first commits. With one in
-   * flight the lane stood idle for a whole round trip after every twelve
-   * purchases, about 20 of the 88 seconds of the December 24 Nightly 35K.
+   * Horse add-on batches in flight at once. Batches of one event sell side by
+   * side (20261231203646), each at its own tables: a batch leaves a horse at a
+   * table another batch holds out of its answer, and it is asked for next.
    */
   static readonly BATCH_HORSE_ADD_ON_IN_FLIGHT = 2;
   /**
@@ -1427,6 +1443,8 @@ export abstract class TournamentManagerBase {
   protected addOnAttemptedHorseIds = new Set<string>();
   /** Round-robin cursor keeps one transient refusal from starving the field. */
   protected addOnBatchCursor: string | null = null;
+  /** The most Horse add-ons this add-on period takes in all; null is no limit, undefined not decided yet. */
+  protected addOnHorsesInAll: number | null | undefined = undefined;
   protected pendingAddOnPeriod: boolean = false;
   // Hand-for-hand bubble
   protected handForHandActive: boolean = false;
@@ -3270,11 +3288,15 @@ export abstract class TournamentManagerBase {
    */
   getStalledEliminationSweep(now = Date.now()): {
     msInFlight: number;
+    /** What the watchdog acts on: the stage recorded nobody, or one player got no answer, for this long. */
     msBustWaiting: number;
+    /** What the alert reads: the oldest knockout still unrecorded, a refused one included. */
+    msOldestKnockout: number;
     stage: number;
     step: string | null;
     msInStep: number;
   } | null {
+    if (this.cancellationCommitted) return null;
     const msSweepInFlight =
       this.isProcessingEliminations && this.eliminationSweepStartedAt > 0
         ? now - this.eliminationSweepStartedAt
@@ -3285,12 +3307,17 @@ export abstract class TournamentManagerBase {
       this.boundaryBalanceInFlight && this.boundaryBalanceStartedAt > 0
         ? now - this.boundaryBalanceStartedAt
         : 0;
-    const msBustWaiting = this.bustAwaitingSinceMs > 0 ? now - this.bustAwaitingSinceMs : 0;
-    if (msSweepInFlight <= 0 && msBoundaryBalance <= 0 && msBustWaiting <= 0) return null;
+    const msBustWaiting = Math.max(
+      this.bustAwaitingSinceMs > 0 ? now - this.bustAwaitingSinceMs : 0,
+      this.knockoutWaits?.unansweredMs(now) ?? 0
+    );
+    const msOldestKnockout = Math.max(msBustWaiting, this.knockoutWaits?.oldestMs(now) ?? 0);
+    if (msSweepInFlight <= 0 && msBoundaryBalance <= 0 && msOldestKnockout <= 0) return null;
     if (msBoundaryBalance > msSweepInFlight) {
       return {
         msInFlight: msBoundaryBalance,
         msBustWaiting,
+        msOldestKnockout,
         stage: this.currentEliminationSweepStage(),
         step: 'boundary_balance',
         msInStep: msBoundaryBalance,
@@ -3301,6 +3328,7 @@ export abstract class TournamentManagerBase {
     return {
       msInFlight,
       msBustWaiting,
+      msOldestKnockout,
       stage: this.currentEliminationSweepStage(),
       step,
       msInStep:
@@ -4286,6 +4314,11 @@ export abstract class TournamentManagerBase {
     return tableOpenGate;
   }
 
+  /** This event's own opening batches (eventTableOpenBatches.ts); one per process. */
+  protected eventTableOpenBatches(): EventTableOpenBatches {
+    return eventTableOpenBatches;
+  }
+
   /** Opening slots held by dealers of this manager still inside their start-up reads. */
   // Created on first use (`??=`): harnesses build managers from the
   // prototype, where field initializers never run.
@@ -4302,9 +4335,22 @@ export abstract class TournamentManagerBase {
     tableId: string,
     current: () => boolean
   ): Promise<void> {
-    const slot = await this.tableOpenGate().acquire(
-      () => current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId)
-    );
+    const wanted = () =>
+      current() && this.gameServer.tournamentRetirementCustody.admissionAllowed(tableId);
+    /* THIS EVENT'S OWN BATCH FIRST (Nightly 35K, 2026-12-30). The wave below
+       is sized for the whole process; every read of this dealer goes through
+       this one event's database lane, which serves far fewer calls at once.
+       A successor or a boot that reopened 83 tables through it parked
+       hundreds of calls. The event's place is taken before the process-wide
+       one so a waiting field never holds the wave other events need. */
+    const eventSlot = await this.eventTableOpenBatches().acquire(this.tournamentId, wanted);
+    const waveSlot = await this.tableOpenGate().acquire(wanted);
+    const slot: TableOpenSlot = {
+      release: () => {
+        waveSlot.release();
+        eventSlot.release();
+      },
+    };
     const slots = (this.tableOpeningSlots ??= new WeakMap());
     slots.get(engine)?.release();
     slots.set(engine, slot);
@@ -5447,7 +5493,11 @@ export abstract class TournamentManagerBase {
                 return;
               }
               if (subOut.kind === 'ok') {
-                recordBatchSliceSuccess(sub, subOut.results);
+                // As above: a horse the answer does not name was not reached.
+                const answered = new Set(subOut.results.map((r) => r?.horse_id));
+                const served = sub.filter((h) => answered.has(h.id));
+                if (served.length > 0) waiting.unshift(...sub.filter((h) => !answered.has(h.id)));
+                recordBatchSliceSuccess(served.length > 0 ? served : sub, subOut.results);
               } else {
                 const subMsg = subOut.msg || out.msg;
                 for (const h of sub) {
@@ -5839,6 +5889,50 @@ export abstract class TournamentManagerBase {
    */
   hasOwnRunningBreak(): boolean {
     return this.onBreak && this.synchronizedBreakEndsAtMs > Date.now();
+  }
+
+  /**
+   * AN EVENT OUT OF RESTARTS TAKES AN ANNOUNCED PAUSE (owner order, 2026-12-30).
+   *
+   * The pause GameServer asks for once the watchdog restart budget is spent
+   * (tournament/knockoutRecoveryPause.ts). It IS this manager's break: the
+   * same last hand, the same stopped level clock, the same durable on_break
+   * row and the same resumeFromBreak. The only thing added is the title the
+   * break card shows, so players read why play stopped. Everything
+   * pauseForBreak refuses (a format that takes no break, a day that is
+   * ending, an event that has not launched) is refused here too.
+   *
+   * True only when this call began the break.
+   */
+  private knockoutRecoveryPauseTitle: string | null = null;
+  async pauseForKnockoutRecovery(durationMs: number, title: string): Promise<boolean> {
+    if (!this.running || this.onBreak) return false;
+    const before = this.synchronizedBreakStartGeneration;
+    this.knockoutRecoveryPauseTitle = title;
+    try {
+      await this.pauseForBreak(durationMs);
+    } finally {
+      // Another caller's break, or no break at all, carries no title of ours.
+      if (!this.onBreak || this.synchronizedBreakStartGeneration !== before + 1)
+        this.knockoutRecoveryPauseTitle = null;
+    }
+    return this.knockoutRecoveryPauseTitle !== null;
+  }
+
+  /** This manager's own break and, once its countdown is durable, its end; read-only. */
+  getScheduledBreakState(): { onBreak: boolean; countdownEndsAtMs: number } {
+    return {
+      onBreak: this.onBreak,
+      countdownEndsAtMs:
+        this.onBreak && this.breakCountdownStarted ? this.synchronizedBreakEndsAtMs : 0,
+    };
+  }
+
+  /** The words the break events carry while the break is a knockout recovery pause. */
+  private knockoutRecoveryPausePayload(): { breakTitle?: string; pausedFor?: string } {
+    return this.knockoutRecoveryPauseTitle
+      ? { breakTitle: this.knockoutRecoveryPauseTitle, pausedFor: 'recording_knockouts' }
+      : {};
   }
 
   /**
@@ -6335,6 +6429,7 @@ export abstract class TournamentManagerBase {
       breakDurationMinutes: Math.round(breakDurationMs / 60000),
       breakEndsAt: null,
       synchronized: true,
+      ...this.knockoutRecoveryPausePayload(),
       nextLevel: nextLevel
         ? {
             smallBlind: nextLevel.smallBlind,
@@ -6598,6 +6693,7 @@ export abstract class TournamentManagerBase {
       breakEndsAt: endsAt,
       synchronized: true,
       ...(this.breakExtendedForDailyUpdate ? { extendedFor: 'daily_update' } : {}),
+      ...this.knockoutRecoveryPausePayload(),
     });
     if (
       !this.lifecycleIsCurrent(lifecycle) ||
@@ -7052,6 +7148,7 @@ export abstract class TournamentManagerBase {
     this.onBreak = false;
     this.breakCountdownStarted = false;
     this.synchronizedBreakEndsAtMs = 0;
+    this.knockoutRecoveryPauseTitle = null;
     const completedScheduledBreak = this.noteRuleHoldCompleted?.('scheduled_break') ?? null;
     if (!this.running) return;
     if (!(this.addOnDrainPending || this.addOnBreakActive)) {
@@ -12985,6 +13082,8 @@ export abstract class TournamentManagerBase {
   }
   noteCancellationCommitted(): void {
     this.cancellationCommitted = true;
+    this.bustAwaitingSinceMs = 0;
+    this.knockoutWaits?.clear();
   }
 
   retainsTournamentAbortBoundary(): boolean {
@@ -16277,11 +16376,25 @@ export abstract class TournamentManagerBase {
           .map((r: { user_id: string }) => r.user_id)
       );
       const canBuyNow = new Set(candidates);
+      /* ONCE THE GUARANTEE IS COVERED A HORSE PASSES (2027-01-01,
+         horsesPassOnceTheGuaranteeIsCovered.ts): of that random 80%, only as
+         many as fit under the event's published ceiling, and never fewer than
+         cover a guarantee that is still short. Decided once for the add-on
+         period, from the guard's reading at its first pass, so a repeat pass
+         cannot count the same room twice. No reading is no limit. */
+      if (this.addOnHorsesInAll === undefined) {
+        const fit = horseAddOnsThatFit(guaranteeCoverNow(this.tournamentId));
+        this.addOnHorsesInAll =
+          fit === null
+            ? null
+            : horseRead.rows.filter((horse) => alreadyTook.has(horse.id)).length + fit;
+      }
       const eligibleHorseRows = horsesTakingAddOn(
         horseRead.rows.map((horse) => horse.id),
         this.tournamentId,
         addOnRate,
-        alreadyTook
+        alreadyTook,
+        this.addOnHorsesInAll
       )
         .filter((id) => canBuyNow.has(id))
         .map((id) => ({ id }));
@@ -16490,6 +16603,7 @@ export abstract class TournamentManagerBase {
       durableWindowProven = true;
       this.addOnAttemptedHorseIds.clear();
       this.addOnBatchCursor = null;
+      this.addOnHorsesInAll = undefined;
       if (this.tournamentCache) {
         this.tournamentCache.addon_period_started_at = startedAt;
         this.tournamentCache.addon_period_ends_at = endsAt;
@@ -17240,11 +17354,19 @@ export abstract class TournamentManagerBase {
   /**
    * When the oldest bust the bust stage has not yet completed a pass over was
    * first seen (a hand ended with a zero stack); 0 when none is waiting. Reset
-   * only by a COMPLETED bust stage, so a sweep that hangs, returns early on
-   * every pass, or fails in a loop all leave it running.
+   * only by a bust stage that got an answer, so a sweep that hangs, returns
+   * early on every pass, or fails in a loop all leave it running.
    */
   protected bustAwaitingSinceMs = 0;
-  /** When this generation last recorded a bust or finished a pass over them; 0 until it has. */
+  /** Each busted player's own wait (knockoutWaits.ts); made by the first bust stage. */
+  protected knockoutWaits?: KnockoutWaits;
+  /** The last knockout door call ended in an error instead of an answer (read by the bust stage). */
+  protected knockoutDoorGaveNoAnswer = false;
+  /** The busted players this generation has read and not yet recorded. */
+  waitingKnockouts(): string[] {
+    return this.knockoutWaits?.ids() ?? [];
+  }
+  /** When this generation last recorded a knockout or a bust bought back in; 0 until it has. */
   protected lastBustRecordedAtMs = 0;
   getLastBustRecordedAtMs(): number {
     return this.lastBustRecordedAtMs;

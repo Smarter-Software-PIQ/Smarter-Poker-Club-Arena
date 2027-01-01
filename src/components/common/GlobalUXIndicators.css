@@ -6,11 +6,11 @@
   align-items: center;
   justify-content: center;
   padding: 0.5rem 1rem;
-  background: rgba(245, 158, 11, 0.15);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(255, 138, 147, 0.15);
+  border: 1px solid rgba(255, 138, 147, 0.4);
   border-radius: 8px;
   margin: 0.5rem 1rem;
-  color: #f59e0b;
+  color: #ff8a93;
   font-size: 0.85rem;
   font-weight: 500;
   z-index: 50;

@@ -101,6 +101,7 @@ export default function MinesGrid({
   mines,
   phase,
   busy,
+  notWon = false,
   onPick,
   onSettled,
   roundId,
@@ -118,6 +119,8 @@ export default function MinesGrid({
   mines: number[] | null;
   phase: 'idle' | 'open' | 'cashed' | 'lost';
   busy: boolean;
+  /** Nothing is on its way: the game has to be won on Diamond Spins first. */
+  notWon?: boolean;
   onPick: (cell: number) => void;
   onSettled?: () => void;
   roundId?: string;
@@ -316,9 +319,11 @@ export default function MinesGrid({
                   : 'Your Board Is Sealed And Ready'
                 : phase === 'open'
                   ? 'Select A Diamond'
-                  : busy
-                    ? 'Preparing Your Board'
-                    : 'Select Any Diamond To Start'}
+                  : notWon
+                    ? 'Win This Game On Diamond Spins To Open The Board'
+                    : busy
+                      ? 'Preparing Your Board'
+                      : 'Select Any Diamond To Start'}
         </p>
       </div>
       {/* Outside the keyed board, which a finished round rebuilds for its reveal:

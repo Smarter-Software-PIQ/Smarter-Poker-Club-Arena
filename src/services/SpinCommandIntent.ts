@@ -36,7 +36,8 @@ function read(raw: string | null, scope: SpinCommandScope): Intent | null {
         Number.isInteger(r.seed) &&
         Number(r.seed) >= 0 &&
         typeof r.stake === 'number' &&
-        [1, 2, 3, 5, 10, 20, 50, 100].includes(r.stake) &&
+        Number.isFinite(r.stake) &&
+        r.stake > 0 &&
         typeof r.wallet === 'string' &&
         r.wallet.length > 0)
   )

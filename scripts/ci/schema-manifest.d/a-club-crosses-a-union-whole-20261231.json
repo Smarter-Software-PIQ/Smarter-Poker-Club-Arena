@@ -1,0 +1,4 @@
+{
+  "_owner": "claude/a-club-joins-and-leaves-the-union-whole",
+  "functions": ["smarter_private.club_rake_recorded", "smarter_private.club_stands_alone_again"]
+}

@@ -1,4 +1,7 @@
-import { warmOpponentRecordPlayers } from '../services/OpponentHudStore.js';
+import {
+  flushOpponentHudPlayers,
+  warmOpponentRecordPlayers,
+} from '../services/OpponentHudStore.js';
 import type { LightningObserverProjection } from './LightningObserverProjection.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -580,8 +583,10 @@ export class LightningRegistry {
       // An ended pool session is no room any more: refused as not found, the
       // answer the client treats as 4404, and forgotten here.
       if (!this.hostByRoom.has(roomId)) {
+        const endedOwner = this.rooms.get(roomId)?.userId;
         this.rooms.delete(roomId);
         this.proxies.delete(roomId);
+        if (endedOwner) flushOpponentHudPlayers([endedOwner]);
       }
       return REFUSED;
     }
@@ -713,6 +718,7 @@ export class LightningRegistry {
         if (!this.connectedAtAnchor(info.clusterId, userId))
           this.reportPresence('disconnected', info.clusterId, userId);
       }
+      if (had > 0) flushOpponentHudPlayers([userId]);
     }
     this.pruneRoom(roomId);
   }
@@ -1432,6 +1438,7 @@ export class LightningRegistry {
     this.clearStampedPlayer(info.clusterId, info.userId);
     this.vpipJudge.resetSession(roomId);
     lightningConsecutiveTimeouts.resetSession(roomId);
+    flushOpponentHudPlayers([info.userId]);
     if (info.clusterId) {
       try {
         this.timeBankEvictor?.(info.clusterId, info.userId);

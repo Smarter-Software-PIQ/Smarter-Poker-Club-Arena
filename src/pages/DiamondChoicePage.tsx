@@ -1485,6 +1485,7 @@ function DiamondChoiceGame({
           mines={sceneRound?.proof?.mine_cells ?? null}
           roadEnd={sceneRound ? roadEnd : null}
           busy={busy || uncertain || (game === 'mines' && !open && (blocked || !ticket))}
+          notWon={!open && !earned.ready && !earned.loading && !earned.error}
           pendingMine={pendingMine}
           onPick={async (cell) => {
             if (game === 'mines' && phase !== 'open' && phase !== 'idle') return;
@@ -1592,6 +1593,7 @@ function DiamondChoiceGame({
           clubUuid={uuid}
           awardId={round.award_id ?? null}
           chips={round.payout_chips}
+          prizeSplit={round.prize_split}
           stakeChips={round.bet_chips}
           // Neither game's receipt sings: each scene has already said what
           // happened in its own beat (the crossing's landing, the Mines board's

@@ -146,14 +146,15 @@ const DEFINITIONS: OperationDefinition[] = [
   },
   {
     /* PHASE 6 (2026-09-06): the hands players flagged, and the audited lookup
-       that opens any hand dealt at this club. Staff triage; the cards
-       themselves are owner/admin and Postgres enforces that. */
+       that opens any hand dealt at this club. Control, as fn_ca_is_club_staff
+       has been since October 20: an agent sees his own players, not the club's
+       queue, and was offered a page that always refused him. */
     id: 'hand-review',
     label: 'Hand Review',
     description: 'Flagged Hands And The Audited Hand Lookup',
     suffix: 'hand-review',
     group: 'people',
-    access: 'staff',
+    access: 'control',
     rail: true,
   },
   /**
@@ -505,6 +506,7 @@ const CONTROL_SUFFIXES = new Set([
   'control',
   'agents',
   'blacklist',
+  'hand-review',
   'settings',
   'bomb-pot-report',
   'table-management',

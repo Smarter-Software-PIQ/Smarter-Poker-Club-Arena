@@ -248,7 +248,8 @@ describe('the fits and the refit proposal', () => {
     // + the cold-call answers behind by the kind of event (lead-28 item 13)
     // + the re-raised opener's own all-in tables (reraise28)
     // + the fold share under and over a raise of a small bet (blockraise28)
-    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(44);
+    // + the all-in call priced for people and for Horses apart: four tables, one population each (people27)
+    expect(Object.keys(MEASURED_TABLE_FITS).length).toBe(48);
     for (const [id, f] of Object.entries(MEASURED_TABLE_FITS) as [string, Record<string, any>][]) {
       expect(fitOfTable(f.table)?.id, id).toBe(id);
       expect(PULL_KINDS[f.kind], id).toBeTruthy();
