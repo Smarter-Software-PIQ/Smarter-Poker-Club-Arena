@@ -1,0 +1,3 @@
+# server/src/services/aDailyCutoverSharedMemoryStaysWarmAndBounded.law.test.ts
+
+A daily 24-hour engine cutover pre-warms players active up to 26 hours earlier across plo4, plo5, nlh, and plo6 independently, flushes dirty profiles immediately on table departure, tournament bust, or Lightning exit without advancing #sync prematurely, refreshes clean cached profiles older than 15 seconds on seat arrival, keeps every internal cache and ring strictly bounded across a 100,000-hand / 8,000-player 24-hour continuous soak, and performs zero database operations with byte-identical empty snapshots when unarmed.

@@ -3,7 +3,7 @@ import { detachPlain } from '../lib/detachPlain.js';
 import { packRuntimeSettings } from './runtimeSettings/packed.js';
 import { SUPERSEDED } from '../lib/abortedWork.js';
 import type { HorseVpipDecisionInputs } from './HorsePublicActionNode.js';
-import { warmOpponentHudSeats } from '../services/OpponentHudStore.js';
+import { flushOpponentHudPlayers, warmOpponentHudSeats } from '../services/OpponentHudStore.js';
 import {
   raiseEngineAlert,
   resolveEngineAlert,
@@ -6698,6 +6698,12 @@ export abstract class ServerTableEngineBase {
     }
 
     this.recordLifecycleDiagnostic('owned_work_joined');
+    if (this.seatedPlayers.length > 0) {
+      flushOpponentHudPlayers(
+        this.seatedPlayers.map((p) => p.user_id),
+        this.activeHandVariant()
+      );
+    }
 
     // CROSS-INSTANCE GUARD (2026-08-22): if a replacement engine for this
     // tableId has already been constructed, every shared resource (scheduler
@@ -8356,6 +8362,7 @@ export abstract class ServerTableEngineBase {
     this.timeBankMeta.delete(userId);
     this.clearPrewarmedTimeBankForUser(userId);
     this.horseSimulatedPresence?.clearPlayer(userId);
+    flushOpponentHudPlayers([userId], this.activeHandVariant());
   }
 
   /**
@@ -8478,10 +8485,13 @@ export abstract class ServerTableEngineBase {
       // and the bank and its metadata are forgotten here, together. The
       // seat's parked balance, if any, is dropped with `parkedTimeBanks` by
       // `applyParkedTimeBanks` below exactly as before.
+      const departed: string[] = [];
       for (const userId of previous.keys()) {
         if (nextRoster.some((p) => p.user_id === userId)) continue;
         this.forgetTimeBank(userId);
+        departed.push(userId);
       }
+      if (departed.length) flushOpponentHudPlayers(departed, variant);
       this.applyParkedTimeBanks(nextRoster);
       const newTournamentArrivals = nextRoster
         .filter((p) => !previous.has(p.user_id))
@@ -8492,10 +8502,12 @@ export abstract class ServerTableEngineBase {
       return [];
     }
     const replaced: string[] = [];
+    const departed: string[] = [];
     for (const [userId, occupancyId] of previous) {
       const current = nextRoster.find((p) => p.user_id === userId);
       if (current && current.occupancy_id === occupancyId) continue;
       if (current) replaced.push(userId);
+      else departed.push(userId);
       this.knownPlayerIds.delete(userId);
       this.waitingForBB.delete(userId);
       this.postingBBToEnter.delete(userId);
@@ -8515,6 +8527,7 @@ export abstract class ServerTableEngineBase {
       this.preActionEngine.removePlayer(this.tableId, userId);
       this.chipContinuity.forget(userId);
     }
+    if (departed.length) flushOpponentHudPlayers(departed, variant);
     forgetUnseatedPresence();
     this.applyParkedTimeBanks(nextRoster);
     return replaced;
