@@ -53,6 +53,7 @@ describe('an alert never holds up the write that raised it', () => {
     for (const [name, text] of later)
       for (const fn of [
         'public.fn_ca_raise_drift_incident',
+        'public.fn_ca_financial_alert_to_incident',
         'smarter_private.reliability_trg_operational_alert_intake',
       ]) {
         const from = text.lastIndexOf(`FUNCTION ${fn}(`);
@@ -62,6 +63,49 @@ describe('an alert never holds up the write that raised it', () => {
           `${name} redefines ${fn} without its 50 ms limit`
         ).toMatch(/SET lock_timeout TO '50ms'/);
       }
+  });
+
+  it('a page or a mirror alert that meets a lock is queued with its finding, never swallowed', () => {
+    const rethrow =
+      "IF SQLSTATE IN ('55P03', '40P01') AND current_setting('ca.finding_can_be_queued', true) = 'on' THEN RAISE; END IF;";
+    expect(sql.split(rethrow)).toHaveLength(3);
+    expect(sql).toMatch(
+      /set_config\('ca\.finding_can_be_queued', 'on', true\);\s+PERFORM public\.fn_ca_incident_notify\(/
+    );
+    for (const [name, text] of later) {
+      const from = text.lastIndexOf('FUNCTION public.fn_ca_incident_notify(');
+      if (from < 0 || !/CREATE (?:OR REPLACE )?$/.test(text.slice(0, from))) continue;
+      const body = text.slice(from, text.indexOf('$function$;', from));
+      expect(body.split(rethrow).length - 1, `${name} swallows the lock error of a page`).toBe(
+        body.match(/EXCEPTION WHEN OTHERS THEN/g)?.length
+      );
+    }
+    // The proof runs what production runs: no stand-in for what takes a lock.
+    const stubs = readFileSync(
+      resolve(root, 'tests/fixtures/alert-route-drill/writer-stubs.sql'),
+      'utf8'
+    );
+    expect(stubs).not.toMatch(
+      /FUNCTION public\.fn_(?:ca_incident_notify|raise_server_financial_alert|raise_notification|record_operational_alert)\(/
+    );
+  });
+
+  it('an alert from outside needs no job to reach him', () => {
+    expect(sql).toMatch(
+      /CREATE CONSTRAINT TRIGGER an_alert_from_outside_needs_no_job AFTER INSERT ON smarter_private\.ca_owner_page_outbox\s+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW\s+WHEN \(NEW\.done_at IS NULL AND NEW\.source IN \('alertmanager', 'hetzner-network-watch'\)\)/
+    );
+    for (const [name, text] of later) {
+      if (text.includes('an_alert_from_outside_needs_no_job'))
+        expect(text, `${name} makes EngineDown wait for a job`).toMatch(
+          /CREATE CONSTRAINT TRIGGER an_alert_from_outside_needs_no_job/
+        );
+      // That page is sent in its writer's transaction, so the writer may be
+      // nothing but the intake. The drill unwinds what it writes.
+      if (!/FUNCTION public\.fn_ca_alert_route_drill\(/.test(text))
+        expect(text, `${name} writes an Alertmanager alert in the database`).not.toMatch(
+          /fn_record_operational_alert\(\s*'alertmanager'/
+        );
+    }
   });
 
   it('the sender commits after each page', () => {

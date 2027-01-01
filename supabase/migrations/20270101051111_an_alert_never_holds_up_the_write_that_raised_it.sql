@@ -27,13 +27,26 @@
 --     transaction, every ten seconds, in the existing job
 --     ca-bulk-read-gives-way-10s (no job is added). One sender at a time, so no two pages
 --     can block each other. A page that fails on a lock is tried again.
+--   An alert that arrives from outside (Alertmanager, and the Hetzner watch that
+--     GitHub runs) is not part of a money or game write, and must not need
+--     pg_cron: its page is the last thing its own transaction does, at the
+--     commit. The job is the second path. A page is sent once: the row is done.
 --   fn_ca_raise_drift_incident waits 50 ms for a lock, never longer, and then
 --     queues the finding in smarter_private.ca_incident_raise_queue. The same
 --     job files it after the commit. 50 ms is far under the one second after
 --     which PostgreSQL looks for a deadlock, so no cycle through it can last.
+--     The limit also covers what it calls. A page that waits for its row in
+--     public.ca_incident_notify_ledger, or a mirror alert that waits, no longer
+--     ends as notify_failed or as nothing: fn_ca_incident_notify hands a lock
+--     error to the finding that called it, and the whole finding is queued.
+--   public.fn_ca_financial_alert_to_incident, the trigger that turns a critical
+--     financial alert into an incident, took the lock of its cause group without
+--     a limit before it raised anything. It has the same limit and queue.
+--   A queued finding about an alert that was resolved in the meantime is not
+--     filed: nothing would ever close it.
 --   The reliability intake waits 50 ms instead of two seconds. What it cannot
 --     take it already records and replays itself.
---   The promo sweep's own alert has the same limit and already survives it.
+--   The promo sweep's own alert has the same limit and is queued too.
 --   The hourly watch of the trials sends what is overdue and tells the agents
 --     (OwnerPagesNotSent). The weekly drill proves the queue and gains one arm.
 --
@@ -44,17 +57,22 @@
 -- one page. Alerts recorded before this file are marked as already handled.
 --
 -- @replaces-md5: public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)=8687f48f6ebd164536a561a5d4e57dfb
+-- @replaces-md5: public.fn_ca_incident_notify(uuid,text,text,boolean)=0abfd723b4d2e129d5038e6b849c6288
+-- @replaces-md5: public.fn_ca_financial_alert_to_incident()=402fa9a83825f4bac746d0a6441da282
 -- @replaces-md5: public.fn_ca_alert_route_drill()=eb65d85bd07b2449238614797c147a19
 -- @replaces-md5: smarter_private.ca_owner_alert_trial_watch(text)=8423ea520e0be190bf0c98dc49fa50cb
 -- @replaces-md5: smarter_private.reliability_trg_operational_alert_intake()=b64b8ee4f03b79366be71e9b7bdeb152
 -- @replaces-md5: smarter_private.ca_promo_sweep_error_is_heard()=b8e53d9869d2d4e1a8d4bb40b37afef0
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)'::regprocedure)) = 'b4bdaebf4d5bf7ba62205aa09ff1788e'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)'::regprocedure)) = '3fcf951ed8386773f9c8f0d359552da6'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_incident_notify(uuid,text,text,boolean)'::regprocedure)) = '2d3c99b038cac9c18db5842c5832e0be'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_financial_alert_to_incident()'::regprocedure)) = 'ee915534c8abccd6052c04a4b856d505'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alert_route_drill()'::regprocedure)) = '100744b9efdc0e330a4f9ca2b738b500'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.ca_owner_alert_trial_watch(text)'::regprocedure)) = '7ed2fe97cc3ffbbbfbdfcfba30fcf0f3'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.reliability_trg_operational_alert_intake()'::regprocedure)) = '7f4d29009b7d7195fe275a563a449188'
--- @live-proof: md5(pg_get_functiondef('smarter_private.ca_promo_sweep_error_is_heard()'::regprocedure)) = '12bda2cbd1d5cda3c37560a91bbe49a5'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.ca_promo_sweep_error_is_heard()'::regprocedure)) = 'f9d4151587638871efa082ca91b821b1'
 -- @live-proof: NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.operational_alert_events'::regclass AND t.tgfoid = 'public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)
 -- @live-proof: EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'smarter_private.ca_owner_page_outbox'::regclass AND t.tgfoid = 'public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure AND t.tgenabled = 'O')
+-- @live-proof: EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'smarter_private.ca_owner_page_outbox'::regclass AND t.tgfoid = 'smarter_private.ca_owner_page_send_at_commit()'::regprocedure AND t.tgenabled = 'O' AND t.tgdeferrable AND t.tginitdeferred)
 -- @live-proof: EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = 'ca-bulk-read-gives-way-10s' AND j.active AND j.schedule = '10 seconds' AND j.command = 'CALL smarter_private.ca_ten_second_round()')
 -- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_owner_page_outbox', 'SELECT')
 -- @live-proof: NOT has_table_privilege('authenticated', 'smarter_private.ca_incident_raise_queue', 'SELECT')
@@ -68,6 +86,8 @@ DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     ('public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)', '8687f48f6ebd164536a561a5d4e57dfb'),
+    ('public.fn_ca_incident_notify(uuid,text,text,boolean)', '0abfd723b4d2e129d5038e6b849c6288'),
+    ('public.fn_ca_financial_alert_to_incident()', '402fa9a83825f4bac746d0a6441da282'),
     ('public.fn_ca_alert_route_drill()', 'eb65d85bd07b2449238614797c147a19'),
     ('smarter_private.ca_owner_alert_trial_watch(text)', '8423ea520e0be190bf0c98dc49fa50cb'),
     ('smarter_private.reliability_trg_operational_alert_intake()', 'b64b8ee4f03b79366be71e9b7bdeb152'),
@@ -113,7 +133,24 @@ CREATE INDEX ca_incident_raise_queue_waiting_idx ON smarter_private.ca_incident_
 ALTER TABLE smarter_private.ca_incident_raise_queue ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE smarter_private.ca_incident_raise_queue FROM PUBLIC, anon, authenticated;
 COMMENT ON TABLE smarter_private.ca_incident_raise_queue IS
-  'Findings whose incident was locked by another open transaction: the arguments of fn_ca_raise_drift_incident, filed after the commit.';
+  'Findings that met the lock of another open transaction, filed after the commit: the arguments of fn_ca_raise_drift_incident, the id of a financial alert, or an inbox alert.';
+
+-- A financial alert becomes an incident in a row trigger. Written here again,
+-- the alert meets the same trigger once more, after the commit.
+CREATE TABLE smarter_private.ca_financial_alert_retry (
+  id uuid PRIMARY KEY,
+  severity text NOT NULL,
+  source text NOT NULL,
+  message text NOT NULL,
+  context jsonb,
+  resolved boolean NOT NULL
+);
+ALTER TABLE smarter_private.ca_financial_alert_retry ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE smarter_private.ca_financial_alert_retry FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE smarter_private.ca_financial_alert_retry IS
+  'Empty between transactions: smarter_private.ca_incident_raise_file writes a queued alert here and removes it.';
+CREATE TRIGGER a_queued_alert_reaches_its_incident AFTER INSERT ON smarter_private.ca_financial_alert_retry
+  FOR EACH ROW EXECUTE FUNCTION public.fn_ca_financial_alert_to_incident();
 
 -- The alert row's trigger. It reads the mapping and adds one row, nothing else.
 -- An alert it cannot queue is still recorded; the sender looks for those.
@@ -238,7 +275,38 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_owner_page_send(bigint) FROM PUBLIC, anon, authenticated;
 
--- File one queued finding. A finding that is locked again queues itself again.
+-- An alert from outside is alone in its transaction: no chips, no hand, no seat.
+-- PostgreSQL has nothing that runs after a commit without a job, so its page is
+-- the last thing that transaction does. If the page fails or meets a lock the
+-- alert is still recorded, and the ten second job sends it. One such
+-- transaction at a time, so two batches can never hold each other's rows; the
+-- limit on every other lock is under the one second of a deadlock.
+CREATE OR REPLACE FUNCTION smarter_private.ca_owner_page_send_at_commit()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+ SET lock_timeout TO '500ms'
+AS $function$
+BEGIN
+  PERFORM set_config('lock_timeout', '5s', true);
+  PERFORM pg_advisory_xact_lock(hashtextextended('ca-owner-pages-at-commit', 0));
+  PERFORM set_config('lock_timeout', '500ms', true);
+  PERFORM smarter_private.ca_owner_page_send(NEW.id);
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'the page of alert % is left to the ten second job: %', NEW.id, SQLERRM;
+  RETURN NULL;
+END;
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.ca_owner_page_send_at_commit() FROM PUBLIC, anon, authenticated;
+CREATE CONSTRAINT TRIGGER an_alert_from_outside_needs_no_job AFTER INSERT ON smarter_private.ca_owner_page_outbox
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (NEW.done_at IS NULL AND NEW.source IN ('alertmanager', 'hetzner-network-watch'))
+  EXECUTE FUNCTION smarter_private.ca_owner_page_send_at_commit();
+
+-- File one queued finding. One that is locked again goes back to the end of the
+-- queue. One that cannot be filed is on record and never stops the others.
 CREATE OR REPLACE FUNCTION smarter_private.ca_incident_raise_file(p_id bigint)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -247,32 +315,74 @@ CREATE OR REPLACE FUNCTION smarter_private.ca_incident_raise_file(p_id bigint)
 AS $function$
 DECLARE
   q smarter_private.ca_incident_raise_queue%ROWTYPE;
+  v_alert uuid;
+  v_resolved boolean;
+  v_failing boolean;
 BEGIN
   SELECT * INTO q FROM smarter_private.ca_incident_raise_queue x WHERE x.id = p_id AND x.filed_at IS NULL FOR UPDATE SKIP LOCKED;
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE smarter_private.ca_incident_raise_queue x SET filed_at = clock_timestamp() WHERE x.id = p_id;
-  RETURN public.fn_ca_raise_drift_incident(
-    p_source => q.args ->> 'p_source',
-    p_classification => q.args ->> 'p_classification',
-    p_severity => q.args ->> 'p_severity',
-    p_dedupe_key => q.args ->> 'p_dedupe_key',
-    p_discrepancy => (q.args ->> 'p_discrepancy')::numeric,
-    p_expected => (q.args ->> 'p_expected')::numeric,
-    p_actual => (q.args ->> 'p_actual')::numeric,
-    p_layer => q.args ->> 'p_layer',
-    p_entity_type => q.args ->> 'p_entity_type',
-    p_entity_id => (q.args ->> 'p_entity_id')::uuid,
-    p_club_id => (q.args ->> 'p_club_id')::uuid,
-    p_union_id => (q.args ->> 'p_union_id')::uuid,
-    p_table_id => (q.args ->> 'p_table_id')::uuid,
-    p_tournament_id => (q.args ->> 'p_tournament_id')::uuid,
-    p_hand_id => (q.args ->> 'p_hand_id')::uuid,
-    p_settlement_id => q.args ->> 'p_settlement_id',
-    p_wallet_ids => CASE WHEN jsonb_typeof(q.args -> 'p_wallet_ids') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(q.args -> 'p_wallet_ids')::uuid) END,
-    p_transaction_ids => CASE WHEN jsonb_typeof(q.args -> 'p_transaction_ids') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(q.args -> 'p_transaction_ids')::uuid) END,
-    p_suspected_cause => q.args ->> 'p_suspected_cause',
-    p_ledger_balanced => (q.args ->> 'p_ledger_balanced')::boolean,
-    p_metadata => NULLIF(q.args -> 'p_metadata', 'null'::jsonb));
+  BEGIN
+    IF q.args ? 'inbox_alert' THEN
+      -- The promo sweep: say only what is still so.
+      SELECT EXISTS (SELECT 1 FROM public.ca_promo_profit_sweep_state s WHERE s.last_error IS NOT NULL) INTO v_failing;
+      IF v_failing = (q.args #>> '{inbox_alert,status}' = 'firing') THEN
+        PERFORM public.fn_record_operational_alert(
+          q.args #>> '{inbox_alert,source}', q.args #>> '{inbox_alert,event_key}', q.args #>> '{inbox_alert,alertname}',
+          q.args #>> '{inbox_alert,status}', q.args #>> '{inbox_alert,severity}',
+          (q.args #> '{inbox_alert,payload}') || jsonb_build_object('target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+      END IF;
+      RETURN NULL;
+    END IF;
+
+    -- An incident closes when its alert does. One filed for an alert that is
+    -- already resolved would stay open for good, so the alert is held still
+    -- while it is asked; its own writer goes first.
+    v_alert := CASE WHEN q.args ? 'alert_raised' THEN (q.args ->> 'alert_raised')::uuid
+                    WHEN starts_with(q.args ->> 'p_source', 'financial_alerts:')
+                     AND pg_input_is_valid(COALESCE(q.args #>> '{p_metadata,alert_id}', ''), 'uuid')
+                      THEN (q.args #>> '{p_metadata,alert_id}')::uuid END;
+    IF v_alert IS NOT NULL THEN
+      SELECT a.resolved INTO v_resolved FROM public.financial_alerts a WHERE a.id = v_alert FOR SHARE NOWAIT;
+      IF v_resolved THEN RETURN NULL; END IF;
+    END IF;
+    IF q.args ? 'alert_raised' THEN
+      INSERT INTO smarter_private.ca_financial_alert_retry (id, severity, source, message, context, resolved)
+      SELECT a.id, a.severity, a.source, a.message, a.context, a.resolved FROM public.financial_alerts a WHERE a.id = v_alert;
+      DELETE FROM smarter_private.ca_financial_alert_retry x WHERE x.id = v_alert;
+      RETURN NULL;
+    END IF;
+    RETURN public.fn_ca_raise_drift_incident(
+      p_source => q.args ->> 'p_source',
+      p_classification => q.args ->> 'p_classification',
+      p_severity => q.args ->> 'p_severity',
+      p_dedupe_key => q.args ->> 'p_dedupe_key',
+      p_discrepancy => (q.args ->> 'p_discrepancy')::numeric,
+      p_expected => (q.args ->> 'p_expected')::numeric,
+      p_actual => (q.args ->> 'p_actual')::numeric,
+      p_layer => q.args ->> 'p_layer',
+      p_entity_type => q.args ->> 'p_entity_type',
+      p_entity_id => (q.args ->> 'p_entity_id')::uuid,
+      p_club_id => (q.args ->> 'p_club_id')::uuid,
+      p_union_id => (q.args ->> 'p_union_id')::uuid,
+      p_table_id => (q.args ->> 'p_table_id')::uuid,
+      p_tournament_id => (q.args ->> 'p_tournament_id')::uuid,
+      p_hand_id => (q.args ->> 'p_hand_id')::uuid,
+      p_settlement_id => q.args ->> 'p_settlement_id',
+      p_wallet_ids => CASE WHEN jsonb_typeof(q.args -> 'p_wallet_ids') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(q.args -> 'p_wallet_ids')::uuid) END,
+      p_transaction_ids => CASE WHEN jsonb_typeof(q.args -> 'p_transaction_ids') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(q.args -> 'p_transaction_ids')::uuid) END,
+      p_suspected_cause => q.args ->> 'p_suspected_cause',
+      p_ledger_balanced => (q.args ->> 'p_ledger_balanced')::boolean,
+      p_metadata => NULLIF(q.args -> 'p_metadata', 'null'::jsonb));
+  EXCEPTION
+    WHEN lock_not_available OR deadlock_detected THEN
+      INSERT INTO smarter_private.ca_incident_raise_queue (args) VALUES (q.args);
+    WHEN OTHERS THEN
+      RAISE WARNING 'queued finding % was not filed: %', p_id, SQLERRM;
+      INSERT INTO public.ca_incident_file_failures (source, dedupe_key, classification, severity, discrepancy, sqlstate, message)
+      VALUES ('ca_incident_raise_file', 'queue:' || p_id, 'unknown', 'warning', 0, SQLSTATE, left(SQLERRM, 1000));
+  END;
+  RETURN NULL;
 END;
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.ca_incident_raise_file(bigint) FROM PUBLIC, anon, authenticated;
@@ -309,6 +419,7 @@ AS $procedure$
 DECLARE
   v_id bigint;
   v_done boolean;
+  v_last bigint;
   v_tried bigint[] := '{}';
   v_began timestamptz := pg_catalog.clock_timestamp();
 BEGIN
@@ -335,15 +446,15 @@ BEGIN
       COMMIT;
     END IF;
   END LOOP;
-  v_tried := '{}';
+  -- A finding that is still locked goes to the end of the queue, past v_last,
+  -- and is left for the next run.
+  SELECT pg_catalog.max(q.id) INTO v_last FROM smarter_private.ca_incident_raise_queue q WHERE q.filed_at IS NULL;
   FOR i IN 1..p_limit LOOP
     SELECT q.id INTO v_id FROM smarter_private.ca_incident_raise_queue q
-     WHERE q.filed_at IS NULL AND q.queued_at < pg_catalog.transaction_timestamp() ORDER BY q.id LIMIT 1;
+     WHERE q.filed_at IS NULL AND q.id <= v_last ORDER BY q.id LIMIT 1;
     EXIT WHEN v_id IS NULL OR pg_catalog.clock_timestamp() - v_began > interval '8 seconds';
     PERFORM smarter_private.ca_incident_raise_file(v_id);
     COMMIT;
-    -- Still locked by the same open transaction: leave it for the next run.
-    EXIT WHEN EXISTS (SELECT 1 FROM smarter_private.ca_incident_raise_queue q WHERE q.filed_at IS NULL AND q.queued_at > pg_catalog.clock_timestamp() - interval '1 second' AND q.id > v_id);
   END LOOP;
   DELETE FROM smarter_private.ca_owner_page_outbox o
    WHERE o.id IN (SELECT x.id FROM smarter_private.ca_owner_page_outbox x WHERE x.done_at < pg_catalog.clock_timestamp() - interval '30 days' ORDER BY x.done_at LIMIT 100);
@@ -440,7 +551,15 @@ SELECT pg_temp.ca_leaves_the_writer_subst('public.fn_ca_raise_drift_incident(tex
   ARRAY[$o1$
  SET search_path TO 'public'
 AS $function$$o1$, $o2$    RAISE WARNING 'fn_ca_raise_drift_incident(%) failed: %', p_source, v_msg;
-$o2$],
+$o2$, $o3$  EXCEPTION WHEN OTHERS THEN NULL;
+  END;
+
+  IF p_severity = 'info' THEN$o3$, $o4$    PERFORM public.fn_ca_incident_notify(
+$o4$, $o5$      false);
+  END IF;
+
+  RETURN v_id;
+$o5$],
   ARRAY[$n1$
  SET search_path TO 'public'
  SET lock_timeout TO '50ms'
@@ -466,6 +585,56 @@ AS $function$$n1$, $n2$    /* AN ALERT NEVER HOLDS UP THE WRITE THAT RAISED IT (
       END;
     END IF;
     RAISE WARNING 'fn_ca_raise_drift_incident(%) failed: %', p_source, v_msg;
+$n2$, $n3$  EXCEPTION WHEN OTHERS THEN
+    -- A mirror alert that met a lock is queued with its finding.
+    IF SQLSTATE IN ('55P03', '40P01') THEN RAISE; END IF;
+  END;
+
+  IF p_severity = 'info' THEN$n3$, $n4$    -- A page that meets a lock is queued with its finding, never lost.
+    PERFORM set_config('ca.finding_can_be_queued', 'on', true);
+    PERFORM public.fn_ca_incident_notify(
+$n4$, $n5$      false);
+    PERFORM set_config('ca.finding_can_be_queued', '', true);
+  END IF;
+
+  RETURN v_id;
+$n5$]);
+
+-- The page of a finding writes one row per finding in ca_incident_notify_ledger.
+-- Another open transaction may hold it and may still be undone, so a lock error
+-- is for the raiser to queue. Every other caller keeps what it had.
+SELECT pg_temp.ca_leaves_the_writer_subst('public.fn_ca_incident_notify(uuid,text,text,boolean)'::regprocedure,
+  ARRAY[$o1$    EXCEPTION WHEN OTHERS THEN
+      INSERT INTO public.ca_incident_events$o1$, $o2$EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'fn_ca_incident_notify failed for$o2$],
+  ARRAY[$n1$    EXCEPTION WHEN OTHERS THEN
+      -- A_PAGE_IS_QUEUED_WITH_ITS_FINDING_20270101: the raiser files it again.
+      IF SQLSTATE IN ('55P03', '40P01') AND current_setting('ca.finding_can_be_queued', true) = 'on' THEN RAISE; END IF;
+      INSERT INTO public.ca_incident_events$n1$, $n2$EXCEPTION WHEN OTHERS THEN
+  IF SQLSTATE IN ('55P03', '40P01') AND current_setting('ca.finding_can_be_queued', true) = 'on' THEN RAISE; END IF;
+  RAISE WARNING 'fn_ca_incident_notify failed for$n2$]);
+
+-- A critical financial alert takes the lock of its cause group here, before it
+-- raises anything.
+SELECT pg_temp.ca_leaves_the_writer_subst('public.fn_ca_financial_alert_to_incident()'::regprocedure,
+  ARRAY[$o1$
+ SET search_path TO 'public'
+AS $function$$o1$, $o2$EXCEPTION WHEN OTHERS THEN
+$o2$],
+  ARRAY[$n1$
+ SET search_path TO 'public'
+ SET lock_timeout TO '50ms'
+AS $function$$n1$, $n2$EXCEPTION WHEN OTHERS THEN
+  /* AN ALERT NEVER HOLDS UP THE WRITE THAT RAISED IT (2027-01-01). */
+  IF SQLSTATE IN ('55P03', '40P01') THEN
+    BEGIN
+      INSERT INTO smarter_private.ca_incident_raise_queue (args) VALUES (jsonb_build_object('alert_raised', NEW.id));
+      RETURN NEW;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'financial alert % was not queued for its incident: %', NEW.id, SQLERRM;
+      RETURN NEW;
+    END;
+  END IF;
 $n2$]);
 
 -- The drill: every synthetic alert is sent at once, except its own failure.
@@ -507,10 +676,34 @@ END;$n1$]);
 
 ALTER FUNCTION smarter_private.reliability_trg_operational_alert_intake() SET lock_timeout TO '50ms';
 ALTER FUNCTION smarter_private.ca_promo_sweep_error_is_heard() SET lock_timeout TO '50ms';
+SELECT pg_temp.ca_leaves_the_writer_subst('smarter_private.ca_promo_sweep_error_is_heard()'::regprocedure,
+  ARRAY[$o1$  -- The alert store being unavailable never stops the sweep; last_error keeps the record.
+$o1$],
+  ARRAY[$n1$  -- The sweep writes last_error once per refusal, so an alert that met a lock
+  -- is not raised again by itself: it is queued.
+  IF SQLSTATE IN ('55P03', '40P01') THEN
+    BEGIN
+      INSERT INTO smarter_private.ca_incident_raise_queue (args) VALUES (jsonb_build_object('inbox_alert', jsonb_build_object(
+        'source', 'promo-unlock-sweep', 'event_key', 'promo-unlock-sweep-failing', 'alertname', 'PromoUnlockSweepFailing',
+        'status', CASE WHEN v_failing THEN 'firing' ELSE 'resolved' END, 'severity', 'warning',
+        'payload', jsonb_build_object(
+          'problem_key', 'promo-unlock-sweep-failing',
+          'summary', CASE WHEN v_failing THEN 'The promo sweep cannot settle an account.' ELSE 'The promo sweep settles every account again.' END,
+          'club_id', NEW.club_id, 'user_id', NEW.user_id, 'error', left(NEW.last_error, 300)))));
+      RETURN NULL;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'promo sweep alert not queued: %', SQLERRM;
+      RETURN NULL;
+    END;
+  END IF;
+  -- The alert store being unavailable never stops the sweep; last_error keeps the record.
+$n1$]);
 
 DO $declare$
 BEGIN
   PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_raise_drift_incident', 'migration 20270101051111_an_alert_never_holds_up_the_write_that_raised_it');
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_incident_notify', 'migration 20270101051111_an_alert_never_holds_up_the_write_that_raised_it');
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_financial_alert_to_incident', 'migration 20270101051111_an_alert_never_holds_up_the_write_that_raised_it');
 END $declare$;
 
 -- periodic-work: this is how a page is sent, not a check that one was. A page sent
@@ -521,6 +714,7 @@ END $declare$;
 SELECT cron.schedule('ca-bulk-read-gives-way-10s', '10 seconds', 'CALL smarter_private.ca_ten_second_round()');
 
 -- @probe-for: public.fn_ca_raise_drift_incident
+-- @probe-for: public.fn_ca_incident_notify
 -- @probe-for: public.fn_ca_alert_route_drill
 -- @probe-for: smarter_private.ca_owner_alert_trial_watch
 -- @probe-for: smarter_private.ca_owner_pages_waiting_reason
@@ -531,16 +725,19 @@ SELECT cron.schedule('ca-bulk-read-gives-way-10s', '10 seconds', 'CALL smarter_p
 -- @probe-for: smarter_private.ca_owner_pages_overdue
 -- @probe-for: smarter_private.ca_owner_alert_drill_send
 -- @probe-exempt: smarter_private.ca_owner_page_enqueue trigger function on operational_alert_events; the drill records alerts through it and reads the pages they queue
+-- @probe-exempt: smarter_private.ca_owner_page_send_at_commit trigger function that runs at a commit, which a probe that unwinds never reaches; it only calls ca_owner_page_send, which the probe and the drill call
 -- @probe-exempt: smarter_private.ca_owner_pages_drain a procedure that commits after each page cannot run inside a migration; the drill and the probe call every function it calls
 -- @probe-exempt: smarter_private.ca_ten_second_round a procedure that commits cannot run inside a migration; it calls the bulk read guard, unchanged, and the sender
 -- @probe-exempt: smarter_private.reliability_trg_operational_alert_intake only its lock_timeout changes, and the drill records alerts through it
--- @probe-exempt: smarter_private.ca_promo_sweep_error_is_heard only its lock_timeout changes, a trigger of ca_promo_profit_sweep_state
+-- @probe-exempt: smarter_private.ca_promo_sweep_error_is_heard trigger function of ca_promo_profit_sweep_state; the probe files the alert it queues
+-- @probe-exempt: public.fn_ca_financial_alert_to_incident trigger function of financial_alerts; the probe files a queued alert through the same trigger
 DO $probe$
 DECLARE
   v_run jsonb;
   v_bad text;
   v_queue bigint;
   v_incident uuid;
+  v_alert uuid;
   v_found integer;
   v_sent boolean;
 BEGIN
@@ -576,6 +773,17 @@ BEGIN
                   WHERE d.id = v_incident AND d.discrepancy_amount = 1.5 AND d.metadata ->> 'probe' = 'true') THEN
     RAISE EXCEPTION 'a queued finding was not filed';
   END IF;
+  -- A queued financial alert meets the trigger that turns it into an incident.
+  INSERT INTO public.financial_alerts (severity, source, message, context, resolved)
+  VALUES ('critical', 'probe-alert-leaves-the-writer', 'probe', '{"amount": 1.5}'::jsonb, true) RETURNING id INTO v_alert;
+  INSERT INTO smarter_private.ca_incident_raise_queue (args) VALUES (jsonb_build_object('alert_raised', v_alert)) RETURNING id INTO v_queue;
+  PERFORM smarter_private.ca_incident_raise_file(v_queue);
+  INSERT INTO smarter_private.ca_financial_alert_retry (id, severity, source, message, context, resolved)
+  VALUES (v_alert, 'critical', 'probe-alert-leaves-the-writer', 'probe', '{"amount": 1.5}'::jsonb, false);
+  IF (SELECT count(*) FROM public.ca_drift_incidents d WHERE d.source = 'financial_alerts:probe-alert-leaves-the-writer' AND d.status <> 'resolved') <> 1 THEN
+    RAISE EXCEPTION 'a queued alert did not reach its incident once, or a resolved one did';
+  END IF;
+  PERFORM public.fn_ca_incident_notify(v_alert, 'notified', 'probe', false);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -585,11 +793,13 @@ DO $post$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)', 'b4bdaebf4d5bf7ba62205aa09ff1788e'),
+    ('public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)', '3fcf951ed8386773f9c8f0d359552da6'),
+    ('public.fn_ca_incident_notify(uuid,text,text,boolean)', '2d3c99b038cac9c18db5842c5832e0be'),
+    ('public.fn_ca_financial_alert_to_incident()', 'ee915534c8abccd6052c04a4b856d505'),
     ('public.fn_ca_alert_route_drill()', '100744b9efdc0e330a4f9ca2b738b500'),
     ('smarter_private.ca_owner_alert_trial_watch(text)', '7ed2fe97cc3ffbbbfbdfcfba30fcf0f3'),
     ('smarter_private.reliability_trg_operational_alert_intake()', '7f4d29009b7d7195fe275a563a449188'),
-    ('smarter_private.ca_promo_sweep_error_is_heard()', '12bda2cbd1d5cda3c37560a91bbe49a5')
+    ('smarter_private.ca_promo_sweep_error_is_heard()', 'f9d4151587638871efa082ca91b821b1')
   ) AS installed(signature, post) LOOP
     IF md5(pg_get_functiondef(r.signature::regprocedure)) IS DISTINCT FROM r.post THEN
       RAISE EXCEPTION 'ALERT_LEAVES_THE_WRITER_20270101: post-image mismatch on %: %', r.signature, md5(pg_get_functiondef(r.signature::regprocedure));

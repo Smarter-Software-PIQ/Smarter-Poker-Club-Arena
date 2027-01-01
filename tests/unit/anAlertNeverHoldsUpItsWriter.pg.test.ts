@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import {
   DRILL,
   HIS_CLUB,
+  OWNER,
   PAGE,
   migration,
   startOwnerAlertRoute,
@@ -32,6 +33,22 @@ const RAISE =
   'public.fn_ca_raise_drift_incident(text,text,text,text,numeric,numeric,numeric,text,text,uuid,uuid,uuid,uuid,uuid,uuid,text,uuid[],uuid[],text,boolean,jsonb)';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+/** The account the installed functions know as the owner. */
+const DAN = '47965354-0e56-43ef-931c-ddaab82af765';
+/** The intake that copies each alert and incident to the inbox, with its one later edit. */
+const sourceIntake = () => {
+  const text = migration('20260917062322_');
+  const made = text.slice(
+    text.indexOf('CREATE TABLE operational_source_intake.snapshots'),
+    text.indexOf('CREATE FUNCTION operational_source_intake.record_engine(')
+  );
+  return `CREATE SCHEMA operational_source_intake; ${made}
+    CREATE TRIGGER a00_operational_source_intake AFTER INSERT OR UPDATE ON public.financial_alerts
+      FOR EACH ROW EXECUTE FUNCTION public.fn_capture_operational_source_event();
+    CREATE TRIGGER a00_operational_source_intake AFTER INSERT OR UPDATE ON public.ca_drift_incidents
+      FOR EACH ROW EXECUTE FUNCTION public.fn_capture_operational_source_event();`;
+};
+
 let db: OwnerAlertRoute;
 let seq = 0;
 beforeAll(() => {
@@ -39,6 +56,20 @@ beforeAll(() => {
   db.sql(migration('20261231203636_'));
   db.sql(fixture('writer-stubs.sql'));
   db.sql(`${fixture('fn_ca_raise_drift_incident.8687f48f.sql')};`);
+  // The whole path of a finding, as installed: what it pages and mirrors, and
+  // the functions that write each row of it. Nothing that takes a lock is a
+  // stand-in.
+  db.sql(fixture('finding-chain.live-20270101.sql'));
+  db.sql(`${fixture('fn_record_operational_alerts.sql')};`);
+  db.sql(`${fixture('fn_ca_incident_notify.0abfd723.sql')};`);
+  db.sql(`${fixture('fn_ca_financial_alert_to_incident.402fa9a8.sql')};`);
+  db.sql(sourceIntake());
+  db.sql(`CREATE TRIGGER trg_ca_financial_alert_incident AFTER INSERT ON public.financial_alerts
+            FOR EACH ROW EXECUTE FUNCTION public.fn_ca_financial_alert_to_incident();
+          CREATE TRIGGER zz_capture_owner_notification_destination BEFORE INSERT ON public.notifications
+            FOR EACH ROW EXECUTE FUNCTION public.fn_capture_owner_notification_destination();
+          UPDATE public.ca_incident_recipients SET user_id = '${DAN}' WHERE user_id = '${OWNER}';
+          UPDATE public.clubs SET owner_id = '${DAN}' WHERE owner_id = '${OWNER}';`);
   const intake = migration('20261110000020_');
   db.sql(
     cut(
@@ -53,6 +84,8 @@ beforeAll(() => {
   db.sql(
     cut(promo, 'CREATE FUNCTION smarter_private.ca_promo_sweep_error_is_heard()', '$function$;')
   );
+  db.sql(`CREATE TRIGGER ca_promo_sweep_error_is_heard_new AFTER INSERT ON public.ca_promo_profit_sweep_state
+            FOR EACH ROW WHEN (NEW.last_error IS NOT NULL) EXECUTE FUNCTION smarter_private.ca_promo_sweep_error_is_heard();`);
 }, 60_000);
 afterAll(() => db?.stop());
 
@@ -64,11 +97,15 @@ const waiting = () =>
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** One alert of a kind, as SQL inside a writer's transaction. */
 const KINDS: Record<string, (n: number) => [string, string, object]> = {
-  tournament_frozen: (n) => ['alertmanager', 'TournamentRestartLoop', { tournament_id: id(n) }],
+  tournament_frozen: (n) => [
+    'financial-alerts-backfill',
+    'fn_ca_bust_backlog_page',
+    { original_event: { context: { tournament_id: id(n), backlog: 3, oldest_minutes: 9 } } },
+  ],
   dealing: (n) => ['ca-stall-watch', 'TableStoppedDealing', { table_id: id(n) }],
   stage_held: (n) => ['ca-stall-watch', 'TournamentDayHeld', { tournament_id: id(n) }],
   money: () => ['owner-operational-notifications', 'financial_incident:drift', {}],
-  restarts: () => ['alertmanager', 'EngineRestartedOutsideTheBreak', {}],
+  restarts: () => ['engine-alerts-backfill', 'ClubArenaEngineKillStorm', {}],
 };
 const alert = (kind: string, n = ++seq) => {
   const [source, name, payload] = KINDS[kind](n);
@@ -95,11 +132,26 @@ const write = async (...writers: string[]) => {
         : String(run.reason)
   );
 };
+/** Pages of a finding to his bell, and what the incidents say about theirs. */
+const told = () =>
+  db.one("SELECT count(*) FROM public.notifications WHERE type = 'financial_incident'");
+const incidents = (key: string) =>
+  db.one(
+    `SELECT string_agg(k.said, '; ' ORDER BY k.said) FROM (
+       SELECT d.status || ' x' || d.occurrences || ' ' || string_agg(e.kind || CASE WHEN e.detail ? 'already_reported' THEN ' already' ELSE '' END, ',' ORDER BY e.id) AS said
+         FROM public.ca_drift_incidents d JOIN public.ca_incident_events e ON e.incident_id = d.id
+        WHERE d.dedupe_key LIKE '${key}%' GROUP BY d.id) k`
+  );
+const queued = () =>
+  db.one('SELECT count(*) FROM smarter_private.ca_incident_raise_queue WHERE filed_at IS NULL');
+/** A critical financial alert, as a hand or a payout raises it. */
+const moneyAlert = (n: number, message = 'A payout did not reach its winner') =>
+  `INSERT INTO public.financial_alerts (id, severity, source, message, context) VALUES ('${id(n)}', 'critical', 'Tournament.payout', '${message}', '{"amount": 5, "club_id": "${HIS_CLUB}"}');`;
 const NAP = 'SELECT pg_sleep(1);';
 const fresh = () =>
   db.sql(`UPDATE public.ca_owner_page_state SET last_firing_at = NULL, last_paged_at = NULL, window_started_at = NULL, pages_in_window = 0, held_since_page = 0;
           TRUNCATE smarter_private.ca_owner_pages, smarter_private.ca_owner_game_firings;
-          UPDATE public.ca_drift_incidents SET status = 'resolved';`);
+          UPDATE public.ca_drift_incidents SET status = 'resolved', created_at = now() - interval '1 hour' WHERE created_at > now() - interval '1 hour';`);
 // Each test starts with an empty queue and no page on record.
 let installed = false;
 beforeEach(async () => {
@@ -141,6 +193,19 @@ it('BEFORE: the installed bodies are the ones production held, and each hazard i
     (x: unknown[]) => x.includes('deadlock') || x.some((t) => Number(t) > 1500)
   );
 }, 60_000);
+
+it('BEFORE: a financial alert waits for its cause group, and a page waits for the one ahead of it', async () => {
+  const same = await write(moneyAlert(701) + 'SELECT pg_sleep(2.5);', pay(1) + moneyAlert(702));
+  expect(same[1]).toBeGreaterThan(2000);
+  // The finding ahead is undone; the one behind it waited, and paged him.
+  const start = Number(told());
+  const pages = await write(
+    finding(`leg:${id(71)}`) + 'SELECT pg_sleep(2.5); ROLLBACK;',
+    pay(2) + finding(`leg:${id(72)}`)
+  );
+  expect(pages[1]).toBeGreaterThan(2000);
+  expect(Number(told())).toBe(start + 1);
+}, 30_000);
 
 it('installs whole, sends nothing and keeps what was already handled handled', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
@@ -267,6 +332,128 @@ it('a finding whose incident is locked is filed after the commit, with everythin
   expect(db.one('SHOW lock_timeout')).toBe('0');
 }, 30_000);
 
+it('a page that waits for the one ahead of it is queued with its finding, never lost', async () => {
+  // One row per finding in the notify ledger: another game, the same kind of finding.
+  const two = (end: string, n: number) =>
+    write(
+      finding(`page${n}:${id(n)}`) + `SELECT pg_sleep(2); ${end}`,
+      pay(1) + finding(`page${n}:${id(n + 1)}`)
+    );
+  let start = Number(told());
+  let runs = await two('ROLLBACK;', 73);
+  expect(Number(runs[1])).toBeLessThan(1500);
+  // The first one never happened, so the second one's page is the only one.
+  expect([told(), queued(), incidents('page73')]).toEqual([String(start), '1', '']);
+  await drain();
+  expect([told(), queued(), incidents('page73')]).toEqual([
+    String(start + 1),
+    '0',
+    'open x1 created,notified',
+  ]);
+  // Both happened: he is told once, and the second says it was already said.
+  start = Number(told());
+  runs = await two('', 75);
+  expect(Number(runs[1])).toBeLessThan(1500);
+  await drain();
+  expect([told(), queued(), incidents('page75')]).toEqual([
+    String(start + 1),
+    '0',
+    'open x1 created,notified; open x1 created,notified already,notified',
+  ]);
+  expect(
+    db.one(`SELECT count(*) FROM public.ca_incident_events WHERE kind = 'notify_failed'`)
+  ).toBe('0');
+}, 30_000);
+
+it('a finding whose mirror alert meets a lock is queued whole', async () => {
+  const runs = await write(
+    'LOCK TABLE public.financial_alerts IN SHARE ROW EXCLUSIVE MODE; SELECT pg_sleep(2);',
+    pay(1) + finding('mirror')
+  );
+  expect(Number(runs[1])).toBeLessThan(1500);
+  expect(queued()).toBe('1');
+  await drain();
+  expect(incidents('mirror')).toBe('open x1 created,notified');
+  expect(
+    db.one(
+      `SELECT count(*) FROM public.financial_alerts f JOIN public.ca_drift_incidents d ON f.context->>'incident_id' = d.id::text WHERE d.dedupe_key = 'mirror'`
+    )
+  ).toBe('1');
+}, 30_000);
+
+it('a financial alert never waits for its cause group, and reaches the incident after the commit', async () => {
+  const text = 'A prize was not credited';
+  const runs = await write(
+    moneyAlert(711, text) + 'SELECT pg_sleep(2);',
+    pay(1) + moneyAlert(712, text) + moneyAlert(713, text)
+  );
+  expect(Number(runs[1])).toBeLessThan(1500);
+  expect(queued()).toBe('2');
+  await drain();
+  const members = () =>
+    db.one(
+      `SELECT d.occurrences || ':' || string_agg(right(e.detail->>'alert_id', 3), ',' ORDER BY e.detail->>'alert_id') FROM public.ca_drift_incidents d JOIN public.ca_incident_events e ON e.incident_id = d.id AND e.detail ? 'alert_id' WHERE d.suspected_cause = '${text}' GROUP BY d.id`
+    );
+  expect([queued(), members()]).toEqual(['0', '3:711,712,713']);
+  expect(db.one('SELECT count(*) FROM smarter_private.ca_financial_alert_retry')).toBe('0');
+  // Opposite order, with a wallet in the cycle.
+  expect(
+    (await write(moneyAlert(714, text) + NAP + pay(6), pay(6) + NAP + moneyAlert(715, text))).every(
+      (x) => typeof x === 'number'
+    )
+  ).toBe(true);
+  await drain();
+  expect(members()).toBe('5:711,712,713,714,715');
+}, 30_000);
+
+it('an alert that is resolved before its finding is filed opens no incident', async () => {
+  const text = 'A bounty was not paid';
+  const held = db.session(`BEGIN; ${moneyAlert(721, text)} SELECT pg_sleep(2); ROLLBACK;`);
+  await pause(300);
+  db.sql(pay(1) + moneyAlert(722, text));
+  db.sql(`UPDATE public.financial_alerts SET resolved = true WHERE id = '${id(722)}';`);
+  await held;
+  expect(queued()).toBe('1');
+  await drain();
+  expect([
+    queued(),
+    db.one(`SELECT count(*) FROM public.ca_drift_incidents WHERE suspected_cause = '${text}'`),
+  ]).toEqual(['0', '0']);
+}, 30_000);
+
+it('the promo sweep alert that meets a lock is queued, and says only what is still so', async () => {
+  const refuse = (n: number) =>
+    `INSERT INTO public.ca_promo_profit_sweep_state (club_id, user_id, last_error) VALUES ('${HIS_CLUB}', '${id(n)}', 'refused');`;
+  const firing = () =>
+    db.one(
+      `SELECT count(*) FROM public.operational_alert_events WHERE alertname = 'PromoUnlockSweepFailing' AND status = 'firing'`
+    );
+  const runs = await write(refuse(1) + 'SELECT pg_sleep(2); ROLLBACK;', pay(1) + refuse(2));
+  expect(Number(runs[1])).toBeLessThan(1500);
+  expect([queued(), firing()]).toEqual(['1', '0']);
+  await drain();
+  expect([queued(), firing()]).toEqual(['0', '1']);
+  db.sql(
+    `INSERT INTO smarter_private.ca_incident_raise_queue (args) SELECT args || jsonb_build_object('inbox_alert', (args->'inbox_alert') || '{"status": "resolved"}') FROM smarter_private.ca_incident_raise_queue ORDER BY id DESC LIMIT 1;`
+  );
+  await drain();
+  expect([queued(), firing()]).toEqual(['0', '1']);
+}, 30_000);
+
+it('one finding that cannot be filed is on record and never stops the ones behind it', async () => {
+  db.sql(
+    `INSERT INTO smarter_private.ca_incident_raise_queue (args) VALUES ('{"alert_raised": "not an id"}'), (jsonb_build_object('p_source', 'behind', 'p_severity', 'critical', 'p_dedupe_key', 'behind', 'p_discrepancy', 1));`
+  );
+  await drain();
+  expect([queued(), incidents('behind')]).toEqual(['0', 'open x1 created,notified']);
+  expect(
+    db.one(
+      `SELECT count(*) FROM public.ca_incident_file_failures WHERE source = 'ca_incident_raise_file'`
+    )
+  ).toBe('1');
+  db.sql(`DELETE FROM public.ca_incident_file_failures WHERE source = 'ca_incident_raise_file';`);
+});
+
 it('the reliability intake gives way at once and keeps the delivery for its own replay', async () => {
   const same = alert('money');
   const runs = await write(alert('money') + 'SELECT pg_sleep(2);', pay(7) + same);
@@ -276,6 +463,116 @@ it('the reliability intake gives way at once and keeps the delivery for its own 
       'SELECT sqlstate FROM smarter_private.reliability_intake_rejections ORDER BY id DESC LIMIT 1'
     )
   ).toBe('55P03');
+}, 30_000);
+
+/** One delivery from outside, through the function the intake calls: one transaction. */
+const deliver = (...events: [string, string, object][]) =>
+  `SELECT public.fn_record_operational_alerts($j$${JSON.stringify(
+    events.map(([source, alertname, payload]) => ({
+      source,
+      alertname,
+      event_key: `out-${++seq}`,
+      status: 'firing',
+      severity: 'critical',
+      payload: {
+        alert: { labels: { alertname }, annotations: { summary: `${alertname} fired` } },
+        ...payload,
+      },
+    }))
+  )}$j$::jsonb);`;
+const down: [string, string, object] = ['alertmanager', 'EngineDown', {}];
+const outside: [string, string, object] = [
+  'hetzner-network-watch',
+  'EngineUnreachableFromOutside',
+  {},
+];
+const loop = (n: number): [string, string, object] => [
+  'alertmanager',
+  'TournamentRestartLoop',
+  { tournament_id: id(n) },
+];
+const cron = (active: boolean) => db.sql(`UPDATE cron.job SET active = ${active};`);
+
+it('with pg_cron stopped an alert from outside is still sent, and once when it returns', async () => {
+  const start = sent();
+  cron(false);
+  try {
+    await db.session(deliver(down));
+    expect([sent(), waiting()]).toEqual([start + 1, 0]);
+    expect(last()).toContain('EngineDown fired');
+    await db.session(deliver(outside));
+    expect([sent(), waiting()]).toEqual([start + 2, 0]);
+    // One batch with three alerts, two about the same kind.
+    await db.session(deliver(loop(901), loop(902), ['alertmanager', 'PokerDiskLow', {}]));
+    expect([sent(), waiting()]).toEqual([start + 4, 0]);
+    // An alert of a money write has nobody to send it while the job is stopped.
+    db.sql(alert('money'));
+    expect([sent(), waiting()]).toEqual([start + 4, 1]);
+  } finally {
+    cron(true);
+  }
+  await drain();
+  await drain();
+  expect([sent(), waiting()]).toEqual([start + 5, 0]);
+});
+
+it('two deliveries at once in opposite order both send, and neither waits for the other kind', async () => {
+  cron(false);
+  try {
+    const start = sent();
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        db.session(
+          i % 2 ? deliver(loop(910 + i), down, outside) : deliver(outside, down, loop(910 + i))
+        )
+      )
+    );
+    expect([sent(), waiting()]).toEqual([start + 8, 0]);
+  } finally {
+    cron(true);
+  }
+}, 30_000);
+
+it('an alert from outside whose page meets a lock is recorded at once and left to the job', async () => {
+  const start = sent();
+  const held = db.session(
+    `BEGIN; SELECT 1 FROM public.social_conversations FOR UPDATE; SELECT pg_sleep(2.5); COMMIT;`
+  );
+  await pause(300);
+  const at = Date.now();
+  await db.session(deliver(loop(921)));
+  expect(Date.now() - at).toBeLessThan(1500);
+  expect([sent(), waiting()]).toEqual([start, 1]);
+  await held;
+  db.sql(
+    `UPDATE smarter_private.ca_owner_page_outbox SET next_try_at = now() WHERE done_at IS NULL;`
+  );
+  await drain();
+  await drain();
+  expect([sent(), waiting()]).toEqual([start + 1, 0]);
+}, 30_000);
+
+it('one busy incident never keeps the other findings from being filed in the same round', async () => {
+  const held = db.session(`BEGIN; ${finding('busy')} SELECT pg_sleep(4); COMMIT;`);
+  await pause(300);
+  const queue = (key: string) =>
+    `INSERT INTO smarter_private.ca_incident_raise_queue (args) VALUES (jsonb_build_object('p_source', 'behind-${key}', 'p_severity', 'critical', 'p_dedupe_key', '${key}', 'p_discrepancy', 1));`;
+  db.sql(['busy', 'f1', 'busy', 'f2', 'f3', 'busy', 'f4'].map(queue).join(''));
+  await drain();
+  expect(queued()).toBe('3');
+  expect(
+    db.one(
+      `SELECT string_agg(dedupe_key, ',' ORDER BY dedupe_key) FROM public.ca_drift_incidents WHERE source LIKE 'behind-%' AND status = 'open'`
+    )
+  ).toBe('f1,f2,f3,f4');
+  await held;
+  await drain();
+  expect([
+    queued(),
+    db.one(
+      `SELECT occurrences FROM public.ca_drift_incidents WHERE dedupe_key = 'busy' AND status = 'open'`
+    ),
+  ]).toEqual(['0', '4']);
 }, 30_000);
 
 it('the ten second job sends pages, also when the read guard beside it fails', async () => {
