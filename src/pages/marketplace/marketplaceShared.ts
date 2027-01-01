@@ -36,6 +36,7 @@ import {
   UNKNOWN_VIP_MENU_OFFER,
   type VipMenuOffer,
 } from '../../lib/vipMenuOffer';
+import { capture } from '../../lib/analytics';
 
 /* ═══ Types ═══ */
 
@@ -665,6 +666,7 @@ const FALLBACK_VIP_PLANS: VipPlan[] = [
 interface StoreFetchOpts {
   method?: 'GET' | 'POST';
   body?: Record<string, unknown>;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   /**
    * Sent as `X-Idempotency-Key`. The money routes on the World Hub
@@ -685,10 +687,114 @@ interface StoreFetchOpts {
   expectedUserId?: string;
 }
 
-function verifiedLocalCheckoutPrecommitError(message: string): Error {
-  const error = new Error(message) as Error & { checkoutPrecommitRefusal?: boolean };
+function verifiedLocalCheckoutPrecommitError(
+  message: string,
+  code = 'CLIENT_PRECOMMIT_REFUSAL'
+): Error {
+  const error = new Error(message) as Error & { checkoutPrecommitRefusal?: boolean; code?: string };
   error.checkoutPrecommitRefusal = true;
+  error.code = code;
   return error;
+}
+
+const UPPERCASE_REASON_CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
+const EMAIL_NOT_VERIFIED_COPY =
+  'Verify Your Email Address To Complete This Purchase. Check Your Inbox For Your Confirmation Link, Or Request A New One In Account Settings.';
+
+function sanitizeUpperReasonToken(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const normalized = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!UPPERCASE_REASON_CODE.test(normalized) || normalized === 'UNKNOWN') {
+    return null;
+  }
+  return normalized;
+}
+
+/**
+ * Normalize every server or client checkout failure into an explicit uppercase
+ * reason code (never missing and never 'unknown') so first-party funnel
+ * telemetry and daily digest alerting classify 100% of failures accurately.
+ */
+export function normalizeMarketplaceCheckoutErrorCode(
+  errorOrData: unknown,
+  statusOverride?: number
+): string {
+  const record =
+    errorOrData && typeof errorOrData === 'object'
+      ? (errorOrData as Record<string, unknown>)
+      : null;
+  const status =
+    typeof statusOverride === 'number'
+      ? statusOverride
+      : typeof record?.status === 'number'
+        ? record.status
+        : undefined;
+  const payload =
+    record && 'data' in record && record.data && typeof record.data === 'object'
+      ? (record.data as Record<string, unknown>)
+      : record;
+
+  const nestedErrObj =
+    payload?.error && typeof payload.error === 'object'
+      ? (payload.error as Record<string, unknown>)
+      : null;
+  const explicitCandidate =
+    sanitizeUpperReasonToken(record?.code) ??
+    sanitizeUpperReasonToken(nestedErrObj?.code) ??
+    sanitizeUpperReasonToken(payload?.code);
+  if (explicitCandidate) return explicitCandidate;
+
+  const rawText = [
+    typeof record?.name === 'string' ? record.name : '',
+    typeof record?.message === 'string' ? record.message : '',
+    typeof payload?.error === 'string' ? payload.error : '',
+    typeof nestedErrObj?.message === 'string' ? nestedErrObj.message : '',
+    typeof payload?.message === 'string' ? payload.message : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (record?.name === 'AbortError' || /\b(?:timed?\s*out|aborted|canceled)\b/i.test(rawText)) {
+    return 'CLIENT_TIMEOUT';
+  }
+  if (status === 429 || /\b(?:too many requests|rate[- ]?limit)/i.test(rawText)) {
+    return 'RATE_LIMITED';
+  }
+  if (/\b(?:email_not_verified|email verification required|verify your email)\b/i.test(rawText)) {
+    return 'EMAIL_NOT_VERIFIED';
+  }
+  if (status === 401 || /\b(?:not authenticated|session expired|sign in)\b/i.test(rawText)) {
+    return 'AUTH_REQUIRED';
+  }
+  if (status === 403) {
+    return 'ACCESS_DENIED';
+  }
+  if (/\b(?:account changed|could not be reverified)\b/i.test(rawText)) {
+    return 'CLIENT_ACCOUNT_MISMATCH';
+  }
+  if (/\b(?:unverified redirect|no navigation was started)\b/i.test(rawText)) {
+    return 'CLIENT_UNVERIFIED_REDIRECT';
+  }
+  if (/\breturn path could not be verified\b/i.test(rawText)) {
+    return 'CLIENT_INVALID_RETURN_PATH';
+  }
+  if (/\bcheckout terms could not be verified\b/i.test(rawText)) {
+    return 'CLIENT_TERMS_INVALID';
+  }
+  if (typeof status === 'number' && Number.isInteger(status)) {
+    if (status >= 500) return 'SERVER_ERROR';
+    if (status >= 400) return `HTTP_${status}`;
+  }
+  if (
+    /\b(?:failed to fetch|networkerror|network request failed|load failed|offline)\b/i.test(rawText)
+  ) {
+    return 'NETWORK_ERROR';
+  }
+  return 'CLIENT_CHECKOUT_ERROR';
 }
 
 type StoreAuthSessionResult = Awaited<ReturnType<typeof supabase.auth.getSession>>;
@@ -751,20 +857,33 @@ export async function storeFetch<T = Record<string, unknown>>(
   if (!token || !sessionUserId) {
     if (opts.expectedUserId !== undefined) {
       throw verifiedLocalCheckoutPrecommitError(
-        'Your Player Session Expired. Sign In And Review The Purchase Before Trying Again.'
+        'Your Player Session Expired. Sign In And Review The Purchase Before Trying Again.',
+        'AUTH_REQUIRED'
       );
     }
-    throw new Error('Not authenticated');
+    const unauthErr = new Error('Not authenticated') as Error & { code?: string };
+    unauthErr.code = 'AUTH_REQUIRED';
+    throw unauthErr;
   }
   if (opts.expectedUserId !== undefined) {
     if (!isUuid(opts.expectedUserId) || sessionUserId !== opts.expectedUserId) {
       throw verifiedLocalCheckoutPrecommitError(
-        'Your Player Account Changed. Review The Purchase Before Trying Again.'
+        'Your Player Account Changed. Review The Purchase Before Trying Again.',
+        'CLIENT_ACCOUNT_MISMATCH'
       );
     }
   }
 
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = {};
+  if (opts.headers) {
+    for (const [headerName, headerValue] of Object.entries(opts.headers)) {
+      if (headerName.toLowerCase() === 'authorization') continue;
+      if (typeof headerValue === 'string' && headerValue.length > 0) {
+        headers[headerName] = headerValue;
+      }
+    }
+  }
+  headers.Authorization = `Bearer ${token}`;
   if (opts.body) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey) headers['X-Idempotency-Key'] = opts.idempotencyKey;
 
@@ -816,12 +935,17 @@ export async function storeFetch<T = Record<string, unknown>>(
   }
 
   if (!res.ok || (data && data.success === false)) {
+    const normalizedCode = normalizeMarketplaceCheckoutErrorCode(data, res.status);
     const errField = data?.error;
     const msg =
-      (typeof errField === 'string' && errField) ||
-      errField?.message ||
-      data?.message ||
-      `Request failed (HTTP ${res.status})`;
+      normalizedCode === 'EMAIL_NOT_VERIFIED'
+        ? (typeof data?.message === 'string' && data.message.trim()) || EMAIL_NOT_VERIFIED_COPY
+        : (typeof errField === 'object' &&
+            typeof errField?.message === 'string' &&
+            errField.message) ||
+          (typeof data?.message === 'string' && data.message) ||
+          (typeof errField === 'string' && errField) ||
+          `Request failed (HTTP ${res.status})`;
     /* TERMINAL OR AMBIGUOUS (2026-09-09). A caller holding a money
        idempotency key needs to know which: a terminal refusal (validation,
        auth, not found) means the attempt is finished and the next press is a
@@ -830,12 +954,14 @@ export async function storeFetch<T = Record<string, unknown>>(
        key there is what charges a player twice. Same list as
        UnionApiService and clubArenaApi. */
     const err = new Error(msg) as Error & {
+      code?: string;
       status?: number;
       definitive?: boolean;
       responseReceived?: boolean;
       responsePath?: string;
       data?: unknown;
     };
+    err.code = normalizedCode;
     err.status = res.status;
     err.definitive = [400, 401, 403, 404, 405, 422].includes(res.status);
     err.responseReceived = true;
@@ -1043,12 +1169,11 @@ interface StoreResponseFailure {
 function responseErrorCode(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   const body = data as { code?: unknown; error?: unknown };
-  if (typeof body.code === 'string') return body.code;
   if (body.error && typeof body.error === 'object') {
-    const code = (body.error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : null;
+    const code = sanitizeUpperReasonToken((body.error as { code?: unknown }).code);
+    if (code) return code;
   }
-  return null;
+  return sanitizeUpperReasonToken(body.code);
 }
 
 /** A Card request is safe to rotate only when checkout creation did not occur. */
@@ -1073,6 +1198,8 @@ export function isVerifiedCheckoutPrecommitRefusal(error: unknown): boolean {
     'OFFER_CONFIRMATION_MISMATCH',
     'SUBSCRIPTION_CHECKOUT_EXISTS',
     'VIP_ENTITLEMENT_ACTIVE',
+    'VIP_INTRO_OFFER_AVAILABLE',
+    'VIP_INTRO_OFFER_USED',
   ].includes(responseErrorCode(failure.data) || '');
 }
 
@@ -1492,6 +1619,70 @@ export function subscriptionCheckoutOfferConfirmation(
 }
 
 const STRIPE_CHECKOUT_SESSION_ID = /^cs_(?:test|live)_[A-Za-z0-9]{6,255}$/;
+const VALID_CHECKOUT_REQUEST_ID = /^[a-z0-9][a-z0-9_-]{11,127}$/i;
+
+/** Immutable World Hub monthly VIP terms identifier (mirrors VIP_MONTHLY_VERSION). */
+export const VIP_MONTHLY_TERMS_VERSION = 'monthly-usd-1-20-v1' as const;
+
+const STORE_ANALYTICS_SESSION_KEY = 'smarter-marketplace-analytics-session';
+
+function readOrCreateStoreAnalyticsSessionId(): string {
+  try {
+    const existing = globalThis.sessionStorage?.getItem(STORE_ANALYTICS_SESSION_KEY);
+    if (existing && isUuid(existing)) return existing;
+    const created = uuid();
+    globalThis.sessionStorage?.setItem(STORE_ANALYTICS_SESSION_KEY, created);
+    return created;
+  } catch {
+    return uuid();
+  }
+}
+
+/**
+ * First-party Marketplace funnel receipt (/api/store/analytics-events ->
+ * public.marketplace_funnel_events) plus client telemetry. Never blocks or throws.
+ */
+export function recordMarketplaceCheckoutFunnelEvent(
+  event: 'checkout_started' | 'checkout_session_created' | 'checkout_failed',
+  route: 'vip' | 'diamonds',
+  properties: Record<string, string | number | boolean>
+): void {
+  const cleanProps: Record<string, string | number | boolean> = {};
+  for (const [key, val] of Object.entries(properties)) {
+    if (['string', 'number', 'boolean'].includes(typeof val)) {
+      cleanProps[key] = typeof val === 'string' ? val.slice(0, 100) : val;
+    }
+  }
+  if (event === 'checkout_failed') {
+    cleanProps.reason = sanitizeUpperReasonToken(cleanProps.reason) ?? 'CLIENT_CHECKOUT_ERROR';
+  }
+  try {
+    capture(event, { route, ...cleanProps });
+  } catch {
+    /* analytics never blocks checkout */
+  }
+  try {
+    if (typeof fetch !== 'function' || isNativeMarketplaceRuntime()) return;
+    const payload = JSON.stringify({
+      eventId: uuid(),
+      sessionId: readOrCreateStoreAnalyticsSessionId(),
+      eventName: `store_${event}`,
+      route,
+      properties: cleanProps,
+    });
+    void Promise.resolve(
+      fetch('/api/store/analytics-events', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      })
+    ).catch(() => undefined);
+  } catch {
+    /* analytics never blocks checkout */
+  }
+}
 
 /**
  * Bind a payable Stripe URL to both the protected browser request and the
@@ -1505,10 +1696,14 @@ export function verifiedStripeCheckoutResponse(
 ): VerifiedStripeCheckoutResponse | null {
   const expectedType = expectedOffer?.type;
   const expectedAccountId = expectedOffer?.accountId;
+  const validExpectedRequestId =
+    expectedType === 'subscription'
+      ? VALID_CHECKOUT_REQUEST_ID.test(expectedRequestId)
+      : isUuid(expectedRequestId);
   if (
     !raw ||
     typeof raw !== 'object' ||
-    !isUuid(expectedRequestId) ||
+    !validExpectedRequestId ||
     (expectedType !== 'diamonds' && expectedType !== 'subscription') ||
     !isUuid(expectedAccountId) ||
     !isCheckoutOfferConfirmation(expectedOffer, expectedType, expectedAccountId)
@@ -1703,6 +1898,78 @@ export interface StartCheckoutAuthorization {
   expectedUserId: string;
   offerConfirmation: CheckoutOfferConfirmation;
   signal?: AbortSignal;
+  /** Explicit user confirmation callback when a saved card already used the $1 intro offer. */
+  confirmChangeCard?: (serverMessage: string) => Promise<boolean>;
+  /** Explicit user confirmation callback when accepting $1 VIP raises Bankroll Challenge target to 1,500. */
+  confirmBankrollChallenge1500?: (serverMessage: string) => Promise<boolean>;
+  /** Optional pre-confirmed request binding for X-VIP-Change-Card. */
+  changeCardConfirmedForRequestId?: string;
+  /** Optional pre-confirmed request binding for X-VIP-Bankroll-Challenge-1500. */
+  bankrollChallengeConfirmedForRequestId?: string;
+  /** Notifies caller when server reports intro eligibility changed under the page. */
+  onIntroOfferChanged?: () => void;
+}
+
+interface LatestOpenVipCheckoutLookup {
+  sessionId: string;
+  requestId: string;
+  plan: 'monthly' | 'yearly';
+  dueCents: number;
+}
+
+async function lookupMatchingOpenVipCheckout(
+  expectedUserId: string,
+  expectedOffer: SubscriptionCheckoutOfferConfirmation,
+  signal?: AbortSignal
+): Promise<LatestOpenVipCheckoutLookup | null> {
+  try {
+    const body = await storeFetch<{
+      success?: unknown;
+      accountId?: unknown;
+      result?: unknown;
+    }>('/api/store/checkout-status?latest_vip=1', {
+      method: 'GET',
+      expectedUserId,
+      signal,
+    });
+    if (body?.success !== true || body.accountId !== expectedUserId) return null;
+    if (!body.result || typeof body.result !== 'object' || Array.isArray(body.result)) return null;
+    const result = body.result as {
+      state?: unknown;
+      sessionId?: unknown;
+      requestId?: unknown;
+      plan?: unknown;
+      due?: unknown;
+      dueCents?: unknown;
+    };
+    const dueCents =
+      typeof result.due === 'number'
+        ? result.due
+        : typeof result.dueCents === 'number'
+          ? result.dueCents
+          : NaN;
+    if (
+      result.state !== 'open' ||
+      typeof result.sessionId !== 'string' ||
+      !STRIPE_CHECKOUT_SESSION_ID.test(result.sessionId) ||
+      typeof result.requestId !== 'string' ||
+      !VALID_CHECKOUT_REQUEST_ID.test(result.requestId) ||
+      result.plan !== expectedOffer.plan ||
+      !Number.isSafeInteger(dueCents) ||
+      dueCents !== expectedOffer.totalCents
+    ) {
+      return null;
+    }
+    return {
+      sessionId: result.sessionId,
+      requestId: result.requestId,
+      plan: expectedOffer.plan,
+      dueCents,
+    };
+  } catch (err) {
+    if ((err as { name?: unknown })?.name === 'AbortError') throw err;
+    return null;
+  }
 }
 
 function checkoutItemsMatchOffer(
@@ -1946,34 +2213,225 @@ export async function startCheckout(
   const returnUrls = marketplaceCheckoutReturnUrls(window.location.href, returnParams, requestId);
   if (!returnUrls) {
     throw verifiedLocalCheckoutPrecommitError(
-      'The Checkout Return Path Could Not Be Verified. No Payment Was Started.'
+      'The Checkout Return Path Could Not Be Verified. No Payment Was Started.',
+      'CLIENT_INVALID_RETURN_PATH'
     );
   }
-  const data = await storeFetch<unknown>('/api/store/create-checkout-session', {
-    body: {
-      type,
-      items,
-      successUrl: returnUrls.successUrl,
-      cancelUrl: returnUrls.cancelUrl,
-      offerConfirmation,
-    },
-    idempotencyKey: requestId,
-    expectedUserId,
-    signal,
+
+  const funnelRoute: 'vip' | 'diamonds' = type === 'subscription' ? 'vip' : 'diamonds';
+  const funnelProduct =
+    type === 'subscription' ? String(items[0]?.plan || '') : String(items[0]?.packageId || '');
+
+  recordMarketplaceCheckoutFunnelEvent('checkout_started', funnelRoute, {
+    type,
+    product: funnelProduct,
+    source: 'club_arena',
   });
-  const checkout = verifiedStripeCheckoutResponse(data, requestId, offerConfirmation);
-  if (!checkout) {
-    throw new Error('Checkout Session Returned An Unverified Redirect. No Navigation Was Started.');
+
+  const isMonthlySubscription =
+    type === 'subscription' &&
+    offerConfirmation.type === 'subscription' &&
+    offerConfirmation.interval === 'month';
+  const isIntroOfferReviewed =
+    offerConfirmation.type === 'subscription' &&
+    offerConfirmation.introCents === VIP_INTRO_OFFER.firstPeriodCents;
+
+  let changeCardApproved = authorization.changeCardConfirmedForRequestId === requestId;
+  let bankrollChallengeApproved =
+    authorization.bankrollChallengeConfirmedForRequestId === requestId;
+
+  const createOrResumeStripeSession = async (
+    requestId: string,
+    resumeSessionId?: string
+  ): Promise<VerifiedStripeCheckoutResponse> => {
+    const reqHeaders: Record<string, string> = {};
+    if (isMonthlySubscription) {
+      reqHeaders['X-VIP-Terms'] = VIP_MONTHLY_TERMS_VERSION;
+    }
+    if (type === 'subscription') {
+      if (resumeSessionId) {
+        reqHeaders['X-VIP-Resume-Session'] = resumeSessionId;
+      } else {
+        reqHeaders['X-VIP-Allow-Same-Intent-Resume'] = '1';
+      }
+      if (!resumeSessionId && isIntroOfferReviewed && changeCardApproved) {
+        reqHeaders['X-VIP-Change-Card'] = requestId;
+      }
+      if (!resumeSessionId && isIntroOfferReviewed && bankrollChallengeApproved) {
+        reqHeaders['X-VIP-Bankroll-Challenge-1500'] = requestId;
+      }
+    }
+
+    const sessionReturnUrls = isUuid(requestId)
+      ? (marketplaceCheckoutReturnUrls(window.location.href, returnParams, requestId) ?? returnUrls)
+      : returnUrls;
+
+    const data = await storeFetch<unknown>('/api/store/create-checkout-session', {
+      body: {
+        type,
+        items,
+        successUrl: sessionReturnUrls.successUrl,
+        cancelUrl: sessionReturnUrls.cancelUrl,
+        offerConfirmation,
+      },
+      headers: reqHeaders,
+      idempotencyKey: requestId,
+      expectedUserId,
+      signal,
+    });
+    const checkout = verifiedStripeCheckoutResponse(data, requestId, offerConfirmation);
+    if (!checkout) {
+      const redirectErr = new Error(
+        'Checkout Session Returned An Unverified Redirect. No Navigation Was Started.'
+      ) as Error & { code?: string };
+      redirectErr.code = 'CLIENT_UNVERIFIED_REDIRECT';
+      throw redirectErr;
+    }
+    return checkout;
+  };
+
+  let checkout: VerifiedStripeCheckoutResponse;
+  let checkoutMethod: 'create' | 'resume' = 'create';
+  try {
+    for (;;) {
+      try {
+        checkout = await createOrResumeStripeSession(requestId);
+        break;
+      } catch (attemptError: unknown) {
+        if ((attemptError as { name?: unknown })?.name === 'AbortError') throw attemptError;
+        const code = normalizeMarketplaceCheckoutErrorCode(attemptError);
+
+        if (
+          [
+            'VIP_INTRO_OFFER_AVAILABLE',
+            'VIP_INTRO_OFFER_USED',
+            'OFFER_CONFIRMATION_MISMATCH',
+          ].includes(code)
+        ) {
+          authorization.onIntroOfferChanged?.();
+        }
+
+        if (
+          type === 'subscription' &&
+          isIntroOfferReviewed &&
+          code === 'VIP_INTRO_CHANGE_PAYMENT' &&
+          !changeCardApproved &&
+          typeof authorization.confirmChangeCard === 'function'
+        ) {
+          const confirmed = await authorization.confirmChangeCard(
+            attemptError instanceof Error ? attemptError.message : ''
+          );
+          if (signal?.aborted) throw checkoutAbortError();
+          if (!(await currentMarketplaceCheckoutUserMatches(expectedUserId, signal))) {
+            throw verifiedLocalCheckoutPrecommitError(
+              'Your Player Account Changed. Review The Purchase Before Trying Again.',
+              'CLIENT_ACCOUNT_MISMATCH'
+            );
+          }
+          if (!confirmed) {
+            const declined = verifiedLocalCheckoutPrecommitError(
+              attemptError instanceof Error
+                ? attemptError.message
+                : 'Choose A Different Card To Receive The First Month Offer.',
+              'VIP_INTRO_CHANGE_PAYMENT'
+            ) as Error & { userDeclinedConfirmation?: boolean };
+            declined.userDeclinedConfirmation = true;
+            throw declined;
+          }
+          changeCardApproved = true;
+          continue;
+        }
+
+        if (
+          type === 'subscription' &&
+          isIntroOfferReviewed &&
+          code === 'BANKROLL_CHALLENGE_VIP_CONFIRMATION_REQUIRED' &&
+          !bankrollChallengeApproved &&
+          typeof authorization.confirmBankrollChallenge1500 === 'function'
+        ) {
+          authorization.onIntroOfferChanged?.();
+          const confirmed = await authorization.confirmBankrollChallenge1500(
+            attemptError instanceof Error ? attemptError.message : ''
+          );
+          if (signal?.aborted) throw checkoutAbortError();
+          if (!(await currentMarketplaceCheckoutUserMatches(expectedUserId, signal))) {
+            throw verifiedLocalCheckoutPrecommitError(
+              'Your Player Account Changed. Review The Purchase Before Trying Again.',
+              'CLIENT_ACCOUNT_MISMATCH'
+            );
+          }
+          if (!confirmed) {
+            const declined = verifiedLocalCheckoutPrecommitError(
+              attemptError instanceof Error
+                ? attemptError.message
+                : 'Confirm The 1,500 Chip Bankroll Challenge Target Before Continuing.',
+              'BANKROLL_CHALLENGE_VIP_CONFIRMATION_REQUIRED'
+            ) as Error & { userDeclinedConfirmation?: boolean };
+            declined.userDeclinedConfirmation = true;
+            throw declined;
+          }
+          bankrollChallengeApproved = true;
+          continue;
+        }
+
+        if (
+          type === 'subscription' &&
+          offerConfirmation.type === 'subscription' &&
+          code === 'SUBSCRIPTION_CHECKOUT_EXISTS'
+        ) {
+          const openSession = await lookupMatchingOpenVipCheckout(
+            expectedUserId,
+            offerConfirmation,
+            signal
+          );
+          if (openSession) {
+            checkout = await createOrResumeStripeSession(
+              openSession.requestId,
+              openSession.sessionId
+            );
+            checkoutMethod = 'resume';
+            break;
+          }
+        }
+
+        throw attemptError;
+      }
+    }
+
+    if (!(await currentMarketplaceCheckoutUserMatches(expectedUserId, signal))) {
+      const mismatchErr = new Error(
+        'Your Player Account Changed While Checkout Was Starting. Return To The Marketplace And Verify The Pending Purchase.'
+      ) as Error & { code?: string };
+      mismatchErr.code = 'CLIENT_ACCOUNT_MISMATCH';
+      throw mismatchErr;
+    }
+    // Web only: Stripe Checkout takes over this tab. Native returned above after
+    // StoreKit or Play Billing completed inside the app.
+    if (signal?.aborted) throw checkoutAbortError();
+    recordMarketplaceCheckoutFunnelEvent('checkout_session_created', funnelRoute, {
+      type,
+      product: funnelProduct,
+      source: 'club_arena',
+      method: checkoutMethod,
+    });
+    leaveForHub(checkout.url);
+  } catch (checkoutError: unknown) {
+    if ((checkoutError as { name?: unknown })?.name !== 'AbortError') {
+      const reason = normalizeMarketplaceCheckoutErrorCode(checkoutError);
+      if (checkoutError && typeof checkoutError === 'object' && !('code' in checkoutError)) {
+        (checkoutError as { code?: string }).code = reason;
+      }
+      if (!(checkoutError as { userDeclinedConfirmation?: boolean })?.userDeclinedConfirmation) {
+        recordMarketplaceCheckoutFunnelEvent('checkout_failed', funnelRoute, {
+          type,
+          product: funnelProduct,
+          source: 'club_arena',
+          reason,
+        });
+      }
+    }
+    throw checkoutError;
   }
-  if (!(await currentMarketplaceCheckoutUserMatches(expectedUserId, signal))) {
-    throw new Error(
-      'Your Player Account Changed While Checkout Was Starting. Return To The Marketplace And Verify The Pending Purchase.'
-    );
-  }
-  // Web only: Stripe Checkout takes over this tab. Native returned above after
-  // StoreKit or Play Billing completed inside the app.
-  if (signal?.aborted) throw checkoutAbortError();
-  leaveForHub(checkout.url);
 }
 
 /* ═══ Server catalog : the marketplace's single source of truth ═══ */

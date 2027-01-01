@@ -1,0 +1,3 @@
+# server/src/engine/seatMovePrewarmsTimeBankReadsBeforeDeal.law.test.ts
+
+Announcing a tournament seat move (`TournamentManager`) or adopting a newly arrived tournament player into a table roster (`ServerTableEngineBase.adoptSeatRoster`) immediately triggers a non-blocking, idempotent, lifecycle-guarded pre-warm (`prewarmTimeBankReadsForArrivals`) of that player's time-bank extras and auto-activate preference — even while `tournamentMovePauseOwners` is active — so `deal_time_bank_reads` resolves in 0 ms on the dealing critical path without a serial database round trip. Pre-warm failures never throw into seat-move paths and fall back cleanly inline at deal time.
