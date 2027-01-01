@@ -84,6 +84,12 @@ import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 import './LobbyTable.css';
 import './LobbySortBar.css';
 import './CompactLobbyRows.css';
+import {
+  CARD_START_TIME_LAYOUT,
+  describeCardStartTime,
+  formatCardStartTime,
+  type CardStartTimeLayout,
+} from './cardStartTime';
 import './PremiumMttRows.css';
 import { useFitText } from './game-cards/useFitText';
 
@@ -166,17 +172,25 @@ interface ColumnDef {
  * structure). The phrase itself is mttPhaseText in lobbyEntries — pure and
  * pinned by tests.
  */
-function ClockFace({ text }: { text: string }) {
+function ClockFace({ text, startLabel }: { text: string; startLabel?: string | null }) {
   const parts = /^(.*?)(\d+(?::\d{2}){1,2}|\d+d \d+h)$/.exec(text.trim());
   if (!parts) return <>{text}</>;
   const phase = parts[1].trim();
-  const label = phase === 'Late Reg Ends In' ? 'Late Reg Ends' : phase;
+  /* Option A (cardStartTime.ts): the countdown's label says when, in the
+     viewer's own zone. The countdown under it is untouched and still ticks. */
+  const label =
+    phase === 'Late Reg Ends In'
+      ? 'Late Reg Ends'
+      : phase === 'Starts In' && startLabel
+        ? `Starts ${startLabel}`
+        : phase;
   return (
     <span
       className="premium-lobby-clock"
       data-clock-tone={
         label.startsWith('Late Reg') || label.startsWith('Add-On') ? 'late' : 'start'
       }
+      data-start-label={label !== phase && phase === 'Starts In' ? 'true' : undefined}
     >
       <span className="premium-lobby-clock__label">{label}</span>{' '}
       <strong className="premium-lobby-clock__value">{parts[2]}</strong>
@@ -184,7 +198,44 @@ function ClockFace({ text }: { text: string }) {
   );
 }
 
-function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
+/**
+ * The local start time of a card that is still counting down to its start, or
+ * null. A running event counts its late registration instead, and a Spin or a
+ * Sit N Go starts on its last seat, so neither prints one (cardStartTime.ts).
+ */
+function cardStartTimeText(entry: LobbyEntry, now: number): string | null {
+  if (entry.kind !== 'mtt') return null;
+  const phase = mttPhaseText(entry, now);
+  if (!phase || !phase.startsWith('Starts In ')) return null;
+  return formatCardStartTime(entry.startTime, now);
+}
+
+/** Option C: the chrome time chip in the upper-right corner of a card's art. */
+function CardStartTimeChip({ entry }: { entry: LobbyEntry }) {
+  /* One shared tick, so the chip leaves with the countdown at the start and
+     gains its weekday at the viewer's midnight without a refresh. */
+  const now = useSharedSecondTick(true);
+  const text = cardStartTimeText(entry, now);
+  if (!text || !entry.startTime) return null;
+  return (
+    <time
+      className="lt-start-chip"
+      dateTime={new Date(entry.startTime).toISOString()}
+      title={describeCardStartTime(entry.startTime) ?? undefined}
+      aria-label={`Starts ${text}`}
+    >
+      {text}
+    </time>
+  );
+}
+
+function MttTitleMeta({
+  entry,
+  layout = CARD_START_TIME_LAYOUT,
+}: {
+  entry: LobbyEntry;
+  layout?: CardStartTimeLayout;
+}) {
   const [showExactStart, setShowExactStart] = useState(false);
   /* A completed or cancelled tournament has a STATIC phrase — mttPhaseText
      returns its terminal label — so subscribing it to the 1 Hz tick
@@ -197,6 +248,7 @@ function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
     ? new Date(startMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
     : null;
   const phase = mttPhaseText(entry, now);
+  const localStart = layout === 'label' || layout === 'cell' ? cardStartTimeText(entry, now) : null;
 
   const parts: { node: React.ReactNode; cls?: string }[] = [];
 
@@ -256,10 +308,25 @@ function MttTitleMeta({ entry }: { entry: LobbyEntry }) {
               </strong>
             </time>
           ) : (
-            <ClockFace text={phase} />
+            <ClockFace text={phase} startLabel={layout === 'label' ? localStart : null} />
           )}
         </button>
       ),
+    });
+  /* Option B: the start time in a cell of its own, beside the countdown. */
+  if (layout === 'cell' && localStart && Number.isFinite(startMs))
+    parts.push({
+      node: (
+        <time
+          className="premium-lobby-clock premium-lobby-start-time"
+          dateTime={new Date(startMs).toISOString()}
+          title={describeCardStartTime(startMs) ?? undefined}
+        >
+          <span className="premium-lobby-clock__label">Start Time</span>{' '}
+          <strong className="premium-lobby-clock__value">{localStart}</strong>
+        </time>
+      ),
+      cls: 'lt-name__startpart',
     });
   if (parts.length === 0) return null;
 
@@ -1062,6 +1129,8 @@ function TournamentHeadingRow({
   // Both mobile and desktop boards share this header. Keep the body row
   // intact so counts, clocks, favorites and the entry action stay live.
   const row = entry.raw as LobbyTournamentRow;
+  const startChip =
+    entry.kind === 'mtt' && (notedCtx?.startTimeLayout ?? CARD_START_TIME_LAYOUT) === 'banner';
   if (entry.kind === 'mtt' && !isRecordedSatelliteTournament({ ...row })) {
     const title = mttTitle({ ...row, name: heading });
     return (
@@ -1087,6 +1156,7 @@ function TournamentHeadingRow({
               </span>
               {freeBuyKind && <span className="lt-tournament-heading__format">{freeBuyKind}</span>}
             </span>
+            {startChip && <CardStartTimeChip entry={entry} />}
             <span className="lt-mtt-panel">
               <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
                 <TournamentFormatIcon entry={entry} />
@@ -1212,6 +1282,7 @@ function TournamentHeadingRow({
               <CashStyleLine text={plate} />
             )}
           </strong>
+          {startChip && <CardStartTimeChip entry={entry} />}
         </span>
       </td>
     </tr>
@@ -1299,7 +1370,7 @@ const COL_NAME: ColumnDef = {
          scheduled clock and live late-reg metadata aligned with values below. */
       return (
         <span className="lt-name lt-name--mtt" title={mttTitleLine(e)}>
-          <MttTitleMeta entry={e} />
+          <MttTitleMeta entry={e} layout={ctx.startTimeLayout} />
           <SatelliteRowDestination entry={e} />
           <TournamentRowSignals entry={e} badgesOnly />
           <LobbyFlagChips entry={e} />
@@ -3036,7 +3107,9 @@ export default function LobbyTable({
                         <TournamentRowSignals entry={entry} badgesOnly={entry.kind === 'mtt'} />
                       )}
                     </button>
-                    {entry.kind === 'mtt' && <MttTitleMeta entry={entry} />}
+                    {entry.kind === 'mtt' && (
+                      <MttTitleMeta entry={entry} layout={rowCtx.startTimeLayout} />
+                    )}
                   </td>
                   <td role="cell" data-label={entry.kind === 'cash' ? 'Stakes' : 'Buy-In'}>
                     {COL_COST.render(entry, rowCtx)}
