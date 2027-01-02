@@ -292,6 +292,21 @@ export function isAlreadyFiledEngineRefusal(code: unknown): boolean {
   return typeof code === 'string' && ENGINE_ONLY_REFUSAL_CODES.has(code);
 }
 
+/**
+ * The reason the engine puts on a refusal's status line (2027-01-02), for when
+ * the body behind it is lost. An engine from before then sends none: null.
+ */
+function refusalFromHeaders(resp: Response): { code?: string; error: string } | null {
+  try {
+    const reason = resp.headers.get('X-Refusal-Reason');
+    if (!reason) return null;
+    const code = resp.headers.get('X-Refusal-Code');
+    return { error: decodeURIComponent(reason), ...(code ? { code } : {}) };
+  } catch {
+    return null;
+  }
+}
+
 function noteEngineRefusal(url: string, resp: Response): void {
   try {
     if (resp.ok || resp.status === 401 || resp.status === 429) return;
@@ -322,8 +337,9 @@ function noteEngineRefusal(url: string, resp: Response): void {
     } catch {
       copy = null;
     }
-    if (!copy) return record();
-    void copy.json().then(record, () => record());
+    const lost = () => record(refusalFromHeaders(resp) ?? undefined);
+    if (!copy) return lost();
+    void copy.json().then(record, lost);
   } catch {
     /* telemetry never changes a request's outcome */
   }
@@ -797,6 +813,7 @@ export async function submitAction(
       let response: Response;
       let receipt: ActionResult | undefined;
       let observedRefusal = false;
+      let refusal: { code?: string; error: string } | null = null;
       let attemptSentAt = Date.now();
       try {
         const budgetLeft = ACTION_DELIVERY_BUDGET_MS - (Date.now() - startedAt);
@@ -811,6 +828,7 @@ export async function submitAction(
           Math.min(actionCallTimeoutMs(), Math.max(500, budgetLeft)),
           async (answer) => {
             observedRefusal = answer.status === 400;
+            if (observedRefusal) refusal = refusalFromHeaders(answer);
             const payload = answer.ok || answer.status === 400 ? await answer.json() : undefined;
             if (answer.ok && (!payload || typeof payload.success !== 'boolean')) {
               throw new Error('Invalid action acknowledgement');
@@ -834,7 +852,13 @@ export async function submitAction(
         if (err instanceof Error && err.message === 'Engine request login changed') throw err;
         // A complete refusal status is authoritative even if its explanatory
         // body is lost. Do not replay a refused bet just to recover its text.
-        if (observedRefusal) return undelivered > 0 ? actionNotDelivered() : actionNotAccepted();
+        // The engine's own reason came with that status and is what the player reads.
+        if (observedRefusal) {
+          if (undelivered > 0) return actionNotDelivered();
+          return refusal
+            ? ({ success: false, ...(refusal as object) } as ActionResult)
+            : actionNotAccepted();
+        }
         if (canResend && (await waitToResendUndelivered(undelivered++, startedAt))) {
           attempt--;
           continue;

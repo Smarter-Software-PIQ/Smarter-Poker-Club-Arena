@@ -3,8 +3,8 @@
 // The standing test club's owner turns Horses on for events, one at a time, and opens two three-handed Sit & Gos. Two
 // players register for the first, a Horse takes the last place with an entry the club's bank paid, and the engine starts
 // it. While it is played another player registers alone for the second, and a Horse joins when the first is over. Then the
-// owner turns Horses off: that Horse goes home with its entry before the start and its player keeps the place. The owner
-// closes the game that never filled, and every chip is counted.
+// owner turns Horses off: that Horse goes home with its entry before the start and its player keeps the place. The player
+// leaves and is paid back, the owner closes the empty game, and every chip is counted.
 //
 // A Sit & Go for three or more is entered by registering, as in the app, and has no table until the engine starts it. Only
 // a Heads Up and a Spin are entered by taking a seat (fn_ca_tournament_recorded_seat_first).
@@ -18,7 +18,9 @@ import { randomUUID } from 'node:crypto';
 import {
   ENTRY_CENTS,
   FEE_CENTS,
+  callOffEvent,
   cents,
+  leaveEvent,
   standaloneSeatGame,
   tournamentBooks,
 } from './standalone-club-case.mjs';
@@ -260,13 +262,19 @@ export async function runHorseEventsCase({
         { off, ...left }
       );
 
-      const closed = await closeGame('tournament', waits);
+      // An owner may close only an empty game, so its player leaves it first, as in the app.
+      const gone = (await leaveEvent(rpc, C, waits)).body;
+      const after = await wallet(C);
       step(
-        'Horses in events: the owner closed the game that never filled, and its player was paid back',
-        closed.body?.ok === true &&
-          (await statusOf(waits)) === 'CANCELLED' &&
-          cents(await wallet(C)) === cents(alone),
-        { closed: closed.body, before: alone, after: await wallet(C) }
+        'Horses in events: its player left the game that never filled and was paid back',
+        gone?.ok === true && cents(after) === cents(alone),
+        { gone, before: alone, after }
+      );
+      const closed = (await closeGame('tournament', waits)).body;
+      step(
+        'Horses in events: the owner closed the empty game',
+        closed?.ok === true && (await statusOf(waits)) === 'CANCELLED',
+        closed
       );
 
       const members = await svc(
@@ -294,7 +302,13 @@ export async function runHorseEventsCase({
       await rpc(owner.token, 'fn_club_horses_set_events', { p_club_id: clubId, p_enabled: false });
       for (const id of events)
         if (['REGISTERING', 'ANNOUNCED'].includes(await statusOf(id)))
-          await closeGame('tournament', id);
+          await callOffEvent({
+            svc,
+            rpc,
+            ownerToken: owner.token,
+            players: Object.values(players),
+            id,
+          });
     }
   });
   return null;
