@@ -46,6 +46,7 @@ const ADD_ON_REFUSALS: readonly PlainRefusal[] = [
     'period_closed',
     'The Add-On Period Has Ended. No Chips Were Charged.',
   ],
+  [/^Price mismatch/i, 'price_changed', 'The Add-On Price Has Changed. No Chips Were Charged.'],
   [
     /^(No Live Seat For This addon|Add-on requires (exactly )?one |Only one live positive tournament entry)/i,
     'no_live_seat',
