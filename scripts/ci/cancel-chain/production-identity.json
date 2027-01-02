@@ -206,7 +206,10 @@
     "fn_poker_guard_arena_structure()": "056ecb3157bb1e79bd3729d20d704df1",
     "fn_poker_guard_chip_seat()": "71eae8352200b2d89875a1d46f8a7232",
     "fn_poker_reject_diamond_chip_money()": "4d80260bbbc0f6510f6305c0ee9dfab5",
-    "fn_post_accounting_commission_source(uuid,text,timestamp with time zone,jsonb)": "a1b5f5823c388f4da419689a12f68a61",
+    "fn_post_accounting_commission_source(uuid,text,timestamp with time zone,jsonb)": [
+      "a1b5f5823c388f4da419689a12f68a61",
+      "920eeb3623bb71b9e75daee3bf8b9bc3"
+    ],
     "fn_private_game_entry_guard()": "60526128cc74b25044d1829a0af464f6",
     "fn_publish_member_record_row()": "2eb454f789da8dc9329a5c66d3045bd1",
     "fn_receipt_mystery_activation()": "96c4626eda4c43c3b355a752199f89bd",
