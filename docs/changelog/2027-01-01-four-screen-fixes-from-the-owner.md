@@ -1,0 +1,8 @@
+# Four screen fixes from the owner (2027-01-01)
+
+1. **A bet's total prints under its chips.** It printed beside them, and on the other side for a right-hand chair. `ChipPhysics.css` stands the seat stack in a column on every screen, and nothing turns it back into a row. The total is now the bottom line of a bet, so the pot pill's rim could hide it where it used to hide only a tower's foot: `wagerSettlement.ts` keeps the total clear of the whole pill. The dealer button leaves a lane of the new shape, and a top player's bet starts where it always did and grows toward the pot.
+2. **The Reg Closes In / Tap Here To Enter button is larger and centred on the tournament bar.** On a nine-seat phone table it was held to the right half of the screen at 196 layout pixels wide, beside the bottom player. It is 460 wide now, in the band between that player's plate and the bar, which it reaches by giving back the part of the home-indicator band the bar does not use.
+3. **The Late Register key in the tournament lobby fits its words.** `useFitText` shrinks a label through `--fit`; `MttConsole.css` set a flat 19px that ignored it, so "Open Through Add-On" ran off both ends. Every label there is sized from `--fit`, from a smaller start.
+4. **A tournament on a Player Management card reads title, buy-in, level, a line each.** The game code, the table number and the blinds are gone. The buy-in and the level come in the tournament read the card already makes.
+
+Pinned by `tests/a-bets-total-prints-under-its-chips.law.test.ts`, `tests/unit/playerCardLiveStates.test.tsx`, `tests/unit/rosterLiveOrder.test.tsx`; the placement of every bet by `tests/live-turn/phone-table-layout.pw.ts`.

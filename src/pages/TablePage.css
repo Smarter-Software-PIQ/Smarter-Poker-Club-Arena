@@ -6110,11 +6110,11 @@ html.reduced-effects .table-page .seat__info,
 
   .table-page.table-page .cp--compact .cp-amount {
     font-size: min(1.75rem, calc(1.22rem * var(--sp-dt-scale, 1))) !important;
-    padding: 2px 7px;
+    padding: 0 6px;
     border-radius: 999px;
     background: rgba(6, 10, 18, 0.86);
     border: 1px solid rgba(255, 255, 255, 0.22);
-    line-height: 1.15;
+    line-height: 1.1;
   }
 
   .table-page .pot-display__main {
@@ -6293,11 +6293,11 @@ html.reduced-effects .table-page .seat__info,
 
   .table-page.table-page--desktop-stage .cp--compact .cp-amount {
     font-size: min(1.75rem, calc(1.22rem * var(--sp-dt-scale, 1))) !important;
-    padding: 2px 7px;
+    padding: 0 6px;
     border-radius: 999px;
     background: rgba(6, 10, 18, 0.86);
     border: 1px solid rgba(255, 255, 255, 0.22);
-    line-height: 1.15;
+    line-height: 1.1;
   }
 
   .table-page.table-page--desktop-stage .pot-display__main {

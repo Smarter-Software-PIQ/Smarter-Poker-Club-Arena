@@ -5321,7 +5321,6 @@
     .seat-wrapper--top
     .seat__bet-chips
     .chip-physics {
-    flex-direction: column;
     gap: 0;
   }
 }
@@ -6838,11 +6837,25 @@
   }
 }
 
-/* Anchor the tower on the player's side. A longer amount must grow
-   toward the pot, including when the chip tower has already landed. */
+/* The rest point is the middle of a bet. With its total underneath, a top
+   player's bet is taller and its first disc would start behind the plate, and
+   the clearance pass then sent it sideways into the gap between two players.
+   It starts where it always did and grows toward the pot. */
 @media (min-width: 769px), (orientation: landscape) {
-  .seat--cards-right:not(.seat--hero) .chip-physics.cp--compact {
-    flex-direction: row-reverse;
+  .seat-wrapper--cap {
+    --sp-bet-drop: 24px;
+    /* A puck beside the stack makes the row too wide for that gap, and a
+       squeezed window has less height over the pot. */
+    --sp-shove-drop: 11px;
+  }
+  .seat-wrapper--cap .seat__bet-chips[data-wager-kind='chips'] {
+    margin-top: var(--sp-bet-drop);
+  }
+  .seat-wrapper--cap .seat__wager-group--allin {
+    margin-top: var(--sp-shove-drop);
+  }
+  .seat-wrapper--cap .seat__wager-group--allin > .seat__bet-chips[data-wager-kind='chips'] {
+    margin-top: 0;
   }
 }
 
@@ -7091,7 +7104,7 @@
   }
 }
 /* On the narrowest ring the second jackpot pushes the top pair down.
-   Stack chip and amount in the side lane for short hands. */
+   Chip and amount close up in the side lane for short hands. */
 @media (max-width: 340px) and (max-height: 620px) and (orientation: portrait) {
   .table-page[data-seats='9'][data-bbj-mini='1']:is(
       [data-hole-card-count='2'],
@@ -7101,7 +7114,6 @@
     .seat-wrapper:not(.seat-wrapper--cap, .seat-wrapper--hero)
     .seat__bet-chips
     .chip-physics {
-    flex-direction: column;
     gap: 0;
   }
 }

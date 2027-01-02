@@ -129,14 +129,17 @@ const given = new WeakMap<HTMLElement, Given>();
 
 /** A hero's bet is lifted off his cards by SeatSlot.css, except on a custom slot. */
 const HERO_BET_LIFT_PX = 30;
+/** One disc and the figure under it. */
+const BET_H_PX = 54;
 
 /** The room the dealer's own bet will need, before he has made it, so the
  *  button is out of its way from the start of the hand and does not hop.
- *  `width` is a tower with its figure: about 72px for "25", 120px for "1,000". */
+ *  The figure stands under its tower, about 42px wide for "25"; a `shove` has
+ *  its puck beside "1,000". */
 function ownLane(
   chair: Element,
   scale: number,
-  width: number,
+  shove: boolean,
   plates: CardBox[],
   portraits: CardBox[],
   canvas: CardBox
@@ -152,10 +155,14 @@ function ownLane(
     seat.classList.contains('seat--hero') &&
     !chair.classList.contains('seat-wrapper--hero-custom-slot');
   const box = seat.getBoundingClientRect();
-  const w = width * scale;
-  const h = 36 * scale;
+  const w = (shove ? 120 : 44) * scale;
+  const h = BET_H_PX * scale;
   const x = dx - number('--sp-opponent-x');
-  const y = dy - number('--sp-opponent-y') - (lifted ? HERO_BET_LIFT_PX : 0);
+  const y =
+    dy -
+    number('--sp-opponent-y') -
+    (lifted ? HERO_BET_LIFT_PX : 0) +
+    number(shove ? '--sp-shove-drop' : '--sp-bet-drop');
   // Pushed off the name plate exactly as the bet itself will be.
   return clearWagerPosition(
     {
@@ -261,9 +268,9 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     '.seat__info,.hud-box,.seat__note-marker,.seat__action,.community-area,.community-cards__hand-name-text,.pot-display,.seat__position-badge,.seat__cards .seat__card,.pot-display__pile'
   );
   const portraits = boxesOf('.seat__bounty,.seat__avatar-wrap');
-  const lanes = [120, 72].flatMap((width) => {
+  const lanes = [true, false].flatMap((shove) => {
     const lane =
-      !wagersOnly && ownChair && ownLane(ownChair, scale, width, plates, portraits, canvas);
+      !wagersOnly && ownChair && ownLane(ownChair, scale, shove, plates, portraits, canvas);
     return lane ? [lane] : [];
   });
   const soft = boxesOf(
@@ -299,7 +306,23 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       rivals
     );
   if (enlarged && spot === rest && !validRest) {
-    spot = clearSpot(rest, [required], phoneRailBounds(scaler, canvas), air, owner, rivals);
+    // The shortest felts can have no bare spot left beside a top player's shove.
+    // The button may then lean on a portrait or a caption, never on a bet, a
+    // plate, the board or the pot.
+    const figures = [
+      ...wagers,
+      ...boxesOf(
+        '.seat__info,.hud-box,.community-area,.community-cards__hand-name-text,.pot-display'
+      ),
+    ];
+    spot = clearSpot(
+      rest,
+      [required, figures],
+      phoneRailBounds(scaler, canvas),
+      air,
+      owner,
+      rivals
+    );
   }
   if (spot === rest) {
     given.delete(dealer);

@@ -154,14 +154,17 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   const pills = measure('.pot-display');
   const headsUp =
     window.innerWidth > 640 && !!scaler.closest(".table-page--short-match[data-seats='2']");
-  const pot = protectPot
-    ? pills
-    : pills.map((pill) => ({
-        left: pill.left + pill.height / 4,
-        top: pill.top + pill.height / 4,
-        width: pill.width - pill.height / 2,
-        height: pill.height / 2,
-      }));
+  const inPill = (by: number) =>
+    pills.map((pill) => ({
+      left: pill.left + by * pill.height,
+      top: pill.top + by * pill.height,
+      width: pill.width - 2 * by * pill.height,
+      height: pill.height * (1 - 2 * by),
+    }));
+  const potCore = protectPot ? pills : inPill(1 / 4);
+  // A bet's total is its bottom line (2027-01-01), so the pill's rim hides it
+  // where it used to hide only the foot of a tower.
+  const potRim = protectPot ? pills : inPill(1 / 24);
   // The dealer gives way to other seats, but the hero must avoid it.
   const heroButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
@@ -192,6 +195,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
+    const pot = puck ? potCore : potRim;
     const staysInside =
       felt?.width && (observer || sixRail || puck)
         ? (candidate: CardBox) =>
