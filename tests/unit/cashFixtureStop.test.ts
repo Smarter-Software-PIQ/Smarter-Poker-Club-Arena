@@ -160,9 +160,26 @@ describe('final deal in an isolated cash test', () => {
     await Promise.all([buy, exit]);
     expect(f.seats.size).toBe(0);
   });
+  it('leaves alone a table nobody was sent to, and still empties one with somebody in it', async () => {
+    // 2027-01-01: a run of the Horses alone never used this table. The engine had nothing to pause and did
+    // not answer, and a run whose every step had passed was failed for it.
+    const unused = fixture();
+    unused.seats.clear();
+    unused.refuse();
+    await unused.stop.drain();
+    expect(unused.calls).toEqual(['seats']);
+    expect(unused.step).not.toHaveBeenCalled();
+
+    const taken = fixture();
+    await taken.stop.drain();
+    expect(taken.calls).toContain('owner/admin/pause');
+    expect(taken.seats.size).toBe(0);
+    expect(taken.step).toHaveBeenCalledWith(expect.any(String), true);
+  });
   it('never targets a seat outside the reserved roster', async () => {
     const f = fixture();
     f.rows[0].user_id = 'unexpected';
+    await f.stop.seat(async () => {});
     await expect(f.stop.drain()).rejects.toThrow('Unexpected');
     expect(f.calls).toEqual(['owner/admin/pause', 'seats']);
   });
