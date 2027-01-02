@@ -49595,6 +49595,25 @@ export class HorseLogic {
         }
         // (3) IP dry-flop check-back trap (~25%): non-QQ+ sets, two pair,
         // straights and flushes only. QQ+/AK made hands keep Rule 3.
+        // NLH-B6: under W4C for 2-card NLH, never trap-check vulnerable cat === 3 Two Pair on connected / 2-tone flops (#64166271 QcAc on Qd Jc Ah).
+        const w4cBlocksConnectedTwoPairTrap87 =
+          isW4cOptionActive(opts) &&
+          !vi.isOmaha &&
+          !vi.isShortDeck &&
+          player.cards.length === 2 &&
+          cat === 3 &&
+          board.length === 3 &&
+          (() => {
+            if (new Set(board.map((c) => c.suit)).size <= 2) return true;
+            const rs = [...new Set(board.map((c) => RANK_VALUES[c.rank] ?? 0))].sort(
+              (a, b) => b - a
+            );
+            return (
+              (rs.length >= 2 && rs[0]! - rs[1]! <= 3) ||
+              (rs.length >= 3 && rs[1]! - rs[2]! <= 3) ||
+              (rs.includes(14) && rs.some((r) => r !== 14 && r <= 5))
+            );
+          })();
         if (
           opts.v87IpCheckbackTrap !== false &&
           street === 'flop' &&
@@ -49603,6 +49622,7 @@ export class HorseLogic {
           wetness < 0.4 &&
           cat >= 3 &&
           !(cat === 3 && pairedBoard) &&
+          !w4cBlocksConnectedTwoPairTrap87 &&
           !premiumLocked87 &&
           !(
             player.cards[0].rank === player.cards[1].rank &&
@@ -51989,6 +52009,20 @@ export class HorseLogic {
             );
             if (cls58.hasFourCardBoardBeatHazard) return false;
             if (cls58.isGenuineTwoPairPlus) return true;
+            if (
+              street === 'flop' &&
+              (cls58.isOverpair || (cls58.isTopPair && cls58.kicker >= 12)) &&
+              !(!ip && cls58.isLowMidWetFlop) &&
+              (gs.actionHistory ?? []).filter(
+                (a) =>
+                  a.stage === 'preflop' &&
+                  (a.action === 'raise' ||
+                    (a.action === 'all_in' &&
+                      ((a.amount ?? 0) > gs.bigBlind || a.isFullRaise === true)))
+              ).length >= 2
+            ) {
+              return true;
+            }
             return (cls58.isOverpair || (cls58.isTopPair && cls58.kicker >= 13)) && equity >= 0.78;
           })();
         const advice29 =
@@ -63897,14 +63931,31 @@ export class HorseLogic {
                   return decision;
                 }
               }
-            } else if (cnt === 3 && !inPosition && board[4]?.suit === s) {
-              // River-completed 3-flush OOP river bluff requires an A or K flush-suit blocker
+            } else if (cnt === 3 && !inPosition) {
+              // River 3-flush OOP bluff requires an A/K flush blocker on river-completed flushes, or A/K/Q blocker in 3-bet+ / big-turn-call pots (#64165533)
               const boardHasFlushAce = board.some((bc) => bc.suit === s && bc.rank === 'A');
               const boardHasFlushKing = board.some((bc) => bc.suit === s && bc.rank === 'K');
               const hasAceOrKingFlushBlocker = player.cards.some(
                 (hc) => hc.suit === s && (hc.rank === 'A' || hc.rank === 'K')
               );
-              if (!(boardHasFlushAce && boardHasFlushKing) && !hasAceOrKingFlushBlocker) {
+              const hasQueenPlusFlushBlocker = player.cards.some(
+                (hc) => hc.suit === s && rankNum(hc.rank) >= 12
+              );
+              const preflopThreeBetOrMore =
+                (gs.actionHistory ?? []).filter(
+                  (a) =>
+                    a.stage === 'preflop' &&
+                    (a.action === 'raise' ||
+                      (a.action === 'all_in' &&
+                        ((a.amount ?? 0) > gs.bigBlind || a.isFullRaise === true)))
+                ).length >= 2;
+              if (
+                board[4]?.suit === s &&
+                !(boardHasFlushAce && boardHasFlushKing) &&
+                !hasAceOrKingFlushBlocker
+              ) {
+                unblockedThreeFlushOop = true;
+              } else if (preflopThreeBetOrMore && !hasQueenPlusFlushBlocker) {
                 unblockedThreeFlushOop = true;
               }
             }
@@ -64358,6 +64409,56 @@ export class HorseLogic {
               turnPeopleOwns ? 'holdem_turn_people_bluff_no_edge' : 'holdem_opening_bluff_no_edge'
             );
           return decision;
+        }
+        if (
+          isW4cOptionActive(opts) &&
+          Array.isArray(player.cards) &&
+          player.cards.length === 2 &&
+          board.length === 4
+        ) {
+          const clsTurnBluff = classifyHoldemPostflopHand(
+            [player.cards[0]!, player.cards[1]!],
+            board,
+            player.knownDeadCards ?? [],
+            vi
+          );
+          const secondTurnBoardRank = clsTurnBluff.boardDistinctRanksDesc[1] ?? 0;
+          if (
+            clsTurnBluff.heroHasOwnPair &&
+            (clsTurnBluff.isGenuineTwoPairPlus ||
+              clsTurnBluff.isOverpair ||
+              clsTurnBluff.isTopPair ||
+              (secondTurnBoardRank > 0 && clsTurnBluff.heroOwnPairRank >= secondTurnBoardRank))
+          ) {
+            return decision;
+          }
+          if (
+            !inPosition &&
+            (clsTurnBluff.isThreeFlushBoard || clsTurnBluff.hasFourCardBoardBeatHazard) &&
+            clsTurnBluff.strongCleanDrawOuts < 4
+          ) {
+            const turnSuitCounts = new Map<string, number>();
+            for (const bc of board)
+              turnSuitCounts.set(bc.suit, (turnSuitCounts.get(bc.suit) ?? 0) + 1);
+            let holdsTurnFlushBlocker = false;
+            for (const [s, cnt] of turnSuitCounts) {
+              if (cnt >= 3) {
+                holdsTurnFlushBlocker = player.cards.some(
+                  (hc) => hc.suit === s && (RANK_VALUES[hc.rank] ?? 0) >= (cnt >= 4 ? 10 : 12)
+                );
+              }
+            }
+            const preflopRaisesTurn = (gs.actionHistory ?? []).filter(
+              (a) =>
+                a.stage === 'preflop' &&
+                (a.action === 'raise' ||
+                  (a.action === 'all_in' &&
+                    ((a.amount ?? 0) > gs.bigBlind || a.isFullRaise === true)))
+            ).length;
+            if (!holdsTurnFlushBlocker && preflopRaisesTurn >= 2) {
+              return decision;
+            }
+          }
         }
         const bluffed: HorseDecision = { ...(legal.get(pick.bet.to) as HorseDecision), thinkTime };
         if (tele) {
