@@ -1,0 +1,19 @@
+name: Probe GC Hold (never merged)
+on:
+  push:
+    branches: ['probe/gc-hold-bench-20270102']
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          sparse-checkout: probe-gc
+          persist-credentials: false
+      - run: |
+          cd probe-gc && npm init -y >/dev/null && npm i --ignore-scripts ws@8 >/dev/null 2>&1
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 2 -subj /CN=localhost 2>/dev/null; chmod a+r k.pem
+          docker run --rm -v "$PWD:/b" node:22-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 bash /b/run.sh
