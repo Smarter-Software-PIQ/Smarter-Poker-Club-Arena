@@ -661,14 +661,14 @@ BEGIN
   INSERT INTO public.operational_alert_events (
     source, event_key, alertname, status, severity, payload, investigation_status, investigation
   ) VALUES (
-    'probe-source', 'probe-k-1', 'ProbeAlert', 'resolved', 'warning', '{}'::jsonb, 'investigating',
+    'alertmanager', 'probe-k-1', 'ProbeAlert', 'resolved', 'warning', '{}'::jsonb, 'investigating',
     '{"primary_probe":{"incident_key":"probe-shared-incident-20270102"}}'::jsonb
   ) RETURNING id INTO v_id1;
 
   INSERT INTO public.operational_alert_events (
     source, event_key, alertname, status, severity, payload, investigation_status, investigation
   ) VALUES (
-    'probe-source', 'probe-k-2', 'ProbeAlert', 'resolved', 'warning', '{}'::jsonb, 'investigating',
+    'alertmanager', 'probe-k-2', 'ProbeAlert', 'resolved', 'warning', '{}'::jsonb, 'investigating',
     '{"incident_key":"probe-shared-incident-20270102"}'::jsonb
   ) RETURNING id INTO v_id2;
 
