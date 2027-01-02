@@ -111,6 +111,7 @@ import {
 import { plo6RiverM1Fold } from './HorsePlo6StrategyCalibration.js';
 import { plo6RiverTokenCallStands } from './HorsePlo6PricingPort.js';
 import { plo6RiverPricedCallStands } from './HorsePlo6SharedAggressorWidth.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 
 export const OMAHA_OOP_CHECK_VARIANTS: ReadonlySet<string> = new Set(['plo4', 'plo5']);
 
@@ -226,16 +227,53 @@ export function omahaCallersOfHeroBet(
 
 const category = (hole: Card[], board: Card[]): number => omahaMadeClass(hole, board).category;
 
+export const OMAHA_BARE_OVERPAIR_COMMIT_SPR_AA = 1.15;
+export const OMAHA_BARE_OVERPAIR_COMMIT_SPR_KK = 0.85;
+
+function committedShallowReraisedOverpairExempt(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
+  if (!isW4cLifetimeHudActive()) return false;
+  const live = liveOpponents(hero, gs);
+  if (live.length !== 1) return false;
+  let preflopRaises = 0;
+  for (const a of gs.actionHistory ?? []) {
+    if (String(a.stage) !== 'preflop') continue;
+    const act = String(a.action);
+    if (act === 'raise' || act === 'bet') preflopRaises++;
+    else if (act === 'all_in' && a.isFullRaise !== false) preflopRaises++;
+  }
+  if (preflopRaises < 2) return false;
+  const board = gs.communityCards ?? [];
+  const count = new Map<string, number>();
+  for (const c of hero.cards ?? []) count.set(c.rank, (count.get(c.rank) ?? 0) + 1);
+  let pocket = -1;
+  for (const [rank, n] of count) {
+    if (n >= 2) pocket = Math.max(pocket, RANKS.indexOf(rank as never));
+  }
+  if (pocket < RANKS.indexOf('K' as never)) return false;
+  const over = board.filter((c) => RANKS.indexOf(c.rank) > pocket).length;
+  if (over > 0) return false;
+  const pot = Number.isFinite(gs.pot) ? Math.max(0, gs.pot) : 0;
+  if (!(pot > 0.005)) return false;
+  const heroStack = Number.isFinite(hero.stack) ? Math.max(0, hero.stack) : 0;
+  const oppStack = Number.isFinite(live[0]!.stack) ? Math.max(0, live[0]!.stack) : 0;
+  const effSpr = Math.min(heroStack, oppStack) / pot;
+  if (pocket === RANKS.indexOf('A' as never)) return effSpr <= OMAHA_BARE_OVERPAIR_COMMIT_SPR_AA;
+  return effSpr <= OMAHA_BARE_OVERPAIR_COMMIT_SPR_KK;
+}
+
 /**
  * omahaBareOverpairOopFlopCheck: flop, the Horse has the betting lead (the
  * last preflop aggressor), an opponent acts behind, and the hand is a bare
- * big pair (omahaBareBigPairOnFlop).
+ * big pair (omahaBareBigPairOnFlop). Exempts heads-up shallow-SPR 3-bet/4-bet
+ * pots (`SPR <= 1.15` for `AA`, `SPR <= 0.85` for `KK` overpair) under live W4C
+ * so committed `AA`/`KK` never check-folds or surrenders free equity (#64171387, #64172219).
  */
 export function omahaBareOverpairOopFlopSpot(hero: SeatPlayer, gs: HorseGameStateV2): boolean {
   try {
     if (omahaOopCheckStreet(hero, gs) !== 'flop') return false;
     if (!omahaBareBigPairOnFlop(hero.cards, gs.communityCards ?? [])) return false;
     if (!omahaHeroHasPreflopLead(hero, gs)) return false;
+    if (committedShallowReraisedOverpairExempt(hero, gs)) return false;
     return omahaOpponentActsBehind(hero, gs);
   } catch {
     return false;
@@ -1044,13 +1082,18 @@ export function omahaBareOverpairFlopFacingBetSpot(
     const before = pot - owed;
     if (!(before > 0.005)) return null;
     const call = Math.round(owed * 100) / 100;
+    const opponentAllInOrEmpty =
+      isW4cLifetimeHudActive() &&
+      (opponent.is_all_in === true ||
+        (Number.isFinite(opponent.stack) ? Math.max(0, opponent.stack) : 0) <= 0.005);
     return {
       opponent,
       call,
       pot,
       potFrac: owed / before,
       price: call / (pot + call),
-      final: stack - call <= OMAHA_FACING_BET_EV_TRIVIAL_BEHIND * (pot + call),
+      final:
+        opponentAllInOrEmpty || stack - call <= OMAHA_FACING_BET_EV_TRIVIAL_BEHIND * (pot + call),
     };
   } catch {
     return null;

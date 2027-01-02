@@ -1928,20 +1928,58 @@ export function omahaFacingBetStructuralFoldStands(
   if (!Array.isArray(hole) || hole.length < 4 || !Array.isArray(board) || board.length < 4) {
     return false;
   }
+  const ns = omahaNutStatus([...hole], [...board]);
+  const cat = ns.category;
+  const danger = isFourFlushOrFourStraightBoard(board, false);
+  // (1a) 4-flush completed river lacking any flush (cat < 6): loses to every single suit card
+  //      (fixes #64170800 ord 18 0-club AA at price 0.2105 and ord 19 0-club AKQJT straight on 4-club PLO5 river).
+  if (
+    spot.street === 'river' &&
+    danger.fourFlush &&
+    cat < 6 &&
+    price > 0.12 &&
+    (spot.isRaise || spot.potFrac >= 0.15)
+  ) {
+    return true;
+  }
+  if (!(price > TOKEN_CALL_PRICE)) {
+    return false;
+  }
+  // (1b) 4-straight completed river lacking straight/flush (cat <= 4; fixes #64170745 99 set on 7c-3d-9d-6h-8h and b23cad42 KK44).
+  if (
+    spot.street === 'river' &&
+    danger.fourStraight &&
+    cat <= 4 &&
+    (spot.isRaise || spot.potFrac >= 0.18)
+  ) {
+    return true;
+  }
   if (
     !(price > Math.max(TOKEN_CALL_PRICE, OMAHA_STRUCTURAL_FOLD_MIN_PRICE)) ||
     (spot.potFrac < 0.5 && !spot.isRaise)
   ) {
     return false;
   }
-  const ns = omahaNutStatus([...hole], [...board]);
-  const cat = ns.category;
-  const danger = isFourFlushOrFourStraightBoard(board, false);
-  // (1) 4-flush or 4-straight completed river lacking straight/flush (cat <= 4; fixes b23cad42 KK44 on 2-3-4-5-J)
-  if (spot.street === 'river' && (danger.fourFlush || danger.fourStraight) && cat <= 4) {
-    return true;
+  // (2a) 4-card PLO4 bare 1-pair / underpair (cat <= 2) facing a turn/river raise or >= 0.75x pot multi-street barrel
+  //      without nut flush draw or >= 6 nut straight outs (fixes #64167841 -160.50bb QQ65 call-off vs turn check-jam on 9c-As-2d-3c)
+  if (hole.length === 4 && cat <= 2) {
+    if (
+      spot.street === 'river' &&
+      (spot.isRaise || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
+    ) {
+      return true;
+    }
+    if (
+      spot.street === 'turn' &&
+      (spot.isRaise || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
+    ) {
+      const draw4 = omahaDrawQuality([...hole], [...board], false);
+      if (!draw4.nutFlushDraw && !draw4.bigWrap && draw4.nutStraightOuts < 6) {
+        return true;
+      }
+    }
   }
-  // (2) 5/6-card Omaha bare 1-pair / 2-pair (cat <= 3)
+  // (2b) 5/6-card Omaha bare 1-pair / 2-pair (cat <= 3)
   if (hole.length >= 5 && cat <= 3) {
     if (spot.street === 'river') {
       if (
