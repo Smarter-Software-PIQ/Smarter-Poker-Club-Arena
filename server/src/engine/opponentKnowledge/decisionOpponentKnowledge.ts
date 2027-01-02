@@ -21,7 +21,9 @@
  * Identity: the opponent is a user id used as a map key; nothing here reads what kind of player it is.
  */
 import { noteDecisionSourceOnce } from '../BrainTelemetry.js';
+import type { ExploitCounters, ExploitCountersWithLong } from '../HorseOpponentExploit.js';
 import {
+  decisionHudCounts,
   decisionHudFamily,
   decisionHudOpponent,
   hudBigBetShareCounts,
@@ -47,6 +49,11 @@ import {
   type KnowledgeTiers,
   type OpponentKnowledgeRead,
 } from './OpponentKnowledge.js';
+
+const NLH_FORMAT_RECORD_MIN_HANDS = 8;
+const NLH_LOCAL_EXPLOIT_GATE_HANDS = 15;
+const NLH_SHARED_SHRINK_K = 12;
+const NLH_SHARED_HANDS_CAP = 300;
 
 const STREETS = ['f', 't', 'r'] as const;
 const PLAYERS = ['hu', 'mw'] as const;
@@ -147,20 +154,51 @@ export function decisionOpponentDominantTableSize(
  */
 function recordRowTiersOf(
   opponentId: string,
-  kind: string
+  kind: string,
+  options?: {
+    readonly requiredNlhMode?: 'cash' | 'tournament' | null;
+    readonly hudHasOpponent?: boolean;
+  }
 ): { readonly lifetime: KnowledgeCount; readonly recent?: KnowledgeCount } | null {
   const ctx = decisionRecordContext();
   if (!ctx) return null;
+  const requiredNlhMode = options?.requiredNlhMode ?? null;
+  if (requiredNlhMode !== null) {
+    if (ctx.family !== 'nlh' || ctx.mode !== requiredNlhMode) return null;
+  }
   const rec = decisionRecordOf(opponentId);
   const pf = decisionRecordPfOf(opponentId);
-  const pfc = pf?.m ?? pf?.g ?? pf?.x ?? null;
+  const modePfc = pf?.m ?? null;
+  const pfc = requiredNlhMode !== null ? modePfc : (pf?.m ?? pf?.g ?? pf?.x ?? null);
   const wag = recordWagerCellsOf(opponentId);
   const sty = recordStyleOf(opponentId);
   if (!rec && !pfc && !wag && !sty) return null;
 
+  if (requiredNlhMode !== null) {
+    const formatDeals =
+      pf !== undefined
+        ? modePfc
+          ? modePfc.open + modePfc.faced
+          : 0
+        : Math.max(rec?.vpip?.n?.[0] ?? 0, rec?.pfr?.n?.[0] ?? 0);
+    if (formatDeals < NLH_FORMAT_RECORD_MIN_HANDS) return null;
+    if (options?.hudHasOpponent === true) {
+      // OpponentRecord does not track size-split `< 0.40` small-bet raise opportunities (`rBet.s`);
+      // fall back to OpponentHud when that sub-counter is requested and HUD holds the opponent.
+      if (kind === 'raiseVsSmallBet') return null;
+      if (
+        kind === 'foldToBigBet' &&
+        !((rec?.foldToBet?.post?.[1] ?? 0) > 0 || (rec?.riverCall?.post?.[1] ?? 0) > 0)
+      ) {
+        return null;
+      }
+    }
+  }
+
   const fromStatRead = (
     statRead: RecordStatRead | undefined,
-    exactCounts?: readonly [number, number] | null
+    exactCounts?: readonly [number, number] | null,
+    preferExact = false
   ): { readonly lifetime: KnowledgeCount; readonly recent?: KnowledgeCount } | null => {
     const postOpps = statRead?.post?.[1] ?? 0;
     const postHits = statRead?.post?.[0] ?? 0;
@@ -168,7 +206,8 @@ function recordRowTiersOf(
       Array.isArray(exactCounts) &&
       Number.isFinite(exactCounts[0]) &&
       Number.isFinite(exactCounts[1]) &&
-      exactCounts[0] > postOpps;
+      exactCounts[0] > 0 &&
+      (preferExact || exactCounts[0] > postOpps);
     const totalOpps = hasExact ? exactCounts[0] : postOpps;
     const rawHits = hasExact ? exactCounts[1] : postHits;
     if (!(Number.isFinite(totalOpps) && totalOpps > 0 && Number.isFinite(rawHits))) return null;
@@ -238,6 +277,7 @@ function recordRowTiersOf(
     return opps > 0 ? [opps, hits] : null;
   };
 
+  const preferPureModePf = requiredNlhMode !== null;
   switch (kind) {
     case 'vpip': {
       const pfTotal =
@@ -250,7 +290,7 @@ function recordRowTiersOf(
               ),
             ] as const)
           : null;
-      return fromStatRead(rec?.vpip, pfTotal);
+      return fromStatRead(rec?.vpip, pfTotal, preferPureModePf);
     }
     case 'preflopRaise': {
       const pfRaise =
@@ -260,14 +300,14 @@ function recordRowTiersOf(
               Math.min(pfc.open + pfc.faced, Math.max(0, pfc.openRaises + pfc.reRaises)),
             ] as const)
           : null;
-      return fromStatRead(rec?.pfr, pfRaise);
+      return fromStatRead(rec?.pfr, pfRaise, preferPureModePf);
     }
     case 'threeBet': {
       const pfThreeBet =
         pfc && pfc.faced > 0
           ? ([pfc.faced, Math.min(pfc.faced, Math.max(0, pfc.reRaises))] as const)
           : null;
-      return fromStatRead(rec?.threeBet, pfThreeBet);
+      return fromStatRead(rec?.threeBet, pfThreeBet, preferPureModePf);
     }
     case 'foldToBet':
       return fromStatRead(rec?.foldToBet);
@@ -322,11 +362,24 @@ export function decisionKnowledgeTiers(
   kind: string,
   atMs: number,
   own?: KnowledgeCount | null,
-  platform?: KnowledgeCount | null
+  platform?: KnowledgeCount | null,
+  requiredNlhMode?: 'cash' | 'tournament' | null
 ): { tiers: KnowledgeTiers; layer: KnowledgeLifetimeLayer } {
   const ownTier = own ? { own } : {};
   const fallbackFromRecord = (): { tiers: KnowledgeTiers; layer: KnowledgeLifetimeLayer } => {
-    const recTiers = recordRowTiersOf(opponentId, kind);
+    if (requiredNlhMode === 'cash' || requiredNlhMode === 'tournament') {
+      const ctx = decisionRecordContext();
+      if (ctx && ctx.family === 'nlh' && ctx.mode !== requiredNlhMode) {
+        return { tiers: ownTier, layer: 'none' };
+      }
+    }
+    const recTiers = recordRowTiersOf(
+      opponentId,
+      kind,
+      requiredNlhMode === 'cash' || requiredNlhMode === 'tournament'
+        ? { requiredNlhMode, hudHasOpponent: false }
+        : undefined
+    );
     if (!recTiers) return { tiers: ownTier, layer: 'none' };
     return {
       tiers: {
@@ -352,6 +405,62 @@ export function decisionKnowledgeTiers(
   if (!keys) return { tiers: ownTier, layer: 'none' };
   const family = decisionHudFamily();
   const o = family ? decisionHudOpponent(opponentId, family) : undefined;
+  const effectiveNlhMode =
+    requiredNlhMode !== undefined
+      ? requiredNlhMode
+      : family === 'nlh' && decisionRecordContext()?.family === 'nlh'
+        ? decisionRecordContext()!.mode
+        : null;
+  if (effectiveNlhMode === 'cash' || effectiveNlhMode === 'tournament') {
+    const fmtRecTiers = recordRowTiersOf(opponentId, kind, {
+      requiredNlhMode: effectiveNlhMode,
+      hudHasOpponent: Boolean(family && o),
+    });
+    if (fmtRecTiers) {
+      let liveNow: KnowledgeCount | null = null;
+      if (family === 'nlh' && o) {
+        if (kind === 'bigBetShare') {
+          const pol = hudBigBetShareCounts(opponentId, family, atMs);
+          if (pol && pol.live && pol.session[0] > 0) liveNow = pol.session;
+        } else if (kind === 'foldToBet') {
+          const ses = hudSessionRecord(opponentId, family, atMs);
+          if (ses && ses.live && ses.session.n > 0) {
+            liveNow = [ses.session.n, ses.session.f] as const;
+          }
+        } else {
+          const ses = hudSessionKeysRecord(opponentId, family, keys, atMs);
+          if (ses && ses.live && ses.session[0] > 0) liveNow = ses.session;
+        }
+      }
+      if (liveNow && liveNow[0] > 0) {
+        const lifeN =
+          fmtRecTiers.lifetime[0] >= liveNow[0]
+            ? fmtRecTiers.lifetime[0] - liveNow[0]
+            : fmtRecTiers.lifetime[0];
+        const lifeH =
+          fmtRecTiers.lifetime[0] >= liveNow[0]
+            ? Math.min(lifeN, Math.max(0, fmtRecTiers.lifetime[1] - liveNow[1]))
+            : fmtRecTiers.lifetime[1];
+        return {
+          tiers: {
+            now: liveNow,
+            lifetime: [lifeN, lifeH] as const,
+            ...(fmtRecTiers.recent ? { recent: fmtRecTiers.recent } : {}),
+            ...ownTier,
+          },
+          layer: 'row',
+        };
+      }
+      return {
+        tiers: {
+          lifetime: fmtRecTiers.lifetime,
+          ...(fmtRecTiers.recent ? { recent: fmtRecTiers.recent } : {}),
+          ...ownTier,
+        },
+        layer: 'row',
+      };
+    }
+  }
   if (!family || !o) return fallbackFromRecord();
   if (kind === 'bigBetShare') {
     const polarity = hudBigBetShareCounts(opponentId, family, atMs);
@@ -486,6 +595,29 @@ export interface DecisionOpponentKnowledge extends OpponentKnowledgeRead {
   readonly lifetimeLayer: KnowledgeLifetimeLayer;
 }
 
+function defaultHoldemFormatPriorOf(statId: string): number | null {
+  const isCash = statId.startsWith('holdem.cash.');
+  const isTourney = statId.startsWith('holdem.tournament.');
+  if (!isCash && !isTourney) return null;
+  const kind = statId.split('.')[2];
+  switch (kind) {
+    case 'vpip':
+      return isTourney ? 27 / 100 : 40 / 100;
+    case 'preflopRaise':
+      return isTourney ? 14 / 100 : 16 / 100;
+    case 'threeBet':
+      return isTourney ? 7 / 100 : 6 / 100;
+    case 'foldToBet':
+      return isTourney ? 46 / 100 : 44 / 100;
+    case 'raiseVsSmallBet':
+      return isTourney ? 11 / 100 : 12 / 100;
+    case 'betWhenCheckedTo':
+      return isTourney ? 34 / 100 : 36 / 100;
+    default:
+      return null;
+  }
+}
+
 /**
  * THE call a consumer makes. Null when the statistic is not declared or no usable prior was given (the consumer then
  * keeps what it did before). `prior` is the population rate of the statistic for this game, format and stake.
@@ -505,14 +637,22 @@ export function decisionOpponentKnowledge(
     const kind = opponentKnowledgeKind(statId);
     if (!kind || typeof opponentId !== 'string' || opponentId.length === 0 || !opts) return null;
     const resolvedPrior =
-      opts.prior !== undefined ? opts.prior : opponentKnowledgePeoplePrior(statId);
+      opts.prior !== undefined
+        ? opts.prior
+        : (opponentKnowledgePeoplePrior(statId) ?? defaultHoldemFormatPriorOf(statId));
     if (resolvedPrior === null) return null;
+    const requiredNlhMode: 'cash' | 'tournament' | null = statId.startsWith('holdem.cash.')
+      ? 'cash'
+      : statId.startsWith('holdem.tournament.')
+        ? 'tournament'
+        : null;
     const { tiers, layer } = decisionKnowledgeTiers(
       opponentId,
       kind,
       opts.atMs,
       opts.own,
-      opts.platform
+      opts.platform,
+      requiredNlhMode
     );
     const read = opponentKnowledge(statId, tiers, resolvedPrior);
     if (!read) return null;
@@ -531,4 +671,370 @@ export function decisionOpponentKnowledge(
   } catch {
     return null;
   }
+}
+
+const NLH_FAST_COUNTER_KEYS: readonly (keyof ExploitCounters)[] = [
+  'fHands',
+  'fPfr',
+  'fRfiOpp',
+  'fRfi',
+  'fThreeBetOpp',
+  'fThreeBet',
+  'fBetCheckedToOpp',
+  'fBetCheckedTo',
+  'fFoldToBetOpp',
+  'fFoldToBet',
+  'fRiverCallOpp',
+  'fRiverCall',
+];
+
+function shrinkRateWithK12(opps: number, hits: number, anchor: number): number {
+  const n = Number.isFinite(opps) && opps > 0 ? opps : 0;
+  const h = Number.isFinite(hits) && hits > 0 ? Math.min(n, hits) : 0;
+  return (h + NLH_SHARED_SHRINK_K * anchor) / (n + NLH_SHARED_SHRINK_K);
+}
+
+function nlhFormatAnchorsOf(mode: 'cash' | 'tournament'): {
+  readonly vpip: number;
+  readonly pfr: number;
+  readonly rfi: number;
+  readonly threeBet: number;
+  readonly foldTo3Bet: number;
+  readonly betCheckedTo: number;
+  readonly foldToBet: number;
+  readonly riverCall: number;
+} {
+  const prefix = mode === 'tournament' ? 'holdem.tournament' : 'holdem.cash';
+  const vpip =
+    opponentKnowledgePeoplePrior(`${prefix}.vpip`) ?? (mode === 'tournament' ? 27 / 100 : 40 / 100);
+  const pfr =
+    opponentKnowledgePeoplePrior(`${prefix}.preflopRaise`) ??
+    (mode === 'tournament' ? 14 / 100 : 16 / 100);
+  const threeBet =
+    opponentKnowledgePeoplePrior(`${prefix}.threeBet`) ??
+    (mode === 'tournament' ? 7 / 100 : 6 / 100);
+  const betCheckedTo =
+    opponentKnowledgePeoplePrior(`${prefix}.betWhenCheckedTo`) ??
+    (mode === 'tournament' ? 34 / 100 : 36 / 100);
+  const foldToBet =
+    opponentKnowledgePeoplePrior(`${prefix}.foldToBet`) ??
+    (mode === 'tournament' ? 46 / 100 : 44 / 100);
+  return {
+    vpip,
+    pfr,
+    rfi: Math.min(60 / 100, pfr * 1.15),
+    threeBet,
+    foldTo3Bet: mode === 'tournament' ? 54 / 100 : 55 / 100,
+    betCheckedTo,
+    foldToBet,
+    riverCall: Math.max(20 / 100, 1 - foldToBet),
+  };
+}
+
+interface NlhFormatSharedRawCounts {
+  readonly totalDeals: number;
+  readonly postAlreadyShrunk?: boolean;
+  readonly vpip: readonly [number, number];
+  readonly pfr: readonly [number, number];
+  readonly rfi: readonly [number, number];
+  readonly threeBet: readonly [number, number];
+  readonly foldTo3Bet: readonly [number, number];
+  readonly betCheckedTo: readonly [number, number];
+  readonly foldToBet: readonly [number, number];
+  readonly riverCall: readonly [number, number];
+}
+
+function readNlhFormatSharedRawCounts(
+  opponentId: string,
+  mode: 'cash' | 'tournament'
+): NlhFormatSharedRawCounts | null {
+  if (typeof opponentId !== 'string' || opponentId.length === 0) return null;
+  const ctx = decisionRecordContext();
+  const hudFamily = decisionHudFamily();
+  const hasNlhHud = hudFamily === 'nlh' && Boolean(decisionHudOpponent(opponentId, 'nlh'));
+
+  if (ctx && ctx.family === 'nlh' && ctx.mode === mode) {
+    const rec = decisionRecordOf(opponentId);
+    const pf = decisionRecordPfOf(opponentId);
+    const m = pf?.m ?? null;
+    const formatDeals =
+      pf !== undefined
+        ? m
+          ? m.open + m.faced
+          : 0
+        : Math.max(rec?.vpip?.n?.[0] ?? 0, rec?.pfr?.n?.[0] ?? 0);
+    if (formatDeals >= NLH_FORMAT_RECORD_MIN_HANDS || (formatDeals > 0 && !hasNlhHud)) {
+      const pairFromStat = (sr: RecordStatRead | undefined): [number, number] => {
+        const opps = sr?.post?.[1] ?? 0;
+        const hits = sr?.post?.[0] ?? 0;
+        if (!(Number.isFinite(opps) && opps > 0 && Number.isFinite(hits))) return [0, 0];
+        return [opps, Math.min(opps, Math.max(0, hits))];
+      };
+      const vpipPair: [number, number] =
+        m && m.open + m.faced > 0
+          ? [
+              m.open + m.faced,
+              Math.min(
+                m.open + m.faced,
+                Math.max(0, m.openRaises + m.limps + m.reRaises + m.coldCalls)
+              ),
+            ]
+          : pairFromStat(rec?.vpip);
+      const pfrPair: [number, number] =
+        m && m.open + m.faced > 0
+          ? [m.open + m.faced, Math.min(m.open + m.faced, Math.max(0, m.openRaises + m.reRaises))]
+          : pairFromStat(rec?.pfr);
+      const rfiPair: [number, number] =
+        m && m.open > 0
+          ? [m.open, Math.min(m.open, Math.max(0, m.openRaises))]
+          : pairFromStat(rec?.rfi);
+      const threeBetPair: [number, number] =
+        m && m.faced > 0
+          ? [m.faced, Math.min(m.faced, Math.max(0, m.reRaises))]
+          : pairFromStat(rec?.threeBet);
+      const foldToBetPair = pairFromStat(rec?.foldToBet);
+      const rawRiverCallPair = pairFromStat(rec?.riverCall);
+      // OpponentRecordConstants has K.riverCall = 645.32 (nearly frozen at population mean), whereas
+      // rec.foldToBet (K = 37.88) carries the opponent's actual format-matched postflop fold deviation.
+      const riverCallPair: [number, number] =
+        foldToBetPair[0] > 0
+          ? [foldToBetPair[0], Math.max(0, foldToBetPair[0] - foldToBetPair[1])]
+          : rawRiverCallPair;
+      const dealsCount = Math.max(vpipPair[0], pfrPair[0], formatDeals);
+      if (dealsCount > 0) {
+        return {
+          totalDeals: dealsCount,
+          postAlreadyShrunk: true,
+          vpip: vpipPair[0] > 0 ? vpipPair : [dealsCount, 0],
+          pfr: pfrPair[0] > 0 ? pfrPair : [dealsCount, 0],
+          rfi: rfiPair,
+          threeBet: threeBetPair,
+          foldTo3Bet: pairFromStat(rec?.foldTo3Bet),
+          betCheckedTo: pairFromStat(rec?.betCheckedTo),
+          foldToBet: foldToBetPair,
+          riverCall: riverCallPair,
+        };
+      }
+    }
+  }
+
+  if (!hasNlhHud) return null;
+  const eff = decisionHudCounts(opponentId, 'nlh');
+  const hudOpp = decisionHudOpponent(opponentId, 'nlh');
+  if (!eff && !hudOpp) return null;
+  const c = (k: string): [number, number] => {
+    if (k.startsWith('pf.')) {
+      const ex = preflopExact(opponentId, 'nlh', k);
+      if (ex[0] > 0) return ex;
+    }
+    const pair = eff?.[k] ?? hudOpp?.lc?.[k] ?? hudOpp?.eff?.[k];
+    if (!Array.isArray(pair) || !(pair[0] > 0)) return [0, 0];
+    return [pair[0], Math.min(pair[0], Math.max(0, pair[1]))];
+  };
+  const sumHud = (ks: readonly string[]): [number, number] => {
+    let n = 0;
+    let h = 0;
+    for (const k of ks) {
+      const p = c(k);
+      n += p[0];
+      h += p[1];
+    }
+    return [n, h];
+  };
+  const vpip = c('pf.vpip');
+  const pfr = c('pf.pfr');
+  const open = c('pf.open');
+  const dealsCount = Math.max(vpip[0], pfr[0], open[0]);
+  if (!(dealsCount > 0)) return null;
+  const rFold = sumHud(['r.fb.sm.hu', 'r.fb.sm.mw', 'r.fb.bg.hu', 'r.fb.bg.mw']);
+  const rCallDirect = c('r.cBet');
+  const riverCall: [number, number] =
+    rCallDirect[0] > 0
+      ? rCallDirect
+      : rFold[0] > 0
+        ? [rFold[0], Math.max(0, rFold[0] - rFold[1])]
+        : [0, 0];
+  return {
+    totalDeals: dealsCount,
+    vpip: vpip[0] > 0 ? vpip : [dealsCount, 0],
+    pfr: pfr[0] > 0 ? pfr : [dealsCount, 0],
+    rfi: c('pf.open'),
+    threeBet: c('pf.3bet'),
+    foldTo3Bet: c('pf.f3bet'),
+    betCheckedTo: sumHud([
+      'f.betCk',
+      't.betCk',
+      'r.betCk',
+      ...OPPONENT_KNOWLEDGE_PROFILE_KEYS.betWhenCheckedTo,
+    ]),
+    foldToBet:
+      sumHud(['f.fBet', 't.fBet', 'r.fBet'])[0] > 0
+        ? sumHud(['f.fBet', 't.fBet', 'r.fBet'])
+        : sumHud(OPPONENT_KNOWLEDGE_PROFILE_KEYS.foldToBet),
+    riverCall,
+  };
+}
+
+/**
+ * Hydrates NLH `ExploitCountersWithLong` from the opponent's format-matched shared record (`nlh_cash` vs
+ * `nlh_tournament`, falling back to `opponentHud` only when format-matched `opponentRecord` has thin volume)
+ * on Hand #1..14 using conservative Empirical-Bayes shrinkage (`K = 12`).
+ */
+export function nlhFormatSharedExploitCountersOf(
+  opponentId: string,
+  mode: 'cash' | 'tournament' | null | undefined,
+  inSession?: Partial<ExploitCounters>
+): ExploitCountersWithLong | undefined {
+  if (mode !== 'cash' && mode !== 'tournament') return undefined;
+  const localDeals =
+    inSession && Number.isFinite(inSession.hands) ? Math.max(0, inSession.hands as number) : 0;
+  if (localDeals >= NLH_LOCAL_EXPLOIT_GATE_HANDS) return undefined;
+  const shared = readNlhFormatSharedRawCounts(opponentId, mode);
+  if (!shared || !(shared.totalDeals > localDeals)) return undefined;
+
+  const anchors = nlhFormatAnchorsOf(mode);
+  const scale = Math.min(1, NLH_SHARED_HANDS_CAP / shared.totalDeals);
+  const scaledDeals = shared.totalDeals * scale;
+
+  const shrunkPair = (pair: readonly [number, number], anchor: number): [number, number] => {
+    if (!(pair[0] > 0)) return [0, 0];
+    const pHat = shrinkRateWithK12(pair[0], pair[1], anchor);
+    const effOpps = pair[0] * scale;
+    return [effOpps, effOpps * pHat];
+  };
+
+  const vpipRate = shrinkRateWithK12(shared.vpip[0], shared.vpip[1], anchors.vpip);
+  const pfrRate = shrinkRateWithK12(shared.pfr[0], shared.pfr[1], anchors.pfr);
+  const rfi =
+    shared.rfi[0] > 0
+      ? shrunkPair(shared.rfi, anchors.rfi)
+      : [scaledDeals, scaledDeals * Math.min(1, pfrRate * 1.1)];
+  const three = shrunkPair(shared.threeBet, anchors.threeBet);
+  const f3 = shrunkPair(shared.foldTo3Bet, anchors.foldTo3Bet);
+  const betCk = shrunkPair(shared.betCheckedTo, anchors.betCheckedTo);
+  const fBet = shrunkPair(shared.foldToBet, anchors.foldToBet);
+  const rCall = shrunkPair(shared.riverCall, anchors.riverCall);
+
+  const out: ExploitCountersWithLong = {
+    hands: scaledDeals,
+    vpip: scaledDeals * vpipRate,
+    pfr: scaledDeals * pfrRate,
+    rfiOpp: rfi[0],
+    rfi: rfi[1],
+    threeBetOpp: three[0],
+    threeBet: three[1],
+    foldTo3BetOpp: f3[0],
+    foldTo3Bet: f3[1],
+    betCheckedToOpp: betCk[0],
+    betCheckedTo: betCk[1],
+    foldToBetOpp: fBet[0],
+    foldToBet: fBet[1],
+    riverCallOpp: rCall[0],
+    riverCall: rCall[1],
+    fHands: 0,
+    fPfr: 0,
+    fRfiOpp: 0,
+    fRfi: 0,
+    fThreeBetOpp: 0,
+    fThreeBet: 0,
+    fBetCheckedToOpp: 0,
+    fBetCheckedTo: 0,
+    fFoldToBetOpp: 0,
+    fFoldToBet: 0,
+    fRiverCallOpp: 0,
+    fRiverCall: 0,
+    lHands: scaledDeals,
+    lVpip: scaledDeals * vpipRate,
+    lPfr: scaledDeals * pfrRate,
+  };
+  if (inSession) {
+    for (const k of NLH_FAST_COUNTER_KEYS) {
+      out[k] = Number.isFinite(inSession[k]) ? (inSession[k] as number) : 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the Hold'em `bandFor` lower-bound shift (`deltaLo`) on Hand #1..7
+ * from the opponent's format-matched shared record shrunk with `K = 12`.
+ */
+export function nlhFormatSharedBandDeltaOf(
+  opponentId: string,
+  mode: 'cash' | 'tournament' | null | undefined,
+  line: string
+): number {
+  if (mode !== 'cash' && mode !== 'tournament') return 0;
+  const shared = readNlhFormatSharedRawCounts(opponentId, mode);
+  if (!shared || !(shared.totalDeals > 0)) return 0;
+  const anchors = nlhFormatAnchorsOf(mode);
+  const vpipRate = shrinkRateWithK12(shared.vpip[0], shared.vpip[1], anchors.vpip);
+  const pfrRate = shrinkRateWithK12(shared.pfr[0], shared.pfr[1], anchors.pfr);
+  const conf = Math.min(1, shared.totalDeals / 25);
+  let delta = 0;
+  if (line === 'open' || line === 'threebet' || line === 'fourbet') {
+    if (pfrRate <= 11.5 / 100) delta += (12 / 100) * conf;
+    else if (pfrRate > 30 / 100) delta -= (10 / 100) * conf;
+  }
+  if (line === 'limp' || line === 'call') {
+    if (vpipRate > 50 / 100) delta -= (8 / 100) * conf;
+    else if (vpipRate <= 19 / 100) delta += (8 / 100) * conf;
+  }
+  return delta;
+}
+
+/**
+ * Format-matched shared `foldTo3Bet` posterior (`K = 12`) when local per-Horse `f3bOpps < 8`.
+ */
+export function nlhFormatSharedFoldTo3BetOf(
+  opponentId: string,
+  mode: 'cash' | 'tournament' | null | undefined,
+  ownCounts?: readonly [number, number] | null
+): number | null {
+  if (mode !== 'cash' && mode !== 'tournament') return null;
+  const shared = readNlhFormatSharedRawCounts(opponentId, mode);
+  if (!shared) return null;
+  const shOpps = shared.foldTo3Bet[0];
+  const shFolds = shared.foldTo3Bet[1];
+  const ownOpps = ownCounts && Number.isFinite(ownCounts[0]) && ownCounts[0] > 0 ? ownCounts[0] : 0;
+  const ownFolds =
+    ownOpps > 0 && ownCounts && Number.isFinite(ownCounts[1])
+      ? Math.min(ownOpps, Math.max(0, ownCounts[1]))
+      : 0;
+  const opps = shOpps >= ownOpps ? shOpps : ownOpps;
+  const folds = shOpps >= ownOpps ? shFolds : ownFolds;
+  if (!(opps > 0)) return null;
+  const anchors = nlhFormatAnchorsOf(mode);
+  return shrinkRateWithK12(opps, folds, anchors.foldTo3Bet);
+}
+
+/**
+ * Format-matched shared `riverFoldRate` posterior (`K = 12`) when local per-Horse `riverBetOpps < 8`.
+ */
+export function nlhFormatSharedRiverFoldOf(
+  opponentId: string,
+  mode: 'cash' | 'tournament' | null | undefined,
+  ownCounts?: readonly [number, number] | null
+): number | null {
+  if (mode !== 'cash' && mode !== 'tournament') return null;
+  const shared = readNlhFormatSharedRawCounts(opponentId, mode);
+  if (!shared) return null;
+  const shOpps = shared.riverCall[0];
+  const shFolds = Math.max(0, shOpps - shared.riverCall[1]);
+  const ownOpps = ownCounts && Number.isFinite(ownCounts[0]) && ownCounts[0] > 0 ? ownCounts[0] : 0;
+  const ownFolds =
+    ownOpps > 0 && ownCounts && Number.isFinite(ownCounts[1])
+      ? Math.min(ownOpps, Math.max(0, ownCounts[1]))
+      : 0;
+  const useShared = shOpps >= ownOpps;
+  const opps = useShared ? shOpps : ownOpps;
+  const folds = useShared ? shFolds : ownFolds;
+  if (!(opps > 0)) return null;
+  const anchors = nlhFormatAnchorsOf(mode);
+  const priorFold = Math.max(10 / 100, 1 - anchors.riverCall);
+  if (useShared && shared.postAlreadyShrunk === true) {
+    // OpponentRecordRead.post is already shrunk by OPPONENT_RECORD_CONSTANTS.K.riverCall (>= 12); avoid double K=12 dilution.
+    return (folds + 2 * priorFold) / (opps + 2);
+  }
+  return shrinkRateWithK12(opps, folds, priorFold);
 }
