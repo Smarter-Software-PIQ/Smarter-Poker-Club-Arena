@@ -4,9 +4,8 @@
  * ═══════════════════════════════════════════════════════════════════════════
  *
  * Pins the permanent root-cause client fixes landed in Wave 5A:
- *   1. AchievementTriggerService awaits whenActionLaneClear() and passes the
- *      fetched per-club player_stats row into updateUserStats() (no duplicate
- *      SELECT); AchievementService caches unlocked/lastProgress per user
+ *   1. AchievementTriggerService awaits whenActionLaneClear() and reads
+ *      player_stats once a hand, writing nothing to it (2027-01-02); AchievementService caches unlocked/lastProgress per user
  *      (max 256) and removes the zero-increment call from checkHandsPlayed().
  *   2. TablePage hole-card recovery skips the guaranteed-early t=0ms query on
  *      HAND_STARTED while keeping immediate mount recovery, deletes the leaked
@@ -36,10 +35,10 @@ describe('Wave 5A Client Law: hand-end REST elimination, hole-card recovery, and
     const trigger = read('src/services/AchievementTriggerService.ts');
     expect(trigger).toContain("from '../lib/actionLane'");
     expect(trigger).toContain('await whenActionLaneClear();');
-    expect(trigger).toContain(
-      "select('club_id, hands_played, tournaments_played, tournaments_won')"
-    );
-    expect(trigger).toContain('prefetchedExisting?:');
+    // One read of player_stats a hand, and no write at all (2027-01-02).
+    expect(trigger.match(/from\('player_stats'\)/g)).toHaveLength(1);
+    expect(trigger).toContain("select('hands_played, hands_dealt')");
+    expect(trigger).not.toContain('upsert(');
 
     const service = read('src/services/AchievementService.ts');
     expect(service).toContain('MAX_SESSION_CACHE_USERS = 256');

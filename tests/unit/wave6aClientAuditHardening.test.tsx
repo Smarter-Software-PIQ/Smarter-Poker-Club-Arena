@@ -1022,8 +1022,7 @@ describe('Wave 6A behavioral hardening', () => {
     });
 
     it('AchievementTriggerService serializes concurrent per-user onHandComplete calls, advances real wins, and guards friend challenge rejection', async () => {
-      let persistedHands = 10;
-      const upsertValues: number[] = [];
+      const statsWrites: unknown[] = [];
       const winProgressSent: number[] = [];
 
       fx.fromHandler.mockImplementation((table: string) => {
@@ -1047,10 +1046,7 @@ describe('Wave 6A behavioral hardening', () => {
             select: () => chain,
             eq: () => chain,
             upsert: async (payload: any) => {
-              // Yield a microtask to expose any concurrent read-modify-write race.
-              await Promise.resolve();
-              persistedHands = payload.hands_played;
-              upsertValues.push(payload.hands_played);
+              statsWrites.push(payload);
               return { error: null };
             },
             then: (resolve: any) =>
@@ -1058,9 +1054,8 @@ describe('Wave 6A behavioral hardening', () => {
                 data: [
                   {
                     club_id: 'club-q',
-                    hands_played: persistedHands,
-                    tournaments_played: 0,
-                    tournaments_won: 0,
+                    hands_played: 10,
+                    hands_dealt: 10,
                   },
                 ],
                 error: null,
@@ -1090,18 +1085,16 @@ describe('Wave 6A behavioral hardening', () => {
           won: true,
           potSize: 100,
           showdown: true,
-          clubId: 'club-q',
         }),
         achievementTriggerService.onHandComplete('u-multi', {
           won: true,
           potSize: 200,
           showdown: true,
-          clubId: 'club-q',
         }),
       ]);
 
-      // Serialized queue prevents lost update: 10 -> 11 -> 12 (never 11, 11!).
-      expect(upsertValues).toEqual([11, 12]);
+      // The server counts the hands; the page writes none (2027-01-02).
+      expect(statsWrites).toEqual([]);
       // Real cumulative wins advanced 9 -> 10 (unlocking wins_10 on hand 1!) and cached to 11.
       expect(winProgressSent).toEqual([10]);
       expect(r1.triggeredAchievements.map((a) => a.id)).toContain('wins_10');
