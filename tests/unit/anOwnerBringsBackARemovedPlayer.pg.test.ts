@@ -16,8 +16,8 @@ const MIGRATION = readFileSync(
   'utf8'
 );
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const [OWNER, AGENT, CLUB, PAT, BANNED, LEFT, BUSY, STAYED, CLOSED] = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9,
+const [OWNER, AGENT, CLUB, PAT, BANNED, LEFT, BUSY, STAYED, CLOSED, GONE] = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
 ].map(id);
 
 const SCHEMA = String.raw`
@@ -28,6 +28,7 @@ const SCHEMA = String.raw`
   CREATE FUNCTION public.fn_caller_session_is_live() RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT coalesce(current_setting('app.signed_out', true), '') <> 'yes' $$;
   CREATE TABLE public.clubs(id uuid PRIMARY KEY, owner_id uuid, lifecycle_status text DEFAULT 'active');
+  CREATE TABLE public.profiles(id uuid PRIMARY KEY, status text);
   CREATE TABLE public.club_members(club_id uuid, user_id uuid, role text DEFAULT 'player', status text, is_active boolean,
     agent_id uuid, nickname text, notes text, player_rakeback_pct numeric, joined_at timestamptz DEFAULT '2026-09-01',
     membership_lifecycle_status text DEFAULT 'active', departed_at timestamptz, departed_by uuid, departure_reason text,
@@ -50,12 +51,14 @@ const SCHEMA = String.raw`
        AND coalesce(current_setting('app.club_membership_lifecycle_write', true), '') NOT IN ('depart', 'rejoin') THEN
       RAISE EXCEPTION 'MEMBERSHIP_DEPARTED'; END IF; RETURN NEW; END $$;
   CREATE TRIGGER guard BEFORE UPDATE ON public.club_members FOR EACH ROW EXECUTE FUNCTION guard();
+  INSERT INTO profiles VALUES ('${PAT}', 'active'), ('${GONE}', 'deleted');
   INSERT INTO clubs VALUES ('${CLUB}', '${OWNER}', 'active'), ('${CLOSED}', '${OWNER}', 'retired');
   INSERT INTO club_members(club_id, user_id, status, is_active, agent_id, nickname, notes, player_rakeback_pct,
       membership_lifecycle_status, departed_at, departed_by, departure_reason)
     SELECT c::uuid, u::uuid, 'suspended', false, '${AGENT}', 'Patty', 'Pays On Fridays', 0.15, 'departed', now(), '${OWNER}', why
       FROM (VALUES ('${CLUB}', '${PAT}', 'Removed By Club Staff'), ('${CLUB}', '${BANNED}', 'Removed By Club Staff'),
-        ('${CLUB}', '${BUSY}', 'Removed By Club Staff'), ('${CLUB}', '${LEFT}', 'Account Deleted'),
+        -- Removed by staff, and closed his whole account afterwards: the reason stays as it was.
+        ('${CLUB}', '${GONE}', 'Removed By Club Staff'), ('${CLUB}', '${BUSY}', 'Removed By Club Staff'), ('${CLUB}', '${LEFT}', 'Account Deleted'),
         ('${CLOSED}', '${PAT}', 'Removed By Club Staff')) v(c, u, why);
   INSERT INTO club_members(club_id, user_id, status, is_active) VALUES ('${CLUB}', '${STAYED}', 'active', true);
   INSERT INTO audit_trail(action, target_id, club_id, before_state, created_at) VALUES
@@ -86,6 +89,7 @@ it(
       const refusals: [object, RegExp][] = [
         [back(PAT, { as: STAYED }), /Only Club Staff/],
         [back(LEFT), /Left By Themselves/],
+        [back(GONE), /Closed Their Account/],
         [back(BUSY), /As Many Clubs/],
         [back(AGENT), /Never A Member/],
         [back(PAT, { club: CLOSED }), /Is Closed/],
@@ -96,6 +100,7 @@ it(
       }
       expect(() => back(PAT, { set: "SET app.signed_out = 'yes';" })).toThrow(/SESSION_REVOKED/);
       expect(row(PAT).membership_lifecycle_status).toBe('departed');
+      expect(row(GONE).membership_lifecycle_status).toBe('departed');
 
       const before = row(PAT);
       expect(back(PAT)).toMatchObject({ success: true, already_back: false, role: 'player' });

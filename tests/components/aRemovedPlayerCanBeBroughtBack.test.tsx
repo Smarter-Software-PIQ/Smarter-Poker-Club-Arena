@@ -28,7 +28,10 @@ vi.mock('../../src/lib/supabase', () => {
         error: null,
       };
     }
-    return { data: [{ id: 'member-1', username: 'River Rat', avatar_url: '' }], error: null };
+    return {
+      data: [{ id: 'member-1', username: 'rr_1987', alias: 'River Rat', avatar_url: '' }],
+      error: null,
+    };
   };
   const chainFor = (table: string) => {
     const chain: Record<string, unknown> = {};

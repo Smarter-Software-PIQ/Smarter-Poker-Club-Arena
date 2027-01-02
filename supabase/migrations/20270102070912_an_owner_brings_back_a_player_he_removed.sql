@@ -77,6 +77,11 @@ BEGIN
   IF v_target.departure_reason IS DISTINCT FROM 'Removed By Club Staff' THEN
     RETURN jsonb_build_object('success', false, 'error', 'This Player Left By Themselves. They Can Join The Club Again.');
   END IF;
+  -- Closing an account (fn_close_account and the staff deletion) leaves the reason of a membership that had
+  -- already ended, so it is asked of the account. Both take the club's lock above first.
+  IF EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = p_user_id AND p.status = 'deleted') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'This Player Closed Their Account And Cannot Be Brought Back');
+  END IF;
   IF public.fn_club_membership_count(p_user_id, p_club_id) >= public.fn_club_membership_cap() THEN
     RETURN jsonb_build_object('success', false, 'error', 'This Player Is Already In As Many Clubs As One Player May Join');
   END IF;
