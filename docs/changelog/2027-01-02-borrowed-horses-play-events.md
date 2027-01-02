@@ -10,4 +10,4 @@
 
 A second one: a Horse still in its chair was passed over when chips that had met a busy bank were collected. They are looked for by name now.
 
-**How it stays so.** `scripts/ci/test-borrowed-horses-in-events-on-production-schema.py` plays ten cases with production's own registration, launch, payout, refund and cancellation functions: every way in, every way out, both limits, a bank held by somebody else, and who may go where. It runs on every change to a migration that names Horses. The law `a-club-outside-a-union-borrows-horses` holds the parts that sit in shared functions.
+**How it stays so.** `scripts/ci/test-borrowed-horses-in-events-on-production-schema.py` plays twelve cases with production's own registration, launch, payout, refund and cancellation functions: every way in, every way out, both limits, a bank held by somebody else, who may go where, a cash visit after an event, and a prize paid after the Horse is out, counted once in every figure the owner reads. It runs on every change to a migration that names Horses. The law `a-club-outside-a-union-borrows-horses` holds the parts that sit in shared functions.
