@@ -154,14 +154,17 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   const pills = measure('.pot-display');
   const headsUp =
     window.innerWidth > 640 && !!scaler.closest(".table-page--short-match[data-seats='2']");
-  const pot = protectPot
-    ? pills
-    : pills.map((pill) => ({
-        left: pill.left + pill.height / 4,
-        top: pill.top + pill.height / 4,
-        width: pill.width - pill.height / 2,
-        height: pill.height / 2,
-      }));
+  const inPill = (by: number) =>
+    pills.map((pill) => ({
+      left: pill.left + by * pill.height,
+      top: pill.top + by * pill.height,
+      width: pill.width - 2 * by * pill.height,
+      height: pill.height * (1 - 2 * by),
+    }));
+  const potCore = protectPot ? pills : inPill(1 / 4);
+  // A bet's total is its bottom line (2027-01-01), so the pill's rim hides it
+  // where it used to hide only the foot of a tower.
+  const potRim = protectPot ? pills : inPill(1 / 24);
   // The dealer gives way to other seats, but the hero must avoid it.
   const heroButton = phone ? measure('.dealer-button') : [];
   const chairs = Array.from(scaler.querySelectorAll('.seat-wrapper')).flatMap((chair) => {
@@ -192,6 +195,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   // Stacks first: a puck goes where its stack is not.
   for (const bet of [...all.filter((b) => !isPuck(b)), ...all.filter(isPuck)]) {
     const puck = isPuck(bet);
+    const pot = puck ? potCore : potRim;
     const staysInside =
       felt?.width && (observer || sixRail || puck)
         ? (candidate: CardBox) =>
@@ -200,7 +204,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
           ? onCompactFelt
           : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
-    const sliver = phone && !puck ? 4 * scale : 0.5;
+    const sliver = phone && !puck ? 4 * scale : desktop ? 0 : 0.5;
     const ownerMargin = phone && (touch || window.innerWidth <= 480) ? 0.5 : sliver;
     const seat = bet.closest('.seat');
     const button = seat?.classList.contains('seat--hero') ? heroButton : [];
@@ -236,15 +240,16 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
+    // A replay is neither a phone table nor the desktop one; its totals are read too.
     const guardAmount =
-      protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
+      protectPot || !phone || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box
         : guardAmount
           ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
           : null;
-    const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
+    const underPot = !!figure && pot.some((pill) => meet(figure, pill, desktop ? 0 : 0.5));
     const from = (body: CardBox) => {
       const a = boxCentre(box);
       const b = boxCentre(body);
@@ -309,6 +314,24 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const short = (to: CardBox) =>
       to !== box && Math.hypot(to.left - box.left, to.top - box.top) <= box.height * 1.5;
     let spot = nearest([...others, ...button]);
+    // A wider total ("120" read as "60 BB") can touch a plate by a few pixels.
+    // A phone's landed stack gives those pixels, it never changes sides for them.
+    if (phone && !puck && !short(spot)) {
+      const beside = clearSpot(
+        box,
+        [[...others, ...button, ...plates, ...(guardAmount ? pot : [])]],
+        phoneRailBounds(scaler, canvas),
+        scale / 2,
+        owner,
+        rivals,
+        staysInside
+      );
+      if (
+        beside !== box &&
+        Math.hypot(beside.left - box.left, beside.top - box.top) <= box.height / 3
+      )
+        spot = beside;
+    }
     // A bet does not cross the felt to spare the button: that one gives way.
     if (button.length && !short(spot)) {
       const wrong =

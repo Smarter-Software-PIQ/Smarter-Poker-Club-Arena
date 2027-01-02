@@ -644,8 +644,12 @@
 /* Compact = in front of a seat. It gets a shorter tower (fewer discs, set by
    the caller's maxTotal) and no denomination text - NOT a smaller chip. Dan
    2026-08-24: "all chips should be the same size." */
-.cp--compact {
-  gap: 3px;
+/* The total prints UNDER the chips, never beside them (Dan, 2027-01-01: "PUT
+   THE TOTAL OF ANY CHIP BET UNDER THE CHIPS, NOT TO THE RIGHT"). Every seat's
+   bet, every screen; no seat side or breakpoint turns it back into a row. */
+.chip-physics.cp--compact {
+  flex-direction: column;
+  gap: 0;
 }
 
 /* No denomination text on a 13px seat chip. Dan's ladder is a COLOUR system —
@@ -658,6 +662,7 @@
 
 .cp--compact .cp-amount {
   font-size: 0.6rem;
+  line-height: 1;
 }
 
 /* =================================================================================
