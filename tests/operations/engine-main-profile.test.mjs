@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
-import { summarize, profileTarget, failureReason, collectOwnedInspector, isEngineProcess, health } from '../../scripts/ci/profile-engine-main-thread.mjs';
+import { summarize, profileTarget, failureReason, collectOwnedInspector, isEngineProcess, health, main, ENGINE_START_ARGS } from '../../scripts/ci/profile-engine-main-thread.mjs';
 
 async function target(t) {
   // Keep the fixture witness out of the timers' optimized/inlined frames.
@@ -97,6 +97,24 @@ test('a late health answer is asked again, a wrong engine never is',async()=>{
   asked=0;
   await assert.rejects(health('b'.repeat(40),{ask:late(0)}),/engine_identity_refused/);
   assert.equal(asked,1);
+});
+
+test('a sample is refused before the inspector opens while any hand is in play',async()=>{
+  const sha='a'.repeat(40);
+  const run=(handsInFlightTotal)=>{
+    let opened=0;
+    const body={version:'aaaaaaaa',releaseSha:sha,status:'ok',instanceId:'i',uptime:9,maintenance:{active:false,phase:'idle'},handsInFlightTotal};
+    return main(sha,{
+      cmdline:()=>['node',...ENGINE_START_ARGS].join('\0'),
+      ask:async()=>({ok:true,json:async()=>body}),
+      collect:async()=>{opened++;throw new Error('opened');},
+    }).then(()=>({opened}),(error)=>({opened,reason:failureReason(error),message:error.message}));
+  };
+  // December 31, 2026, 8 to 9 PM: four samples stopped every table for 3.5 to 4 s each.
+  assert.deepEqual(await run(61),{opened:0,reason:'hands_in_progress',message:'hands_in_progress'});
+  // An engine that does not say is not an idle one.
+  assert.deepEqual(await run(undefined),{opened:0,reason:'hands_in_progress',message:'hands_in_progress'});
+  assert.equal((await run(0)).opened,1);
 });
 
 test('time under a function is counted once per sample, through recursion',()=>{
