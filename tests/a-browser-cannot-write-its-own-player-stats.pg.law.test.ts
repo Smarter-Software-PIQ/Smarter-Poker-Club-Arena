@@ -22,6 +22,7 @@ import {
 
 const DIR = resolve(__dirname, '../supabase/migrations');
 const CLOSE = '20270102172146_the_browser_writes_no_player_stats_row.sql';
+const POLICY = '20270102175215_no_row_policy_offers_a_player_a_write_on_player_stats.sql';
 const read = (file: string) => readFileSync(join(DIR, file), 'utf8');
 const strip = (sql: string) => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*$/gm, '');
 const MIGRATION = read(CLOSE);
@@ -57,6 +58,24 @@ describe('LAW: no later migration gives a browser role a write on player_stats',
   });
 });
 
+describe('LAW: the app writes no player_stats', () => {
+  const src = resolve(__dirname, '../src');
+  const writes = /from\(\s*['"]player_stats['"]\s*\)\s*\.(?:insert|update|upsert|delete)\s*\(/;
+
+  it('knows a write when it sees one', () => {
+    expect(writes.test("supabase\n  .from('player_stats')\n  .upsert({})")).toBe(true);
+    expect(writes.test("supabase.from('player_stats').select('club_id')")).toBe(false);
+  });
+
+  it('and no source file does', () => {
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) =>
+      /\.(?:ts|tsx|mjs|js)$/.test(file)
+    );
+    expect(files.length).toBeGreaterThan(1_000);
+    expect(files.filter((file) => writes.test(readFileSync(join(src, file), 'utf8')))).toEqual([]);
+  });
+});
+
 const PG_BIN = postgresBin();
 const PLAYER = '00000000-0000-0000-0000-00000000000a';
 const OTHER = '00000000-0000-0000-0000-00000000000b';
@@ -82,6 +101,7 @@ alter table player_stats enable row level security;
 grant select, insert, update, delete on player_stats to authenticated;
 grant insert, update, delete on player_stats to anon;
 grant all on player_stats to service_role;
+create policy agent_member_boundary on player_stats for select to authenticated using (user_id = (select auth.uid()));
 create policy player_stats_self on player_stats to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create table rake_records(id uuid, created_at timestamptz, is_tournament bool, tournament_id uuid);
 create table accounting_tournament_fee_sources(rake_record_id uuid, player_id uuid, club_id uuid, charged_at timestamptz);
@@ -186,6 +206,17 @@ maybeDescribe('LAW: an ordinary signed-in player cannot change their own player_
         `begin; set local role authenticated; set local test.uid = '${PLAYER}'; select total_winnings from player_stats; rollback;`
       )
     ).toBe('50');
+  });
+
+  it('keeps the read, and refuses a write a later grant would allow, once the row policy is gone', () => {
+    psql(read(POLICY));
+    const own = `begin; grant insert, update, delete on player_stats to authenticated;
+      set local role authenticated; set local test.uid = '${PLAYER}';`;
+    expect(psql(`${own} select total_winnings from player_stats; rollback;`)).toBe('50');
+    expect(
+      psql(`${own} with w as (${WRITES.winnings} returning 1) select count(*) from w; rollback;`)
+    ).toBe('0');
+    expect(() => psql(`${own} ${WRITES.newRow}; rollback;`)).toThrow(/row-level security/);
   });
 
   it('still lets the server write: as the service role, and through its own writer', () => {
