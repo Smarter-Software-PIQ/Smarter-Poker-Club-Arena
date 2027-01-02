@@ -2455,7 +2455,7 @@ export default function CreateTournamentModal({
                 </div>
                 {startOutsideDailyHours && (
                   <p
-                    className={styles.hint}
+                    className={styles.helperText}
                     role="alert"
                     style={{ color: '#f59e0b', marginTop: 6 }}
                   >
