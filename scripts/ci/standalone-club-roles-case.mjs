@@ -9,6 +9,7 @@
 //   admin     pays an agent from the bank; holds no player wallet; cannot make a
 //             co-owner or close the club
 //   player    runs nothing
+//   removed   a player the owner removed is gone, and back in one call as he was
 //
 // The owner gives every role, and putRolesBack ends every run with the players
 // as players again and nothing in an agent wallet. It is also what puts right a
@@ -102,12 +103,69 @@ async function send({ rpc, clubId }, token, userId, amount, source, destination)
   return { status: answer.status, body: answer.body?.results?.[0] ?? answer.body };
 }
 
+const bringBack = ({ rpc, clubId, owner }, userId) =>
+  rpc(owner.token, 'fn_bring_back_club_member', { p_club_id: clubId, p_user_id: userId });
+
+/**
+ * The owner removes a player by mistake and brings him back. He is removed only with an empty wallet,
+ * so his chips wait in the bank meanwhile, and are given back whatever happened in between.
+ */
+export async function removeAndBringBack({ svc, rpc, clubId, owner, player, step }) {
+  const club = { svc, rpc, clubId, owner };
+  const read = async () => (await readStaff({ svc, clubId, players: [player] }))[0];
+  const before = await read();
+  const chips = Number(before.wallet);
+  if (cents(chips) > 0) {
+    const taken = await claimBack(club, owner.token, player.userId, chips, 'player_wallet');
+    if (taken.body?.success !== true)
+      throw Error(`the player's chips were not returned: ${JSON.stringify(why(taken))}`);
+  }
+  try {
+    const removed = await rpc(owner.token, 'fn_remove_settled_club_member', {
+      p_club_id: clubId,
+      p_user_id: player.userId,
+    });
+    const away = await read();
+    step('roles: the owner removed a player', removed.body?.success === true && away.gone, {
+      removed: why(removed),
+      away,
+    });
+    if (!away.gone) return;
+    const back = await bringBack(club, player.userId);
+    const after = await read();
+    step(
+      'roles: the owner brought him back with his role, agent, name and joining date',
+      back.body?.success === true &&
+        !after.gone &&
+        JSON.stringify(after.kept) === JSON.stringify(before.kept),
+      { back: why(back), before, after }
+    );
+  } finally {
+    if (cents(chips) > 0) {
+      const given = await send(
+        club,
+        owner.token,
+        player.userId,
+        chips,
+        'club_bank',
+        'player_wallet'
+      );
+      const after = await read();
+      step(
+        "roles: the removed player's own chips were given back",
+        given.body?.success === true && cents(after.wallet) === cents(chips),
+        { given: why(given), after, chips }
+      );
+    }
+  }
+}
+
 async function readStaff({ svc, clubId, players }) {
   const ids = players.map(({ userId }) => userId).join(',');
   const [members, wallets] = [
     rowsOf(
       await svc(
-        `club_members?club_id=eq.${clubId}&user_id=in.(${ids})&select=user_id,role,agent_id,chip_balance`
+        `club_members?club_id=eq.${clubId}&user_id=in.(${ids})&select=user_id,role,agent_id,chip_balance,status,nickname,joined_at,membership_lifecycle_status`
       ),
       'the members'
     ),
@@ -125,6 +183,9 @@ async function readStaff({ svc, clubId, players }) {
       userId,
       role: member?.role ?? null,
       upline: member?.agent_id ?? null,
+      gone: member?.membership_lifecycle_status === 'departed',
+      // What a removal and a return must leave exactly as it was.
+      kept: [member?.role, member?.agent_id, member?.status, member?.nickname, member?.joined_at],
       wallet: member?.chip_balance ?? 0,
       float: agent?.agent_wallet_balance ?? 0,
     };
@@ -135,6 +196,7 @@ async function readStaff({ svc, clubId, players }) {
 export const rolesAreBack = (people, ownerId) =>
   people.every(
     (one) =>
+      !one.gone &&
       (one.role === null || one.role === 'player') &&
       !(cents(one.float) > 0) &&
       (one.upline === null || one.upline === ownerId)
@@ -149,6 +211,11 @@ export async function putRolesBack({ svc, rpc, clubId, owner, players, note }) {
   const club = { svc, rpc, clubId, owner };
   let people = await readStaff({ svc, clubId, players });
   if (rolesAreBack(people, owner.userId)) return;
+  for (const { userId, gone } of people) {
+    if (!gone) continue;
+    const answer = await bringBack(club, userId);
+    note(`bring back ${userId}`, answer.body?.success === true, why(answer));
+  }
   for (const { userId, upline } of people) {
     if (upline === null || upline === owner.userId) continue;
     const answer = await rpc(owner.token, 'fn_assign_player_to_agent', {
@@ -395,6 +462,11 @@ export async function runStandaloneRoleCases({
         }
       }
     });
+
+    // C has never been an agent: the club keeps an agent's record, and refuses to remove him.
+    await part('roles: removed player', () =>
+      removeAndBringBack({ svc, rpc, clubId, owner, player: C, step })
+    );
   } finally {
     await restore();
   }

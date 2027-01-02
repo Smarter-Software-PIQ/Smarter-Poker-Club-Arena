@@ -10,11 +10,16 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   rpc: vi.fn(),
   emit: vi.fn(),
+  share: vi.fn(),
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => h.toast }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: h.emit } }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: { rpc: h.rpc } }));
+vi.mock('../../src/lib/share', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  shareLink: h.share,
+}));
 vi.mock('../../src/services/ClubsService', () => ({
   ClubsService: { checkNameAvailability: h.available, update: h.update },
 }));
@@ -22,6 +27,8 @@ vi.mock('../../src/services/ClubsService', () => ({
 import ClubFirstSteps from '../../src/components/club/ClubFirstSteps';
 import ClubNamePrompt from '../../src/components/club/ClubNamePrompt';
 import { useClubFirstSteps } from '../../src/hooks/useClubFirstSteps';
+import { useClubFirstPlayers } from '../../src/hooks/useClubFirstPlayers';
+import { useOneTapClubInvite } from '../../src/hooks/useOneTapClubInvite';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -126,6 +133,113 @@ describe('the first steps of a new club', () => {
     render(<Steps clubId={null} />);
     expect(h.rpc).not.toHaveBeenCalled();
     expect(title()).toBeNull();
+  });
+});
+
+describe('how the first invites are going', () => {
+  const left = { invited: false, chipsSent: false, gamePlayed: false };
+  const line = (opened: number, joined: number, played: number) => {
+    cleanup();
+    render(<ClubFirstSteps steps={left} players={{ opened, joined, played }} {...go} />);
+    return document.querySelector('.club-owner-start__note')?.textContent ?? null;
+  };
+  it('says opens, joined and played, and never a number it was not given', () => {
+    expect(line(32, 12, 1204)).toBe('Invite Links Opened 32 Times. 12 Joined. 1,204 Have Played.');
+    expect(line(1, 0, 0)).toBe('Invite Links Opened 1 Time. 0 Joined. 0 Have Played.');
+    expect(line(0, 0, 0)).toBeNull();
+    cleanup();
+    render(<ClubFirstSteps steps={left} players={null} {...go} />);
+    expect(document.querySelector('.club-owner-start__note')).toBeNull();
+  });
+
+  function Players({ clubId }: { clubId: string | null }) {
+    const players = useClubFirstPlayers(clubId, 'a');
+    return <p>{players ? JSON.stringify(players) : 'nothing'}</p>;
+  }
+  it('reads the server and shows nothing for a failed or foreign answer', async () => {
+    const data = { clubId: 'club-a', opened: 3, joined: 2, played: 1 };
+    h.rpc.mockResolvedValueOnce({ data, error: null });
+    render(<Players clubId="club-a" />);
+    await screen.findByText('{"opened":3,"joined":2,"played":1}');
+    for (const reply of [
+      { data: null, error: { message: 'no such function' } },
+      { data: { ...data, clubId: 'club-b' }, error: null },
+      { data: { ...data, joined: null }, error: null },
+      { data: { ...data, opened: -1 }, error: null },
+    ]) {
+      cleanup();
+      h.rpc.mockClear();
+      h.rpc.mockResolvedValueOnce(reply);
+      render(<Players clubId="club-a" />);
+      await waitFor(() => expect(h.rpc).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('nothing')).toBeTruthy();
+    }
+    cleanup();
+    h.rpc.mockClear();
+    render(<Players clubId={null} />);
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('inviting in one tap', () => {
+  const openSheet = vi.fn();
+  const say = vi.fn();
+  function Invite({ clubId = 'club-a' }: { clubId?: string | null }) {
+    const invite = useOneTapClubInvite({
+      clubId,
+      clubName: 'River Rats',
+      inviterAlias: 'Ann',
+      openSheet,
+      say,
+    });
+    return <button onClick={() => void invite()}>Invite</button>;
+  }
+  const linked = () =>
+    h.rpc.mockResolvedValue({ data: { success: true, code: 'ABCDEFG' }, error: null });
+  const tap = async () => {
+    await waitFor(() => expect(h.rpc).toHaveBeenCalled());
+    await Promise.resolve();
+    await userEvent.click(screen.getByRole('button'));
+  };
+
+  it("opens the share sheet with the sender's own link, and never how few members there are", async () => {
+    linked();
+    h.share.mockResolvedValueOnce('shared');
+    render(<Invite />);
+    await tap();
+    expect(h.share).toHaveBeenCalledTimes(1);
+    const sent = h.share.mock.calls[0][0];
+    expect(sent.url).toMatch(/\/i\/ABCDEFG$/);
+    expect(sent.text).toBe('Ann Invited You To Join River Rats On Smarter.Poker!');
+    expect(sent.clipboardText).toContain(sent.url);
+    expect(say).toHaveBeenCalledWith('Club Invite Link Shared.', 'done');
+    expect(openSheet).not.toHaveBeenCalled();
+  });
+
+  it('says what happened: copied, nothing shared, or the sheet with the link to copy by hand', async () => {
+    linked();
+    render(<Invite />);
+    h.share.mockResolvedValueOnce('copied');
+    await tap();
+    expect(say).toHaveBeenLastCalledWith(expect.stringContaining('Link Copied.'), 'done');
+    h.share.mockResolvedValueOnce('cancelled');
+    await tap();
+    expect(say).toHaveBeenLastCalledWith('Nothing Was Shared.', 'nothing');
+    h.share.mockResolvedValueOnce('failed');
+    await tap();
+    expect(openSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the sheet when there is no link yet, and makes none for nobody', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { message: 'offline' } });
+    render(<Invite />);
+    await tap();
+    expect(openSheet).toHaveBeenCalledTimes(1);
+    expect(h.share).not.toHaveBeenCalled();
+    cleanup();
+    h.rpc.mockClear();
+    render(<Invite clubId={null} />);
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 });
 

@@ -53,6 +53,13 @@ vi.mock('../../src/hooks/useClubNavigationAccess', async () => {
   return { ...actual, useClubNavigationAccess: () => access };
 });
 
+/* Club Health asks for its own figures and has its own tests (clubHealthCase.test.tsx). */
+vi.mock('../../src/components/club/ClubHealthCase', () => ({
+  default: ({ clubId, asked }: { clubId: string | null; asked: number }) => (
+    <p>{`Health ${clubId} ${asked}`}</p>
+  ),
+}));
+
 /** PostgREST hands numerics back as strings. The fixture does too, on purpose. */
 function payload(overrides: Record<string, unknown> = {}) {
   return {
@@ -168,6 +175,17 @@ beforeEach(() => {
   rpcMock.mockReset();
   workspace = makeWorkspace();
   access = makeAccess();
+});
+
+it('mounts Club Health for this club, and Refresh reads it again', async () => {
+  rpcMock.mockResolvedValue({ data: payload(), error: null });
+  mount();
+  expect(screen.getByText(`Health ${CLUB_UUID} 0`)).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Refresh Club Readings' })).toBeEnabled()
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh Club Readings' }));
+  expect(screen.getByText(`Health ${CLUB_UUID} 1`)).toBeTruthy();
 });
 
 describe('the operations workspace reads the club', () => {

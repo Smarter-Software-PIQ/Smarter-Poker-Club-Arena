@@ -305,13 +305,26 @@ export function nlhOpenRaiseTo(
     limpers: number;
     /** Persona dial (about 0.88-1.12): leans the draw within the band, never out of it. */
     sizingMultiplier: number;
+    /** Wave-10 NLH-B2: active when omahaOpponentLifetimeHud is enabled. */
+    w10DisciplinedSizing?: boolean;
     rand: () => number;
   }
 ): number {
   const unit = args.openUnit > 0 ? args.openUnit : args.bigBlind > 0 ? args.bigBlind : 1;
   const step = chipStepFor(args.bigBlind);
   const limpers = Math.max(0, Math.floor(args.limpers || 0));
-  const band = nlhOpenBand(args);
+  let band = nlhOpenBand(args);
+  if (args.w10DisciplinedSizing === true && args.tournament) {
+    const depth = Number.isFinite(args.depthBB) ? args.depthBB : Infinity;
+    if (args.anteInPlay && limpers >= 1 && depth >= NLH_OPEN_SHORT_MAX_BB) {
+      const oopBlindIso = args.seat === 'blind' && args.tableSize >= 3;
+      band = oopBlindIso
+        ? { lo: 4.2, hi: 4.5, strict: false, minRaiseShare: 0 }
+        : { lo: 3.5, hi: 3.9, strict: false, minRaiseShare: 0 };
+    } else if (limpers === 0 && args.tableSize <= 3 && depth <= 15) {
+      band = { lo: 2.0, hi: 2.0, strict: true, minRaiseShare: 1 };
+    }
+  }
   const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.5);
   const pick = clamp01(args.rand());
   const u = clamp01(args.rand());

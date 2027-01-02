@@ -23,6 +23,13 @@ const MIG_HARDEN = readFileSync(
   ),
   'utf8'
 );
+const MIG_AUDIT = readFileSync(
+  resolve(
+    ROOT,
+    'supabase/migrations/20270102081500_kings_club_preflight_tz_and_late_offer_guard.sql'
+  ),
+  'utf8'
+);
 
 // Extract the atomic triggers + hold_signup_chips_for_break from 20270102033000
 function extractSqlChunk(source: string, startMarker: string, endMarker: string): string {
@@ -298,5 +305,37 @@ it('mirrors award/deny triggers, holds ticket35 on break, expires stale unverifi
 
     const preflightAfter = JSON.parse(one(`SELECT public.fn_kings_club_payout_preflight()::text`));
     expect(preflightAfter.failed_awards_24h).toBe(0);
+
+    // 7. Apply migration 20270102081500: late-inserted pending offers for already-awarded
+    //    or already-denied players are settled immediately on insert; preflight uses America/Chicago.
+    sql(MIG_AUDIT);
+    const U_LATE_AWARD = '10000000-0000-0000-0000-000000000008';
+    const U_LATE_DENY = '10000000-0000-0000-0000-000000000009';
+    sql(`
+      INSERT INTO public.profiles(id, username, phone_verified, email_verified) VALUES
+        ('${U_LATE_AWARD}', 'late_aw', true, true),
+        ('${U_LATE_DENY}', 'late_dn', true, true);
+      INSERT INTO public.sp_signup_welcome_back_awards(user_id, status, transaction_id, awarded_at)
+        VALUES ('${U_LATE_AWARD}', 'awarded', '${TX_AWARD}', now());
+      INSERT INTO public.ca_signup_bonus_reviews(user_id, decision)
+        VALUES ('${U_LATE_DENY}', 'denied');
+      INSERT INTO public.club_invite_promo_offers(user_id, offer_type, amount, status) VALUES
+        ('${U_LATE_AWARD}', 'chips25', 25, 'pending'),
+        ('${U_LATE_DENY}', 'chips25', 25, 'pending');
+    `);
+    expect(
+      one(
+        `SELECT status || '|' || hold_reason || '|' || transaction_id::text FROM public.club_invite_promo_offers WHERE user_id = '${U_LATE_AWARD}'`
+      )
+    ).toBe(`already_claimed|prior_signup_promo_claimed|${TX_AWARD}`);
+    expect(
+      one(
+        `SELECT status || '|' || hold_reason FROM public.club_invite_promo_offers WHERE user_id = '${U_LATE_DENY}'`
+      )
+    ).toBe('declined|review_denied');
+    const preflightChicago = JSON.parse(
+      one(`SELECT public.fn_kings_club_payout_preflight()::text`)
+    );
+    expect(preflightChicago.ok).toBe(true);
   });
 });

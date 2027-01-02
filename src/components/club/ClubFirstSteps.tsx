@@ -2,17 +2,33 @@ import '../lobby/ArenaWorkspace.css';
 import './ClubOwnerStart.css';
 import haptic from '../../services/HapticService';
 import type { ClubFirstStepsState } from '../../hooks/useClubFirstSteps';
+import type { ClubFirstPlayers } from '../../hooks/useClubFirstPlayers';
 
 interface Props {
   /** Null while unread, unreadable, or when the server has nothing to show this viewer. */
   steps: ClubFirstStepsState | null;
+  /** How the invites are going, or null while there is nothing true to say. */
+  players?: ClubFirstPlayers | null;
   onInvite: () => void;
   onSendChips: () => void;
   onStartGame: () => void;
 }
 
+/** Opens are opens, not people, and nobody can say how many invites were sent. */
+function invitesLine({ opened, joined, played }: ClubFirstPlayers): string | null {
+  if (opened === 0 && joined === 0) return null;
+  const links = `Invite Links Opened ${opened.toLocaleString()} ${opened === 1 ? 'Time' : 'Times'}.`;
+  return `${links} ${joined.toLocaleString()} Joined. ${played.toLocaleString()} ${played === 1 ? 'Has' : 'Have'} Played.`;
+}
+
 /** The first steps of a new club. Every tick is the server's answer, never a tap. */
-export default function ClubFirstSteps({ steps, onInvite, onSendChips, onStartGame }: Props) {
+export default function ClubFirstSteps({
+  steps,
+  players = null,
+  onInvite,
+  onSendChips,
+  onStartGame,
+}: Props) {
   if (!steps) return null;
   const rows = [
     { label: 'Invite Players', done: steps.invited, go: onInvite },
@@ -22,6 +38,7 @@ export default function ClubFirstSteps({ steps, onInvite, onSendChips, onStartGa
   const left = rows.filter((row) => !row.done).length;
   if (left === 0) return null;
   const next = rows.findIndex((row) => !row.done);
+  const going = players && invitesLine(players);
 
   return (
     <section className="arena-workspace club-owner-start" aria-labelledby="club-first-steps-title">
@@ -56,6 +73,7 @@ export default function ClubFirstSteps({ steps, onInvite, onSendChips, onStartGa
             </li>
           ))}
         </ol>
+        {going && <p className="club-owner-start__note">{going}</p>}
       </div>
     </section>
   );
