@@ -41,7 +41,7 @@ describe('a tall avatar passes under the name frame above it', () => {
           if (a.y < b.y && b.y < 100 && a.x < 50 === b.x < 50 && b.y - a.y > 2)
             expect(seatLayer(a.y), JSON.stringify({ seats, a, b })).toBeGreaterThan(seatLayer(b.y));
     }
-    for (const y of [54.25, 58, 61]) {
+    for (const y of [56.5, 58, 61]) {
       expect(seatLayer(y)).toBeLessThan(seatLayer(25));
       expect(seatLayer(y)).toBeGreaterThan(seatLayer(83.5));
       expect(seatLayer(y)).toBeGreaterThan(seatLayer(95));

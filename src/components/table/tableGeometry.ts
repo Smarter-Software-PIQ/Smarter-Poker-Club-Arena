@@ -782,10 +782,11 @@ export function seatLayer(yPct: number): number {
  *
  * Seated: the player's own hole cards lie beside the bottom chair, under the
  * right corner. At 87 they covered that player's stack by 8 to 23px, so the
- * corner plate stops above them and the middle chair splits the rail evenly.
+ * corner plate stops above them. The middle chair keeps the lane where its own
+ * dealer button and bet both fit: at 54.25 the button hopped when he bet.
  */
 export const DESKTOP_NINE_WATCHED = { middle: 61, corner: 95 } as const;
-export const DESKTOP_NINE_SEATED = { middle: 54.25, corner: 83.5 } as const;
+export const DESKTOP_NINE_SEATED = { middle: 56.5, corner: 83.5 } as const;
 
 /** How far a phone lifts the lower side chair to even its column (points of
  * the scaler's height). See `fitSeatToViewport`. */
