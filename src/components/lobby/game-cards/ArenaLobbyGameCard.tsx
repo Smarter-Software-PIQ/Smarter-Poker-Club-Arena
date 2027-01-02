@@ -1,7 +1,8 @@
 import { warmTable } from '../../../services/tableWarmup';
 import { memo, useEffect, useMemo } from 'react';
 import { readFigures, rememberFigures } from '../../../lib/lobbyFigureCache';
-import type { LobbyEntry } from '../lobbyEntries';
+import { seatSalesClosedForTheNight, type LobbyEntry } from '../lobbyEntries';
+import { spinSngOpensLabel } from '../../../utils/spinSngHours';
 import { lobbyPlayerStateOf as playerStateOf, type LobbyRowContext } from '../lobbyCardContext';
 import { arenaGameCardDataFromEntry } from './arenaGameCardAdapter';
 import ArenaGameCard from './ArenaGameCard';
@@ -120,6 +121,13 @@ export function arenaGameCardActionsForEntry(
         primaryLabel: mine ? 'Return To Game' : 'Watch',
         primaryTone: mine ? 'green' : 'neutral',
         onPrimary: () => ctx.onViewTable?.(entry),
+      };
+    }
+    if (seatSalesClosedForTheNight(entry)) {
+      return {
+        primaryLabel: spinSngOpensLabel(),
+        primaryTone: 'neutral',
+        primaryDisabled: true,
       };
     }
     return {

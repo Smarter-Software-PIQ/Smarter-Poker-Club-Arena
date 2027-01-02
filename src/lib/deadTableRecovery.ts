@@ -110,6 +110,43 @@ export async function findSuccessorTable(
   };
 }
 
+/** The engine's words for a table it does not host. */
+export const TABLE_NOT_HOSTED = 'Table engine not found';
+/** From the tab bar, where the table's own page is not in front. */
+export const TABLE_NOT_RUNNING_MESSAGE =
+  'This Table Is Not Running. Open It To See Where The Game Went.';
+
+/**
+ * What a player is told when a BUTTON meets a table the engine does not host
+ * (2027-01-02). The beat above acts by itself; a press is answered with where the
+ * game went, and the player goes there by their own tap. Telling them to refresh
+ * could never help: the same table is still gone.
+ */
+export type DeadTablePress =
+  | { kind: 'moved'; tableId: string; message: string; action: string }
+  | { kind: 'closed'; message: string; action: string }
+  | { kind: 'returning'; message: string };
+
+export async function answerDeadTablePress(
+  identity: DeadTableIdentity,
+  deps: DeadTableDeps
+): Promise<DeadTablePress> {
+  const { successor, vouched } = await findSuccessorTable(identity, deps);
+  if (successor)
+    return {
+      kind: 'moved',
+      tableId: successor,
+      message: 'This Game Moved To Another Table.',
+      action: 'Go There',
+    };
+  if (vouched)
+    return {
+      kind: 'returning',
+      message: 'The Table Is Coming Back. Please Try Again In A Moment.',
+    };
+  return { kind: 'closed', message: 'This Table Has Closed.', action: 'Go To The Lobby' };
+}
+
 export interface DeadTableRecovery {
   /** One heartbeat answered "Table engine not found". */
   onNotRunning(): Promise<DeadTableVerdict>;

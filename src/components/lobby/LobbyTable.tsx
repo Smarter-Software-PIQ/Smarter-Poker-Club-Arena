@@ -9,6 +9,7 @@ import { isRecordedSatelliteTournament } from '../../utils/tournamentFilters';
 import { tournamentStartsWhenFull } from '../../utils/tournamentPresentation';
 import { useSatelliteDestination } from './game-cards/useTournamentCardText';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
+import { spinSngOpensLabel } from '../../utils/spinSngHours';
 import { useSharedSecondTick } from './useSharedSecondTick';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -48,6 +49,7 @@ import {
   tournamentStatus,
   mttTitleLine,
   seatFirstJoinable,
+  seatSalesClosedForTheNight,
   seatsTakenLabel,
   SPIN_MAX_MULTIPLIER,
   spinPayoutLabel,
@@ -1971,6 +1973,21 @@ const COL_ACTIONS: ColumnDef = {
          fail (ITEM E audit, 2026-08-26: reachable in the window before the
          realtime handler drops the row). Two lists that must be edited
          together is how they drift apart. */
+      if (!mine && seatSalesClosedForTheNight(e)) {
+        return (
+          <span className="lt-actions">
+            <button
+              type="button"
+              className="lt-act"
+              data-act="closed"
+              disabled
+              aria-label={`${e.name}: ${spinSngOpensLabel()}`}
+            >
+              {spinSngOpensLabel()}
+            </button>
+          </span>
+        );
+      }
       const noSeatLeft = !seatFirstJoinable(e);
 
       if (mine || noSeatLeft) {

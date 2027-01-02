@@ -115,7 +115,7 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
 
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
-  const [auditEntries, setAuditEntries] = useState<CashoutSettingsAuditEntry[]>([]);
+  const [auditEntries, setAuditEntries] = useState<CashoutSettingsAuditEntry[] | null>([]);
 
   useEffect(() => {
     setSetting(null);
@@ -746,6 +746,13 @@ export default function ClubMinCashoutPanel({ clubId }: { clubId: string | null 
             <div style={{ marginTop: 8, fontSize: 12 }} data-testid="club-cashout-audit-list">
               {auditLoading ? (
                 <small className="form-hint">Loading Audit History...</small>
+              ) : auditEntries === null ? (
+                <small className="form-hint" role="status">
+                  The Change History Could Not Be Loaded.{' '}
+                  <button type="button" onClick={() => void loadAudit()}>
+                    Try Again
+                  </button>
+                </small>
               ) : auditEntries.length === 0 ? (
                 <small className="form-hint">No Cashout Setting Changes Recorded Yet.</small>
               ) : (

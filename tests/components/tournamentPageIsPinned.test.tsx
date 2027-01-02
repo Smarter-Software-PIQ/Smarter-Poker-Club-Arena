@@ -8,7 +8,7 @@
  * origin/main and held unchanged after.
  */
 import { useState } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { surfacePin } from '../helpers/surfacePin';
@@ -307,6 +307,15 @@ describe('TournamentPage prints the same figures, words, hooks and controls', ()
     const { container } = renderAt('/clubs/club-1/tournaments');
     await settle();
     await expect(pin(container)).toMatchFileSnapshot(pinFile('loading'));
+  });
+
+  it('a list that could not be read says so, and Try Again reads it', async () => {
+    vi.mocked(tournamentService.getTournaments).mockRejectedValueOnce(new Error('timeout'));
+    renderAt('/clubs/club-1/tournaments');
+    await screen.findByText('The Tournaments Could Not Be Loaded');
+    expect(screen.queryByText('No Tournaments Match Your Filters')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    await screen.findByText('Kings Nightly MTT');
   });
 
   it('ready list with owner controls and empty selection prompt', async () => {

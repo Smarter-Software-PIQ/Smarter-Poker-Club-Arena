@@ -10,8 +10,8 @@ import {
   seatFirstBuyInReasonIsKnown,
   seatFirstBuyInRefusalText,
   DAILY_WINDOW_CLOSED_MESSAGE,
-  SPIN_SNG_CLOSED_MESSAGE,
 } from '../../src/services/TournamentService';
+import { spinSngClosedMessage } from '../../src/utils/spinSngHours';
 import { scheduleErrorText } from '../../src/services/TournamentScheduleService';
 import { DAILY_WINDOW } from '../../server/src/maintenance/dailyWindow';
 
@@ -20,23 +20,22 @@ const hour = (hhmm: string) => `${Number(hhmm.slice(0, 2))}:${hhmm.slice(3)}`;
 describe('the daily window speaks to players', () => {
   it('names the closed hours and the reopening at the lobby door', () => {
     expect(registerReasonText('daily_maintenance_window')).toBe(DAILY_WINDOW_CLOSED_MESSAGE);
-    expect(registerReasonText('spin_sng_closed_until_reopen')).toBe(SPIN_SNG_CLOSED_MESSAGE);
+    expect(registerReasonText('spin_sng_closed_until_reopen')).toBe(spinSngClosedMessage());
     expect(DAILY_WINDOW_CLOSED_MESSAGE).toContain(
       `${hour(DAILY_WINDOW.windowStart)} To ${hour(DAILY_WINDOW.windowEnd)} AM Chicago`
     );
     expect(DAILY_WINDOW_CLOSED_MESSAGE).toContain(
       `Open Again At ${hour(DAILY_WINDOW.firstTournamentStart)} AM`
     );
-    expect(SPIN_SNG_CLOSED_MESSAGE).toContain(
-      `Close At ${hour(DAILY_WINDOW.spinSngStop)} AM Chicago`
+    expect(spinSngClosedMessage(Date.parse('2027-01-02T10:00:00Z'), 'America/Chicago')).toContain(
+      `Open Again At ${hour(DAILY_WINDOW.windowEnd)} AM`
     );
-    expect(SPIN_SNG_CLOSED_MESSAGE).toContain(`Open Again At ${hour(DAILY_WINDOW.windowEnd)} AM`);
   });
 
   it('answers the seat-first door with the same words, never a generic retry', () => {
     for (const [code, text] of [
       ['daily_maintenance_window', DAILY_WINDOW_CLOSED_MESSAGE],
-      ['spin_sng_closed_until_reopen', SPIN_SNG_CLOSED_MESSAGE],
+      ['spin_sng_closed_until_reopen', spinSngClosedMessage()],
     ] as const) {
       expect(seatFirstBuyInReasonIsKnown(code)).toBe(true);
       expect(seatFirstBuyInRefusalText(code)).toBe(text);

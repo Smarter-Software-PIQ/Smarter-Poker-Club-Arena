@@ -43,6 +43,7 @@
  * (/health privateSitAndGoHolds).
  */
 import { supabase } from './supabase';
+import { deadlineSignal } from '../utils/runningDeadline';
 import { gameInviteUrl, tableInviteTarget, tournamentShareUrl } from './share';
 
 export interface PrivateGameHold {
@@ -382,7 +383,7 @@ async function engineHoldSupport(): Promise<EngineHoldSupport> {
     try {
       const response = await fetch(`${base}/health`, {
         cache: 'no-store',
-        signal: AbortSignal.timeout(5000),
+        signal: deadlineSignal(5000),
       });
       if (response.ok) {
         const health = (await response.json()) as {

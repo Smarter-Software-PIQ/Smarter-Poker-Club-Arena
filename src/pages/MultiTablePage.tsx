@@ -129,6 +129,7 @@ import { HubFrame, type HubFrameSwipeHandlers } from '../components/table/HubFra
 import GlobalHeader from '../components/navigation/GlobalHeader';
 import { soundService, haptic } from '../services/SoundService';
 import { setSitOut, submitAction } from '../services/GameServerAPI';
+import { TABLE_NOT_HOSTED, TABLE_NOT_RUNNING_MESSAGE } from '../lib/deadTableRecovery';
 import { useServerCashSessionProfit } from '../hooks/useServerCashSessionProfit';
 import './MultiTablePage.css';
 import { setMultiTableMounted } from '../lib/waitlistUx';
@@ -3535,7 +3536,12 @@ export default function MultiTablePage() {
               duration: 3500,
             });
           } else {
-            toast.error(res?.error || 'Could Not Sit Out', 4000);
+            toast.error(
+              res?.error === TABLE_NOT_HOSTED
+                ? TABLE_NOT_RUNNING_MESSAGE
+                : res?.error || 'Could Not Sit Out',
+              4000
+            );
           }
           break;
         }
@@ -3544,7 +3550,12 @@ export default function MultiTablePage() {
           if (res?.success) {
             toast.info('Back In The Game', 2500);
           } else {
-            toast.error(res?.error || 'Could Not Return', 4000);
+            toast.error(
+              res?.error === TABLE_NOT_HOSTED
+                ? TABLE_NOT_RUNNING_MESSAGE
+                : res?.error || 'Could Not Return',
+              4000
+            );
           }
           break;
         }

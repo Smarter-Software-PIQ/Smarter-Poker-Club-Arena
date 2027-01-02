@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { deadlineSignal } from '../../utils/runningDeadline';
 import { getFreshAccessToken } from '../../lib/authToken';
 import { readLocalSession } from '../../lib/authUtils';
 import { publicOrigin } from '../../lib/appBase';
@@ -49,7 +50,7 @@ async function request(
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(action === 'access' ? 15000 : action === 'accept' ? 30000 : 75000),
+    signal: deadlineSignal(action === 'access' ? 15000 : action === 'accept' ? 30000 : 75000),
   });
   const data = await response.json().catch(() => null);
   if (readLocalSession()?.userId !== userId) throw Error(authError);
@@ -77,7 +78,7 @@ async function readAccess(userId: string): Promise<Access> {
       .select('id,image_url,is_deleted')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
-      .abortSignal(AbortSignal.timeout(15000)),
+      .abortSignal(deadlineSignal(15000)),
   ]);
   if (rows.error || !rows.data || !['granted', 'denied'].includes(gate.status))
     throw Error('Could Not Verify Your Access Or Saved Avatars.');
@@ -226,7 +227,7 @@ export function AvatarCreator({ userId, current, isVip, onBack, onLeave, onSaved
         .eq('user_id', userId)
         .eq('id', id)
         .select('id,is_deleted')
-        .abortSignal(AbortSignal.timeout(15000))
+        .abortSignal(deadlineSignal(15000))
         .maybeSingle();
       if (failure || data?.id !== id || !data.is_deleted)
         throw Error(

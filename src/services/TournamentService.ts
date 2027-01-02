@@ -1,5 +1,6 @@
 import { mttCreateRefusal } from './mttCreateRefusal';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
+import { spinSngClosedMessage } from '../utils/spinSngHours';
 import { tournamentEntryWindowOpen, tournamentInPlay } from '../utils/tournamentEntryWindow';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { levelClockNow, type LevelClockRow } from '../utils/maintenanceLevelClock';
@@ -206,8 +207,6 @@ const UNREGISTER_REASON_TEXT: Record<string, string> = {
 
 export const DAILY_WINDOW_CLOSED_MESSAGE =
   'Games Are Closed For Daily Maintenance From 4:00 To 6:00 AM Chicago Time. Tournaments Open Again At 6:00 AM.';
-export const SPIN_SNG_CLOSED_MESSAGE =
-  'Spins And Sit & Gos Close At 3:00 AM Chicago Time And Open Again At 6:00 AM.';
 
 const REGISTER_REASON_TEXT: Record<string, string> = {
   tournament_not_found: 'Tournament not found',
@@ -231,7 +230,9 @@ const REGISTER_REASON_TEXT: Record<string, string> = {
   // 20261103193545_daily_window_policy_and_tournament_hours): every registration
   // door answers with these two reasons. No chips move on either.
   daily_maintenance_window: DAILY_WINDOW_CLOSED_MESSAGE,
-  spin_sng_closed_until_reopen: SPIN_SNG_CLOSED_MESSAGE,
+  get spin_sng_closed_until_reopen() {
+    return spinSngClosedMessage();
+  },
   ticket_not_found: 'That Tournament Ticket no longer exists.',
   ticket_not_owned: 'That Tournament Ticket does not belong to you.',
   ticket_is_wallet_only: 'That ticket can only be redeemed for wallet chips.',
@@ -313,7 +314,7 @@ export function seatFirstBuyInRefusalText(reason: string | undefined): string {
   if (/heads_up_invite_required/.test(r)) return 'This Seat Is Reserved For An Invited Player';
   if (/seat_taken/.test(r)) return 'That Seat Was Just Taken';
   if (/daily_maintenance_window/.test(r)) return DAILY_WINDOW_CLOSED_MESSAGE;
-  if (/spin_sng_closed_until_reopen/.test(r)) return SPIN_SNG_CLOSED_MESSAGE;
+  if (/spin_sng_closed_until_reopen/.test(r)) return spinSngClosedMessage();
   if (/insufficient_diamonds/.test(r)) return REGISTER_REASON_TEXT.insufficient_diamonds;
   if (/diamond_tournaments_not_open/.test(r))
     return REGISTER_REASON_TEXT.diamond_tournaments_not_open;

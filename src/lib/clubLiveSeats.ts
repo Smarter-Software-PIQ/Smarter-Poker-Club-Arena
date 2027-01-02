@@ -43,6 +43,7 @@
  * unchanged for everything else.
  */
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
+import { deadlineSignal } from '../utils/runningDeadline';
 import { getTournamentFormatKind } from '../utils/tournamentPresentation';
 import { parseSatelliteAwardPlan } from '../components/tournament/details/useSatelliteAwardPlan';
 import { tournamentPaidPlaces } from './tournamentPaidPlaces';
@@ -162,7 +163,7 @@ async function callRpc(name: string, clubId: string): Promise<RpcAnswer> {
   const withSignal = request as { abortSignal?: (signal: AbortSignal) => unknown } | null;
   const sent =
     withSignal && typeof withSignal.abortSignal === 'function'
-      ? withSignal.abortSignal(AbortSignal.timeout(4000))
+      ? withSignal.abortSignal(deadlineSignal(4000))
       : request;
   const { data, error } = ((await sent) ?? {}) as RpcAnswer;
   return { data, error };
@@ -376,7 +377,7 @@ async function decorateTournaments(out: LiveSeat[], ids: string[]): Promise<void
     // A missed decorative lookup must never hide seats or disable Watch.
     reportError(cause, 'clubLiveSeats.formats');
   }
-  const signal = AbortSignal.timeout(4000);
+  const signal = deadlineSignal(4000);
   for (let i = 0; i < ids.length && !signal.aborted; i += 4) {
     await Promise.all(
       ids.slice(i, i + 4).map((id) =>

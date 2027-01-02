@@ -89,6 +89,8 @@ import { ClubPageSection } from '../club/ClubPageSection';
 import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
 import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
 import OneLineLabels from '../common/OneLineLabels';
+import { useSpinSngClosed } from '../../hooks/useSpinSngClosed';
+import { spinSngOpensLabel } from '../../utils/spinSngHours';
 
 interface Tournament extends TournamentEntryWindowRow {
   mtt_artwork?: unknown;
@@ -770,6 +772,8 @@ function TournamentLobbyCardInner({
   const isFull = isTournamentEntryUnavailable(tournament, tournament.registeredPlayers);
   /* Only a recorded fixed format can offer a physical seat-first purchase. */
   const isSeatFirstCard = isSeatFirstTournamentFormat(tournament);
+  const spinSngClosed = useSpinSngClosed(isSeatFirstCard);
+  const closedForTheNight = spinSngClosed && !isRegistered;
 
   /* The speed as ONE word on the glass, from the recorded structure - the
      same facts the details page prints, never re-derived from a parsed
@@ -867,12 +871,14 @@ function TournamentLobbyCardInner({
     primary = {
       label: isFull
         ? 'Entry Unavailable'
-        : `Take A Seat (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
-      ink: isFull ? 'muted' : 'white',
-      disabled: isFull,
+        : closedForTheNight
+          ? spinSngOpensLabel()
+          : `Take A Seat (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
+      ink: isFull || closedForTheNight ? 'muted' : 'white',
+      disabled: isFull || closedForTheNight,
       onClick: (e) => {
         e.stopPropagation();
-        if (!isFull) navigate(`/tournaments/${tournament.id}?seat=1`);
+        if (!isFull && !closedForTheNight) navigate(`/tournaments/${tournament.id}?seat=1`);
       },
     };
   } else if (tournament.status === 'registering' && isRegistered) {

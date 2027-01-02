@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { deadlineSignal } from '../../utils/runningDeadline';
 import { supabase } from '../../lib/supabase';
 
 export interface RiverControl {
@@ -31,7 +32,7 @@ export async function refreshRiverControl(change?: RiverControl): Promise<boolea
             }
           : {}
       )
-      .abortSignal(AbortSignal.timeout(8000));
+      .abortSignal(deadlineSignal(8000));
     if (ticket !== sequence) return false;
     if (
       error ||

@@ -79,6 +79,7 @@ function FriendListPanelInner({
     onProfileClick ? onProfileClick(friendId) : navigate(`/profile/${friendId}`);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [addFriendInput, setAddFriendInput] = useState('');
@@ -198,6 +199,7 @@ function FriendListPanelInner({
       });
 
       if (isMounted.current && seq === loadSeq.current) {
+        setLoadFailed(false);
         setFriends(friendList);
         // Stagger entrance — tracked for cleanup
         animTimers.current.forEach(clearTimeout);
@@ -210,7 +212,7 @@ function FriendListPanelInner({
       }
     } catch (err) {
       reportError(err, 'FriendListPanel.Failed_to_load_friends');
-      if (isMounted.current && seq === loadSeq.current) setFriends([]);
+      if (isMounted.current && seq === loadSeq.current) setLoadFailed(true);
     }
     if (isMounted.current && seq === loadSeq.current) setLoading(false);
   };
@@ -391,6 +393,13 @@ function FriendListPanelInner({
       <div className={styles.list}>
         {loading ? (
           <div className={styles.loading}>Loading...</div>
+        ) : loadFailed && friends.length === 0 ? (
+          <div className={styles.empty} role="status">
+            Your Friends Could Not Be Loaded
+            <button type="button" onClick={() => void loadFriends()}>
+              Try Again
+            </button>
+          </div>
         ) : filteredFriends.length === 0 ? (
           <div className={styles.empty}>
             {searchQuery ? 'No Friends Match Your Search' : 'No Friends Yet'}

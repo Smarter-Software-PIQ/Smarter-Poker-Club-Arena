@@ -185,7 +185,8 @@ describe('TournamentLobbyPage (/tournaments) shares the exact club lobby order',
     expect(clubTourneyPage).toContain('compareTournamentLobbyRow');
 
     const clubHome = readFileSync('src/pages/ClubHomePage.tsx', 'utf8');
-    expect(clubHome).toContain('const liveStatusKey = tournamentStatus(row, scheduleNow).key;');
+    expect(clubHome).toContain('const live = tournamentStatus(row, scheduleNow);');
+    expect(clubHome).toContain('`${live.key}:${live.label}`');
     const allBranch = sliceBlockAfter(clubHome, "if (gameType === 'ALL') {");
     expect(allBranch).toContain('withinAllTabCap(prioritized, ALL_TAB_MTT_CAP)');
 

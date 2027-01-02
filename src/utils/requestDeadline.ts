@@ -1,3 +1,5 @@
+import { startRunningDeadline } from './runningDeadline';
+
 /** Existing shared request budget, originally used by roster reads. */
 export const DEFAULT_REQUEST_DEADLINE_MS = 12_000;
 
@@ -30,7 +32,7 @@ export function runWithRequestDeadline<T>(
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cancelDeadline();
       options.signal?.removeEventListener('abort', onAbort);
       callback();
     };
@@ -38,10 +40,10 @@ export function runWithRequestDeadline<T>(
       controller.abort();
       finish(() => reject(abortError()));
     };
-    const timer = setTimeout(() => {
+    const cancelDeadline = startRunningDeadline(timeoutMs, () => {
       controller.abort();
       finish(() => reject(timeoutError(timeoutMs)));
-    }, timeoutMs);
+    });
     options.signal?.addEventListener('abort', onAbort, { once: true });
     if (options.signal?.aborted) {
       onAbort();

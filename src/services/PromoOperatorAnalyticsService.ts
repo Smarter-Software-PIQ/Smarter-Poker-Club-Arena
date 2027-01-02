@@ -316,22 +316,23 @@ export async function readPlayerPromoForensicLedger(
   }
 }
 
+/** Null: the check could not be read. Never an empty record, which reads as "nothing found". */
 export async function readFreerollSharedInfraFlags(
   clubId: string,
   userIds: string[]
-): Promise<Record<string, FreerollSharedInfraFlag>> {
+): Promise<Record<string, FreerollSharedInfraFlag> | null> {
   const uniqueIds = [...new Set(userIds.filter((id) => isUuidString(id)))].slice(0, 100);
   if (!clubId || uniqueIds.length === 0) return {};
   try {
     const resolved = isUuidString(clubId) ? clubId : await resolveClubUUID(clubId);
-    if (!isUuidString(resolved)) return {};
+    if (!isUuidString(resolved)) return null;
     const { data, error } = await supabase.rpc('fn_ca_freeroll_shared_infra_flags', {
       p_club_id: resolved,
       p_user_ids: uniqueIds,
     });
-    if (error || !data || typeof data !== 'object' || Array.isArray(data)) return {};
+    if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null;
     const res = data as Record<string, unknown>;
-    if (res.ok !== true || !Array.isArray(res.flags)) return {};
+    if (res.ok !== true || !Array.isArray(res.flags)) return null;
     const map: Record<string, FreerollSharedInfraFlag> = {};
     for (const raw of res.flags) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
@@ -349,7 +350,7 @@ export async function readFreerollSharedInfraFlags(
     }
     return map;
   } catch {
-    return {};
+    return null;
   }
 }
 

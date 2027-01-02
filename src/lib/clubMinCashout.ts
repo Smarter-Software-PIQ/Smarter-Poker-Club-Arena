@@ -438,21 +438,22 @@ export async function saveClubCashoutCooldown(
   }
 }
 
+/** Null: the history could not be read, which is not the same as no changes. */
 export async function fetchCashoutSettingsAudit(
   scopeType: 'club' | 'union',
   scopeId: string,
   limit = 20
-): Promise<CashoutSettingsAuditEntry[]> {
-  if (!scopeId) return [];
+): Promise<CashoutSettingsAuditEntry[] | null> {
+  if (!scopeId) return null;
   try {
     const { data, error } = await supabase.rpc('fn_cashout_settings_audit_history', {
       p_scope_type: scopeType,
       p_scope_id: scopeId,
       p_limit: limit,
     });
-    if (error || !data || typeof data !== 'object') return [];
+    if (error || !data || typeof data !== 'object') return null;
     const res = data as Record<string, unknown>;
-    if (res.ok !== true || !Array.isArray(res.entries)) return [];
+    if (res.ok !== true || !Array.isArray(res.entries)) return null;
     const out: CashoutSettingsAuditEntry[] = [];
     for (const raw of res.entries) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
@@ -494,7 +495,7 @@ export async function fetchCashoutSettingsAudit(
     }
     return out;
   } catch {
-    return [];
+    return null;
   }
 }
 

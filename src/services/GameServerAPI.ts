@@ -13,6 +13,7 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { deadlineSignal, startRunningDeadline } from '../utils/runningDeadline';
 import * as ownProfileMod from '../lib/ownProfile';
 import { AUTH_STORAGE_KEY, parseJwtPayload, readLocalSession } from '../lib/authUtils';
 import { invalidateCashGameLobbyInFlight } from './cashGameLobby';
@@ -446,11 +447,14 @@ async function engineFetchWithin<T = Response>(
   consumeResponse?: (response: Response) => Promise<T>
 ): Promise<T> {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const startedAt = Date.now();
-  const timer = controller
-    ? setTimeout(() => controller.abort(), Math.max(1, timeoutMs))
-    : undefined;
-  let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+  let rejectBody: ((reason: DOMException) => void) | undefined;
+  // One deadline over the headers and the body, counted in time the page ran:
+  // a phone that froze still takes the answer that reached it meanwhile.
+  const cancelDeadline = startRunningDeadline(timeoutMs, () => {
+    const reason = new DOMException('Engine response deadline exceeded', 'AbortError');
+    controller?.abort(reason);
+    rejectBody?.(reason);
+  });
   try {
     // Preserve the authenticated fetch's definitive 401/refresh ownership.
     // Its refusal must not be converted into a lost request and replayed.
@@ -464,18 +468,11 @@ async function engineFetchWithin<T = Response>(
     return await Promise.race([
       consumeResponse(response),
       new Promise<never>((_resolve, reject) => {
-        bodyTimer = setTimeout(
-          () => {
-            controller?.abort();
-            reject(new DOMException('Engine response deadline exceeded', 'AbortError'));
-          },
-          Math.max(1, timeoutMs - (Date.now() - startedAt))
-        );
+        rejectBody = reject;
       }),
     ]);
   } finally {
-    clearTimeout(timer);
-    clearTimeout(bodyTimer);
+    cancelDeadline();
   }
 }
 
@@ -1069,7 +1066,7 @@ export async function getServerStatus(): Promise<ServerStatus | null> {
     try {
       const response = await engineFetch(`${GAME_SERVER_URL}/health`, {
         cache: 'no-store',
-        signal: AbortSignal.timeout(5000),
+        signal: deadlineSignal(5000),
       });
       if (!response.ok) return null;
       return (await response.json()) as ServerStatus;

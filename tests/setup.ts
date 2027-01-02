@@ -23,6 +23,14 @@ afterEach(() => {
   cleanup();
 });
 
+/* NO TEST DEPENDS ON THE HOUR IT RUNS AT (2027-01-02). Spins and Sit & Gos close from
+   3:00 to 6:00 AM Chicago, so a lobby test that reads the real clock would go red every
+   night. The hours have their own law, which unmocks this. */
+vi.mock('../src/utils/spinSngHours', async (real) => ({
+  ...(await real<typeof import('../src/utils/spinSngHours')>()),
+  spinSngClosed: () => false,
+}));
+
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

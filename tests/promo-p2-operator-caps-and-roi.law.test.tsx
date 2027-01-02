@@ -5,7 +5,7 @@
  * PER-CAMPAIGN PROMO MULTIPLIER/EXPIRY PRESETS.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -743,6 +743,47 @@ describe('AgentCashoutPanel SLA aging, shared device/IP farming pill, rescue esc
           p_reason: 'Overdue cashout escalated to club bank rescue lane',
         })
       );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('a shared device check that could not be read', () => {
+  it('says so to the approver, never silence, and Try Again asks again', async () => {
+    const spy = vi.spyOn(cashoutService, 'getAgentPendingCashouts').mockResolvedValue([
+      {
+        id: 'req-unread',
+        clubId: CLUB_ID,
+        playerId: PLAYER_ID,
+        agentId: state.userId,
+        amount: 200,
+        status: 'pending',
+        canDecide: true,
+        canEscalate: false,
+        isEscalated: false,
+        playerName: 'Farmer Bob',
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    let readable = false;
+    state.rpc.mockImplementation(async (fn: string) => {
+      if (fn !== 'fn_ca_freeroll_shared_infra_flags') return { data: null, error: null };
+      if (!readable) return { data: null, error: { message: 'timeout' } };
+      return {
+        data: { ok: true, flags: [{ user_id: PLAYER_ID, risk_level: 'high' }] },
+        error: null,
+      };
+    });
+    try {
+      render(<AgentCashoutPanel clubId={CLUB_ID} />);
+      fireEvent.click(await screen.findByTestId('acp-verify-toggle-req-unread'));
+      const note = await screen.findByTestId('acp-shared-device-unchecked-req-unread');
+      expect(note.textContent).toContain('Could Not Check For Shared Devices');
+      readable = true;
+      fireEvent.click(within(note).getByRole('button', { name: 'Try Again' }));
+      await screen.findByTestId('acp-infra-flag-req-unread');
+      expect(screen.queryByTestId('acp-shared-device-unchecked-req-unread')).toBeNull();
     } finally {
       spy.mockRestore();
     }

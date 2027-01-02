@@ -927,10 +927,11 @@ describe('Distribution History keeps every figure, word, region and control', ()
     `);
   });
 
-  it('the read refused reads as empty', async () => {
+  it('the read refused says so and offers another try', async () => {
     tables.chip_transactions = refused;
     const { container } = render(<DistributionHistory userId="agent-a" clubId={CLUB} />);
-    await screen.findByText('No Distributions Found For This Period');
+    await screen.findByText(/Distribution History Could Not Be Loaded/);
+    expect(screen.queryByText('No Distributions Found For This Period')).toBeNull();
     expect(pin(container)).toMatchInlineSnapshot(`
       {
         "controls": [
@@ -939,6 +940,7 @@ describe('Distribution History keeps every figure, word, region and control', ()
           "button|90d",
           "button|All",
           "input|[Search By Player Name...]",
+          "button|Try Again",
         ],
         "money": {
           "figures": [
@@ -954,8 +956,9 @@ describe('Distribution History keeps every figure, word, region and control', ()
         },
         "regions": [
           "h3||",
+          "div|status|",
         ],
-        "text": "Distribution History 7d 30d 90d All Total 0 Clawed Back 0 Net Out 0 Recipients 0 No Distributions Found For This Period",
+        "text": "Distribution History 7d 30d 90d All Total 0 Clawed Back 0 Net Out 0 Recipients 0 Distribution History Could Not Be Loaded Try Again",
       }
     `);
   });

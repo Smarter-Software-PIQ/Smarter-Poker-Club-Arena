@@ -23,6 +23,7 @@ import {
   tableSettingRevision,
   orderTableSettingWrite,
 } from '../lib/tableSettingIntents';
+import { startRunningDeadline } from '../utils/runningDeadline';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { USER_TABLE_SETTINGS_COLUMNS } from '../lib/userTableSettingsColumns';
 import { VIP_MONTHLY_ALLOWANCE_BY_FEATURE } from '../constants/vipMonthlyAllowances';
@@ -699,17 +700,15 @@ function runSingleSettingsReadAttempt(userId: string): Promise<SettingsRowResult
   // it has `.then` but no `.catch`/`.finally`, so it cannot be stored or awaited
   // as one. Resolving it once gives a real Promise that many callers can await.
   const request = Promise.resolve(settingsRowQuery(userId, controller.signal));
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let cancelDeadline: (() => void) | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => {
+    cancelDeadline = startRunningDeadline(SETTINGS_READ_TIMEOUT_MS, () => {
       controller.abort();
       reject(new Error(`User table settings read timed out after ${SETTINGS_READ_TIMEOUT_MS} ms.`));
-    }, SETTINGS_READ_TIMEOUT_MS);
+    });
   });
 
-  return Promise.race([request, timeout]).finally(() => {
-    if (timeoutId) clearTimeout(timeoutId);
-  });
+  return Promise.race([request, timeout]).finally(() => cancelDeadline?.());
 }
 
 // A tap permanently fences stale hydration. A later device can still change

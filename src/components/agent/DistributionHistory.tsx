@@ -41,6 +41,7 @@ type DateRange = '7d' | '30d' | '90d' | 'all';
 export default function DistributionHistory({ userId, clubId }: DistributionHistoryProps) {
   const [records, setRecords] = useState<DistributionRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [dateRange, setDateRange] = usePlayerPreference<DateRange>(
     'distributionHistory.dateRange',
     '30d',
@@ -93,10 +94,17 @@ export default function DistributionHistory({ userId, clubId }: DistributionHist
         recipientName: nameMap.get(r.to_user_id),
       }));
 
-      if (isMounted.current) setRecords(enriched);
+      if (isMounted.current) {
+        setRecords(enriched);
+        setLoadFailed(false);
+      }
     } catch (err) {
       reportError(err, 'DistributionHistory.Error');
-      if (isMounted.current) setRecords([]);
+      // Nothing is listed for a range that could not be read, and it is said.
+      if (isMounted.current) {
+        setRecords([]);
+        setLoadFailed(true);
+      }
     } finally {
       if (isMounted.current) setLoading(false);
     }
@@ -178,6 +186,13 @@ export default function DistributionHistory({ userId, clubId }: DistributionHist
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="dh-skeleton arena-ledger-row" />
           ))}
+        </div>
+      ) : loadFailed ? (
+        <div className="dh-empty" role="status">
+          Distribution History Could Not Be Loaded{' '}
+          <button type="button" onClick={() => void loadHistory()}>
+            Try Again
+          </button>
         </div>
       ) : filtered.length === 0 ? (
         <div className="dh-empty">No Distributions Found For This Period</div>
