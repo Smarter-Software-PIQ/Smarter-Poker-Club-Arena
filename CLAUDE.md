@@ -418,6 +418,7 @@ supabase/migrations/<file>.sql` on one line above the file's exact text (or
     NORMAL CLUB ARENA MERGES THAT DO NOT TOUCH THE POKER ENGINE!!" A migration waits for the merge window only when
     it alters something on `scripts/ci/engine-database-surface.json` (read from `server/src`; refresh it with
     `node scripts/ci/engine-database-surface.mjs --write` when the engine uses a new name), or when it cannot be read.
+    What a hand save calls inside the database is on that list too (`scripts/ci/hand-save-functions.json`).
     Everything else merges and installs when it is green. Never go back to a list of harmless names. Pinned by
     `tests/non-engine-migrations-skip-engine-cutover-wait.law.test.ts`.
 

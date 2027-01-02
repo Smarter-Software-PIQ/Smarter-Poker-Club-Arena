@@ -25,7 +25,13 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readSurface, recordedSurface } from '../scripts/ci/engine-database-surface.mjs';
+import {
+  NEVER_WAITS,
+  handSaveFunctions,
+  newInAHandSave,
+  readSurface,
+  recordedSurface,
+} from '../scripts/ci/engine-database-surface.mjs';
 import {
   NON_ENGINE_DOMAIN_PATTERNS,
   engineObjectsChanged,
@@ -249,7 +255,75 @@ RAISE EXCEPTION 'undone'; EXCEPTION WHEN raise_exception THEN NULL; END $edit$;
 `,
 };
 
+// December 31, 2026: what a rewritten function says is not what the block does. Two pull
+// requests were held for a word in the text they put into an alert and a report.
+const REWRITE_CASES: Record<string, string> = {
+  // #15295: the lane doctrine is given a rule that reads pg_proc by a pattern.
+  'a rule about the catalog, written into a check': `
+DO $doctrine$
+DECLARE
+  v_def text := pg_get_functiondef('public.fn_ca_settlement_lane_doctrine()'::regprocedure);
+  v_old constant text := $o$  RETURN jsonb_build_object($o$;
+  v_new constant text := $n$  SELECT string_agg(p.proname, ',') INTO v_set FROM pg_catalog.pg_proc p
+   WHERE p.prosrc LIKE '%cancellation_' || 'lane(%' AND p.prosrc ~* 'lane\\s*club';
+  RETURN jsonb_build_object($n$;
+BEGIN
+  IF md5(v_def) IS DISTINCT FROM 'a126112e3aaac1d293cef2df587dd86f' THEN RAISE EXCEPTION 'drift'; END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END $doctrine$;
+`,
+  // #15392: engine_ms is a key in the facts of an alert.
+  'a key of an alert that begins like the machinery': `
+DO $patch$
+DECLARE
+  v_ingest text := pg_get_functiondef('public.fn_ca_table_stall_watch_ingest(text,timestamptz,bigint)'::regprocedure);
+  c_loop_old constant text := $a$    FOR r IN SELECT 1$a$;
+BEGIN
+  v_ingest := replace(v_ingest, c_loop_old, $n$    FOR r IN SELECT x.engine_ms
+      || jsonb_build_object('maintenance_thawed_at', v_last_thaw, 'engine_ms', r.engine_ms);$n$);
+  EXECUTE v_ingest;
+END $patch$;
+`,
+  'the same key in the block itself': `
+DO $alert$ BEGIN
+  EXECUTE 'SELECT 1';
+  PERFORM public.fn_record_operational_alert('a', 'b', 'C', 'firing', 'info', jsonb_build_object('engine_ms', 5));
+END $alert$;
+`,
+};
+
 const ENGINE_OR_AMBIGUOUS_CASES: Record<string, string> = {
+  // #15460: server/src never names this guard. Every hand save runs it.
+  'a guard that runs inside every hand save': `
+CREATE OR REPLACE FUNCTION smarter_private.f06_hand_dispatch_guard(tid uuid, hn bigint) RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
+`,
+  'the same guard rewritten from its own text': `
+DO $edit$ DECLARE d text := pg_get_functiondef('smarter_private.f06_hand_dispatch_guard(uuid,bigint)'::regprocedure);
+BEGIN EXECUTE replace(d, 'a', $n$ a longer; text $n$); END $edit$;
+`,
+  'a rewrite whose new text ends the function and drops a table of play': `
+DO $edit$ DECLARE d text := pg_get_functiondef('public.fn_vip_funnel_report(date)'::regprocedure);
+BEGIN EXECUTE replace(d, 'END', $n$END; $function$; DROP TABLE public.hand_history; --$n$); END $edit$;
+`,
+  'a rewrite of functions named in a list': `
+DO $edit$ DECLARE r record; d text;
+BEGIN FOR r IN SELECT * FROM (VALUES ('public.atomic_table_buyin(uuid)')) AS t(sig) LOOP
+  d := pg_get_functiondef(r.sig::regprocedure); EXECUTE replace(d, 'a', 'b'); END LOOP; END $edit$;
+`,
+  'a rewrite beside a command made from a search': `
+DO $edit$ DECLARE d text := pg_get_functiondef('public.fn_vip_funnel_report(date)'::regprocedure); c text;
+BEGIN EXECUTE replace(d, 'a', 'b');
+  EXECUTE $q$SELECT string_agg(format('ALTER %s', oid), ';') FROM pg_proc WHERE proname LIKE 'fn_cash%'$q$ INTO c;
+  EXECUTE c; END $edit$;
+`,
+  'a definition with more added to it': `
+DO $edit$ DECLARE d text := pg_get_functiondef('public.fn_vip_funnel_report(date)'::regprocedure);
+  more text := (SELECT string_agg(x, ';') FROM pg_proc WHERE proname LIKE 'fn_cash%');
+BEGIN EXECUTE d || more; END $edit$;
+`,
+  'the machinery named with its arguments': `
+DO $x$ BEGIN EXECUTE pg_get_functiondef('public.fn_platform_brand_new(uuid)'::regprocedure); END $x$;
+`,
   'a function the engine calls, in a change about promos': `
 CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan() RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;
 CREATE OR REPLACE FUNCTION public.atomic_table_buyin(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;
@@ -385,9 +459,10 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
       expect(pyNonEngine[i], `Python should classify non-engine: ${label}`).toBe(true);
     });
 
-    const outside = Object.values(OUTSIDE_CASES);
+    const outsideCases = { ...OUTSIDE_CASES, ...REWRITE_CASES };
+    const outside = Object.values(outsideCases);
     const pyOutside = classifyPython(outside);
-    Object.keys(OUTSIDE_CASES).forEach((label, i) => {
+    Object.keys(outsideCases).forEach((label, i) => {
       expect(isNonEngineMigration(outside[i]), `JS holds what is not the engine's: ${label}`).toBe(
         true
       );
@@ -417,6 +492,52 @@ describe('non-engine migrations skip engine cutover wait across all 4 layers', (
       'weekly_payout_next_round',
     ])
       expect(recorded.has(name), name).toBe(true);
+  });
+
+  it('what a hand save calls is recorded, and a later migration cannot add to it unseen', () => {
+    const list = handSaveFunctions(ROOT);
+    const recorded = recordedSurface()!;
+    expect(list.names).toContain('f06_hand_dispatch_guard');
+    expect(list.names.filter((name: string) => !recorded.has(name))).toEqual([]);
+    // Promotions, messages and reports never wait (owner, December 22 and 28).
+    expect(list.names.filter((name: string) => NEVER_WAITS.test(name))).toEqual([]);
+    // The query that reads the list stops at the same names.
+    expect(readFileSync(join(ROOT, 'scripts/ci/sql/hand-save-functions.sql'), 'utf8')).toContain(
+      NEVER_WAITS.source.replaceAll('(?:', '(')
+    );
+
+    const dir = join(ROOT, 'supabase/migrations');
+    const files = readdirSync(dir)
+      .filter((name) => /^\d{14}_.*\.sql$/.test(name))
+      .sort()
+      .map((name) => [name, readFileSync(join(dir, name), 'utf8')] as [string, string]);
+    expect(
+      newInAHandSave(list, files),
+      'a hand save calls a function that is not recorded: add it to scripts/ci/hand-save-functions.json, then run node scripts/ci/engine-database-surface.mjs --write'
+    ).toEqual([]);
+
+    const make = (name: string, body: string) =>
+      `CREATE OR REPLACE FUNCTION public.${name}() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN ${body} END $f$;`;
+    const later = (body: string): [string, string][] => [
+      ['20270101000000_a.sql', make('fn_new_check', 'NULL;') + make('fn_ca_promo_new', 'NULL;')],
+      ['20270101000001_b.sql', body],
+    ];
+    const save = 'fn_ca_commit_hand_settlement';
+    const found = ['20270101000001_b.sql: fn_ca_commit_hand_settlement calls fn_new_check'];
+    expect(newInAHandSave(list, later(make(save, 'PERFORM fn_new_check();')))).toEqual(found);
+    expect(
+      newInAHandSave(
+        list,
+        later(`DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('public.${save}()'::regprocedure),
+          'a', 'PERFORM fn_new_check();'); END $x$;`)
+      )
+    ).toEqual(found);
+    for (const quiet of [
+      make(save, 'PERFORM fn_ca_promo_new();'),
+      make(save, '-- fn_new_check()\n NULL;'),
+      make('fn_vip_funnel_report', 'PERFORM fn_new_check();'),
+    ])
+      expect(newInAHandSave(list, later(quiet)), quiet).toEqual([]);
   });
 
   it('both languages give one answer on the migrations of the last weeks, and most do not wait', () => {

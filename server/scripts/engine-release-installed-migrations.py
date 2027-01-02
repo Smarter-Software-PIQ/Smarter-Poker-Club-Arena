@@ -848,6 +848,9 @@ _CATALOG = re.compile(r'\b(?:pg_proc|pg_class|pg_tables|pg_views|pg_trigger|pg_p
 _NAMED_IN_BLOCK = re.compile(
     r"""'\s*"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?\s*(?=['(,])"""
     r"""|\b(?:TABLE|VIEW|FUNCTION|PROCEDURE|SEQUENCE|TYPE|ON|EXISTS|ONLY)\s+"?(?:(?:public|smarter_private)"?\.)?"?([a-z_]\w*)"?""", _A)
+_ONLY_NAMES = re.compile(r'[\w\s.,"()[\]]*', re.ASCII)
+_FROM_A_DEFINITION = re.compile(
+    r'^(?:(?:regexp_)?replace\s*\(\s*)*(?:pg_get_functiondef\s*\(|(\w+)\s*(?:$|[,;)]))', _A)
 _STRUCTURE = re.compile(r'\b(?:SET\s+SCHEMA|INHERITS?|(?:ATTACH|DETACH)\s+PARTITION)\b', _A)
 _PG_TEMP = re.compile(r'\bpg_temp\s*\.', _A)
 
@@ -874,7 +877,7 @@ def _statements_with_texts(text):
     def push():
         stmt = ' '.join(''.join(buf).split())
         if stmt:
-            out.append((stmt, '\n'.join(texts)))
+            out.append((stmt, '\n'.join(texts), list(texts)))
         buf.clear()
         texts.clear()
 
@@ -934,6 +937,47 @@ def _statements_with_texts(text):
     return out
 
 
+def _rewrites_definitions(statements):
+    """True only when all a block executes is a definition changed by replace() (see commandsOf()
+    in non-engine-migration.mjs, which says why)."""
+    code = ' ; '.join(statements)
+    executed = [m[1].strip() for m in
+                re.finditer(r'\bEXECUTE\b\s*(?!\s*(?:ON|FUNCTION|PROCEDURE)\b)([^;]*)', code, _A)]
+    if not executed or not re.search(r'\bpg_get_functiondef\s*\(', code, _A):
+        return False
+    seen = set()
+
+    def from_a_definition(text):
+        if re.search(r'\b(?:INTO|USING)\b', text, _A):
+            return False
+        found = _FROM_A_DEFINITION.search(text)
+        if not found:
+            return False
+        variable = found[1]
+        if not variable or variable.lower() in seen:
+            return True
+        seen.add(variable.lower())
+        if re.search(r'\bINTO\b[^;]*\b' + variable + r'\b', code, _A):
+            return False
+        given = [(m[1] if m[1] is not None else m[2]).strip() for m in re.finditer(
+            r'\b' + variable + r'\s+(?:CONSTANT\s+)?text\s*(?::=|DEFAULT\b|=)\s*([^;]*)|\b'
+            + variable + r'\s*:=\s*([^;]*)', code, _A)]
+        return bool(given) and all(from_a_definition(one) for one in given)
+
+    return all(from_a_definition(one) for one in executed)
+
+
+def _commands_of(block):
+    """All of a block, or, when it only rewrites definitions, all but the text it moves."""
+    parts = _statements_with_texts(block)
+    if not parts or not _rewrites_definitions([stmt for stmt, _, _ in parts]):
+        return block
+    return ';\n'.join(
+        '\n'.join([stmt] + [f"'{text}'" for text in texts
+                            if _ONLY_NAMES.fullmatch(text) or _WRITES_OBJECTS.search(text)])
+        for stmt, _, texts in parts)
+
+
 def engine_objects_changed(text, surface):
     """The engine's names that a migration changes; ['?'] when a statement cannot be judged."""
     if not surface:
@@ -953,7 +997,7 @@ def engine_objects_changed(text, surface):
         elif name in surface or _RELEASE_MACHINERY.match(name):
             touched.add(name)
 
-    for stmt, texts in statements:
+    for stmt, texts, _ in statements:
         if _STRUCTURE.search(stmt) or _DOMAIN_GLOBAL_FORBIDDEN_RE.search(stmt):
             return ['?']
         if re.match(r'DO\b', stmt, _A):
@@ -991,7 +1035,7 @@ def engine_objects_changed(text, surface):
                 touched.add(name)
         if re.match(r'"?pg_temp"?\.', target, _A) and _WRITES_OBJECTS.search(texts):
             helper = True
-    for block in blocks:
+    for block in map(_commands_of, blocks):
         if not _WRITES_OBJECTS.search(block) and not (helper and _PG_TEMP.search(block)):
             continue
         if _DOMAIN_GLOBAL_FORBIDDEN_RE.search(block):
@@ -1000,7 +1044,9 @@ def engine_objects_changed(text, surface):
             touched.add('?')
         for m in _NAMED_IN_BLOCK.finditer(block):
             name = (m[1] or m[2]).lower()
-            if name in surface or _RELEASE_MACHINERY.match(name):
+            # A bare quoted word can be a key or a sentence's first word; 'f(' and TABLE f are names.
+            is_a_name = m[2] or block[m.end():m.end() + 1] == '('
+            if name in surface or (is_a_name and _RELEASE_MACHINERY.match(name)):
                 touched.add(name)
     return sorted(touched)
 
