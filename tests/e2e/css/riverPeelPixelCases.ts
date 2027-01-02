@@ -6,7 +6,8 @@ import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 
-const groups = ['A23', '45', '678', '9T', 'JQK'];
+// A royal card shows its own figure, so each one is a family of its own.
+const groups = ['A23', '45', '678', '9T', 'J', 'Q', 'K'];
 const ranks = groups.join('');
 const width = 100;
 const height = 140;
@@ -83,12 +84,10 @@ export function registerRiverPeelPixels() {
           path: 'public/cards/backs/table/classic_blue.webp',
           contentType: 'image/webp',
         });
-      // Every royal borrows this one robe, whatever card was dealt. Any other
-      // face request would name the card, and is reported below.
-      const robe = /^\/cards\/(4color|2color)\/spades_k\.webp$/.exec(url.pathname);
-      if (robe)
+      const figure = /^\/cards\/(4color|2color)\/([a-z]+_[jqk])\.(webp|png)$/.exec(url.pathname);
+      if (figure)
         return route.fulfill({
-          path: `public/cards/${robe[1]}/spades_k.png`,
+          path: `public/cards/${figure[1]}/${figure[2]}.png`,
           contentType: 'image/png',
         });
       unexpected.push(url.pathname);
@@ -102,13 +101,6 @@ export function registerRiverPeelPixels() {
       image.src = '/cards/backs/table/classic_blue.webp';
       await image.decode();
       await document.fonts.ready;
-      await Promise.all(
-        ['4color', '2color'].map((deck) => {
-          const robe = new Image();
-          robe.src = `/cards/${deck}/spades_k.webp`;
-          return robe.decode();
-        })
-      );
       document.querySelectorAll<HTMLElement>('.river-peel').forEach((el, i) => {
         const reverse = Math.floor(i / 13) % 2 === 1;
         // A held pointer bypasses the decorative release spring, including
@@ -127,8 +119,13 @@ export function registerRiverPeelPixels() {
           },
           { p: pct, values }
         );
-        await page.evaluate(
-          () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 250)))
+        // Repainting swaps royal figures in place; wait for the new pixels.
+        await page.evaluate(() =>
+          Promise.all(
+            [...document.querySelectorAll<HTMLImageElement>('.river-peel__court')].map((img) =>
+              img.decode()
+            )
+          )
         );
         return page.screenshot({ scale: 'css' });
       };

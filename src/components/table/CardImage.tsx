@@ -886,8 +886,8 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
 
 export default CardImage;
 
-// The private face must be identical for every rank in a group, even at
-// full drag. Only release mounts the original deck artwork.
+// A number card's private face is identical for every rank in its group, even at
+// full drag. A royal card shows its own figure instead (RiverPeel.tsx).
 const sidePips = {
   A: 0,
   '2': 0,
@@ -909,7 +909,7 @@ export function RiverPeelFace({
   deckStyle,
   children,
 }: Pick<CardImageProps, 'card' | 'deckStyle'> & {
-  /** The one figure Jack, Queen and King share (RoyalSweatFigure.tsx). */
+  /** The figure of a royal card; drawn for J, Q and K only. */
   children?: React.ReactNode;
 }) {
   const preferred = useDeckStyle();

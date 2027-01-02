@@ -37,10 +37,7 @@ const ARTWORK: Array<[RegExp, string]> = [
   [/^src\/components\/motion\//, 'bounty medal, chest coins and chest light'],
   [/^src\/components\/tournament\/CoinShower\.tsx$/, 'gold coins'],
   [/\/(ConfettiEffect|ConfettiCanvas|ParticleSystem|BBJCelebration)\.tsx$/, 'confetti and sparks'],
-  [
-    /^src\/components\/table\/(BombWick|RoyalSweatFigure|SeatKnockout)\.tsx$/,
-    'fuse, card art, flash',
-  ],
+  [/^src\/components\/table\/(BombWick|RiverPeel|SeatKnockout)\.tsx$/, 'fuse, card frame, flash'],
   [/\/(PlayerNoteMarker|SeatNoteGlyph|SeatSlot)\.tsx$/, 'the post-it paper on a noted seat'],
   [/^src\/services\/PlayerNotesService\.ts$/, 'the swatch of the Yellow note a player picks'],
   [/^src\/components\/customization\/AvatarCustomizer\.tsx$/, 'avatar colours a player picks'],
