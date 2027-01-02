@@ -39,7 +39,7 @@
 -- @replaces-md5: smarter_private.own_agent_interpreted_contract(jsonb,uuid,uuid,numeric,uuid,timestamp with time zone)=6bb0f7a5e4df9b7e2234c937e7794fa4
 -- @replaces-md5: smarter_private.admit_own_agent_source(text,uuid)=5ce7f0b6b71cf669a9e5378ef608c358
 -- @replaces-md5: smarter_private.admit_cash_atomic_contracts(uuid,jsonb)=2217ad5acf5b19340488b31cd5668dbb
--- @live-proof: md5(pg_get_functiondef('smarter_private.fn_effective_player_rake_share_rules(uuid)'::regprocedure)) = 'd89fd8b25f11f37653a5cf30cf7b4164'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.fn_effective_player_rake_share_rules(uuid)'::regprocedure)) = 'dce6d8121e0e6f49c6ded160bcc075aa'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.fn_apply_cash_rake_share_payable_contract(jsonb,numeric,text,uuid,integer)'::regprocedure)) = '37cd5bcd3817d3e17ada91e1cb2034ed'
 -- @live-proof: md5(pg_get_functiondef('public.ca_club_member_fee_totals(uuid,date,date,uuid)'::regprocedure)) = 'cbd09657e9f28b64864617cde5167afa'
 -- @live-proof: md5(pg_get_functiondef('public.ca_club_member_chicago_fee_totals(uuid,date,date,uuid)'::regprocedure)) = 'a24bf8c4f6d00c408cacf1d59b0205c1'
@@ -276,63 +276,6 @@ BEGIN
         FROM smarter_private.player_rake_share_rules r
        WHERE (p_club_id IS NULL OR r.club_id = p_club_id)
          AND r.include_downline
-    ), raw_edges AS (
-      SELECT cm.club_id,
-             cm.agent_id AS parent_uid,
-             cm.user_id AS child_uid,
-             COALESCE(
-               (SELECT max(h.observed_at)
-                  FROM public.accounting_agreement_history h
-                 WHERE h.club_id = cm.club_id
-                   AND h.entity_type = 'club_members'
-                   AND h.subject_user_id = cm.user_id
-                   AND h.after_terms->>'agent_id' = cm.agent_id::text
-                   AND COALESCE(h.before_terms->>'agent_id', '') IS DISTINCT FROM cm.agent_id::text),
-               cm.joined_at
-             ) AS assigned_at
-        FROM public.club_members cm
-       WHERE cm.club_id IN (SELECT DISTINCT rt.club_id FROM roots rt)
-         AND cm.agent_id IS NOT NULL
-         AND cm.agent_id <> cm.user_id
-         AND COALESCE(cm.status, 'approved') IN ('active', 'approved')
-      UNION ALL
-      SELECT child.club_id,
-             parent.user_id AS parent_uid,
-             child.user_id AS child_uid,
-             COALESCE(
-               (SELECT max(h.observed_at)
-                  FROM public.accounting_agreement_history h
-                 WHERE h.club_id = child.club_id
-                   AND h.entity_type = 'agents'
-                   AND h.subject_user_id = child.user_id
-                   AND h.after_terms->>'parent_agent_id' = parent.id::text
-                   AND COALESCE(h.before_terms->>'parent_agent_id', '') IS DISTINCT FROM parent.id::text),
-               child.joined_at,
-               child.created_at
-             ) AS assigned_at
-        FROM public.agents child
-        JOIN public.agents parent
-          ON parent.id = child.parent_agent_id
-         AND parent.club_id = child.club_id
-       WHERE child.club_id IN (SELECT DISTINCT rt.club_id FROM roots rt)
-         AND child.status = 'active'
-         AND parent.status = 'active'
-         AND child.user_id <> parent.user_id
-         AND NOT EXISTS (
-           SELECT 1
-             FROM public.club_members cm2
-            WHERE cm2.club_id = child.club_id
-              AND cm2.user_id = child.user_id
-              AND cm2.agent_id = parent.user_id
-              AND COALESCE(cm2.status, 'approved') IN ('active', 'approved')
-         )
-    ), edges AS MATERIALIZED (
-      SELECT e.club_id,
-             e.parent_uid,
-             e.child_uid,
-             min(e.assigned_at) AS assigned_at
-        FROM raw_edges e
-       GROUP BY e.club_id, e.parent_uid, e.child_uid
     ), tree AS (
       SELECT rt.rule_key,
              rt.club_id,
@@ -342,14 +285,11 @@ BEGIN
              rt.effective_until,
              rt.tournament_effective_from,
              rt.commission_split_from,
-             e.child_uid AS uid,
-             greatest(rt.base_from, COALESCE(e.assigned_at, '-infinity'::timestamptz)) AS eff_from,
-             1 AS depth,
-             ARRAY[rt.from_user, e.child_uid] AS path
+             rt.from_user AS uid,
+             rt.base_from AS eff_from,
+             0 AS depth,
+             ARRAY[rt.from_user] AS path
         FROM roots rt
-        JOIN edges e
-          ON e.club_id = rt.club_id
-         AND e.parent_uid = rt.from_user
       UNION ALL
       SELECT t.rule_key,
              t.club_id,
@@ -359,16 +299,59 @@ BEGIN
              t.effective_until,
              t.tournament_effective_from,
              t.commission_split_from,
-             e.child_uid AS uid,
-             greatest(t.eff_from, COALESCE(e.assigned_at, '-infinity'::timestamptz)) AS eff_from,
+             step.child_uid AS uid,
+             greatest(t.eff_from, COALESCE(step.assigned_at, '-infinity'::timestamptz)) AS eff_from,
              t.depth + 1,
-             t.path || e.child_uid
+             t.path || step.child_uid
         FROM tree t
-        JOIN edges e
-          ON e.club_id = t.club_id
-         AND e.parent_uid = t.uid
+        CROSS JOIN LATERAL (
+          SELECT cm.user_id AS child_uid,
+                 COALESCE(
+                   (SELECT max(h.observed_at)
+                      FROM public.accounting_agreement_history h
+                     WHERE h.entity_type = 'club_members'
+                       AND h.entity_key = (cm.club_id::text || ':' || cm.user_id::text)
+                       AND h.after_terms->>'agent_id' = cm.agent_id::text
+                       AND COALESCE(h.before_terms->>'agent_id', '') IS DISTINCT FROM cm.agent_id::text),
+                   cm.joined_at
+                 ) AS assigned_at
+            FROM public.club_members cm
+           WHERE cm.club_id = t.club_id
+             AND cm.agent_id = t.uid
+             AND cm.user_id <> t.uid
+             AND COALESCE(cm.status, 'active') IN ('active', 'approved')
+          UNION ALL
+          SELECT child.user_id AS child_uid,
+                 COALESCE(
+                   (SELECT max(h.observed_at)
+                      FROM public.accounting_agreement_history h
+                     WHERE h.entity_type = 'agents'
+                       AND h.entity_key = child.id::text
+                       AND h.after_terms->>'parent_agent_id' = parent.id::text
+                       AND COALESCE(h.before_terms->>'parent_agent_id', '') IS DISTINCT FROM parent.id::text),
+                   child.joined_at,
+                   child.created_at
+                 ) AS assigned_at
+            FROM public.agents parent
+            JOIN public.agents child
+              ON child.parent_agent_id = parent.id
+             AND child.club_id = parent.club_id
+           WHERE parent.club_id = t.club_id
+             AND parent.user_id = t.uid
+             AND parent.status = 'active'
+             AND child.status = 'active'
+             AND child.user_id <> parent.user_id
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM public.club_members cm2
+                WHERE cm2.club_id = child.club_id
+                  AND cm2.user_id = child.user_id
+                  AND cm2.agent_id = parent.user_id
+                  AND COALESCE(cm2.status, 'active') IN ('active', 'approved')
+             )
+        ) step
        WHERE t.depth < 20
-         AND NOT e.child_uid = ANY(t.path)
+         AND NOT step.child_uid = ANY(t.path)
     ), dedup AS (
       SELECT t.rule_key,
              t.club_id,
@@ -381,7 +364,8 @@ BEGIN
              t.tournament_effective_from,
              t.commission_split_from
         FROM tree t
-       WHERE t.uid <> t.root_from_user
+       WHERE t.depth > 0
+         AND t.uid <> t.root_from_user
          AND t.uid <> t.to_user
          AND NOT EXISTS (
            SELECT 1
@@ -426,17 +410,6 @@ BEGIN
         FROM smarter_private.player_rake_share_rules r
        WHERE (p_club_id IS NULL OR r.club_id = p_club_id)
          AND r.include_downline
-    ), edges AS MATERIALIZED (
-      SELECT cm.club_id,
-             cm.agent_id AS parent_uid,
-             cm.user_id AS child_uid,
-             min(cm.joined_at) AS assigned_at
-        FROM public.club_members cm
-       WHERE cm.club_id IN (SELECT DISTINCT rt.club_id FROM roots rt)
-         AND cm.agent_id IS NOT NULL
-         AND cm.agent_id <> cm.user_id
-         AND COALESCE(cm.status, 'approved') IN ('active', 'approved')
-       GROUP BY cm.club_id, cm.agent_id, cm.user_id
     ), tree AS (
       SELECT rt.rule_key,
              rt.club_id,
@@ -446,14 +419,11 @@ BEGIN
              rt.effective_until,
              rt.tournament_effective_from,
              rt.commission_split_from,
-             e.child_uid AS uid,
-             greatest(rt.base_from, COALESCE(e.assigned_at, '-infinity'::timestamptz)) AS eff_from,
-             1 AS depth,
-             ARRAY[rt.from_user, e.child_uid] AS path
+             rt.from_user AS uid,
+             rt.base_from AS eff_from,
+             0 AS depth,
+             ARRAY[rt.from_user] AS path
         FROM roots rt
-        JOIN edges e
-          ON e.club_id = rt.club_id
-         AND e.parent_uid = rt.from_user
       UNION ALL
       SELECT t.rule_key,
              t.club_id,
@@ -463,16 +433,18 @@ BEGIN
              t.effective_until,
              t.tournament_effective_from,
              t.commission_split_from,
-             e.child_uid AS uid,
-             greatest(t.eff_from, COALESCE(e.assigned_at, '-infinity'::timestamptz)) AS eff_from,
+             cm.user_id AS uid,
+             greatest(t.eff_from, COALESCE(cm.joined_at, '-infinity'::timestamptz)) AS eff_from,
              t.depth + 1,
-             t.path || e.child_uid
+             t.path || cm.user_id
         FROM tree t
-        JOIN edges e
-          ON e.club_id = t.club_id
-         AND e.parent_uid = t.uid
+        JOIN public.club_members cm
+          ON cm.club_id = t.club_id
+         AND cm.agent_id = t.uid
        WHERE t.depth < 20
-         AND NOT e.child_uid = ANY(t.path)
+         AND cm.user_id <> t.uid
+         AND COALESCE(cm.status, 'active') IN ('active', 'approved')
+         AND NOT cm.user_id = ANY(t.path)
     ), dedup AS (
       SELECT t.rule_key,
              t.club_id,
@@ -485,7 +457,8 @@ BEGIN
              t.tournament_effective_from,
              t.commission_split_from
         FROM tree t
-       WHERE t.uid <> t.root_from_user
+       WHERE t.depth > 0
+         AND t.uid <> t.root_from_user
          AND t.uid <> t.to_user
          AND NOT EXISTS (
            SELECT 1
@@ -1378,7 +1351,28 @@ BEGIN
       FROM smarter_private.player_rake_share_rules r
       JOIN public.clubs c ON c.id = r.club_id
      WHERE coalesce(c.asset, 'chips') = p_asset
-       AND (p_user IN (r.from_user, r.to_user) OR r.include_downline)
+       AND (
+         p_user IN (r.from_user, r.to_user)
+         OR (
+           r.include_downline
+           AND (
+             EXISTS (
+               SELECT 1
+                 FROM public.club_members cm
+                WHERE cm.club_id = r.club_id
+                  AND cm.user_id = p_user
+                  AND cm.agent_id IS NOT NULL
+             )
+             OR EXISTS (
+               SELECT 1
+                 FROM public.agents ag
+                WHERE ag.club_id = r.club_id
+                  AND ag.user_id = p_user
+                  AND ag.parent_agent_id IS NOT NULL
+             )
+           )
+         )
+       )
   ) THEN
     RETURN;
   END IF;
@@ -1453,7 +1447,28 @@ BEGIN
       FROM smarter_private.player_rake_share_rules r
       JOIN public.clubs c ON c.id = r.club_id
      WHERE coalesce(c.asset, 'chips') = p_asset
-       AND (p_user IN (r.from_user, r.to_user) OR r.include_downline)
+       AND (
+         p_user IN (r.from_user, r.to_user)
+         OR (
+           r.include_downline
+           AND (
+             EXISTS (
+               SELECT 1
+                 FROM public.club_members cm
+                WHERE cm.club_id = r.club_id
+                  AND cm.user_id = p_user
+                  AND cm.agent_id IS NOT NULL
+             )
+             OR EXISTS (
+               SELECT 1
+                 FROM public.agents ag
+                WHERE ag.club_id = r.club_id
+                  AND ag.user_id = p_user
+                  AND ag.parent_agent_id IS NOT NULL
+             )
+           )
+         )
+       )
   ) THEN
     RETURN;
   END IF;
@@ -2148,15 +2163,15 @@ DO $postimage$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('smarter_private.fn_effective_player_rake_share_rules(uuid)', 'd89fd8b25f11f37653a5cf30cf7b4164', true),
+    ('smarter_private.fn_effective_player_rake_share_rules(uuid)', 'dce6d8121e0e6f49c6ded160bcc075aa', true),
     ('smarter_private.fn_apply_cash_rake_share_payable_contract(jsonb,numeric,text,uuid,integer)', '37cd5bcd3817d3e17ada91e1cb2034ed', false),
     ('public.ca_club_member_fee_totals(uuid,date,date,uuid)', 'cbd09657e9f28b64864617cde5167afa', false),
     ('public.ca_club_member_chicago_fee_totals(uuid,date,date,uuid)', 'a24bf8c4f6d00c408cacf1d59b0205c1', false),
     ('public.fn_ca_club_pacific_member_fee_totals(uuid,date,date,uuid)', '98e75a6cbd15de5aa109f5dc7c056abd', false),
     ('public.ca_club_member_period_fee_totals(uuid,uuid[],date,timestamp with time zone)', '70707f3bc68041b550c678b8759174cc', true),
     ('public.ca_club_member_statistics(uuid,uuid,text,date,date)', '518b22c7161df57e761ac79df5f15662', true),
-    ('smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)', 'cbbdd4f9984fecfb956ab1605ae7423c', false),
-    ('smarter_private.fn_player_rake_share_hand_cents(uuid,timestamp with time zone,text)', 'c82666ee3296f45b19971393296ee380', false),
+    ('smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)', 'f08aa810b393791d670ff0182d05b0b4', false),
+    ('smarter_private.fn_player_rake_share_hand_cents(uuid,timestamp with time zone,text)', 'b06bc283706fa05ada1c55b74e8551b6', false),
     ('public.ca_player_rake_stats_calendar(uuid,integer,text,text)', '2dfc5a1d637bed9c55b4715e6f0a29c4', true),
     ('smarter_private.running_week_agents(uuid,timestamp with time zone)', 'c76028f6c860134f242ed8e48f2a1a9a', true),
     ('public.fn_ca_promo_cash_payable_contract(uuid,uuid,uuid,jsonb)', '6cf41c22cb74f29ca9bd5966fd6cf338', true),

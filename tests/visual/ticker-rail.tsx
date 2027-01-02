@@ -50,7 +50,6 @@ const fromThePhotograph = startingSoonItem({
   buyIn: 180,
   buyInFee: 20,
   registered: 81,
-  isRegistered: false,
 });
 
 const freeroll = startingSoonItem({
@@ -61,7 +60,6 @@ const freeroll = startingSoonItem({
   buyIn: 0,
   buyInFee: 0,
   registered: 271,
-  isRegistered: false,
 });
 
 const overlay = overlayItem({
@@ -84,7 +82,6 @@ const urgent = startingSoonItem({
   buyIn: 9,
   buyInFee: 2,
   registered: 24,
-  isRegistered: false,
 });
 
 const operational: TickerItem[] = [

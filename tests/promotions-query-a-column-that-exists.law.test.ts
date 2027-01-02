@@ -135,8 +135,7 @@ describe('the money-path migrations that guard the bounty chests', () => {
 describe('a promotion cannot advertise a prize nobody can win, silently', () => {
   /**
    * `promotion_leaderboards.prize` is read and rendered to players. NOTHING
-   * writes it: updateLeaderboardScore upserts `score` only, and
-   * recalculate_leaderboard_ranks writes `rank` and `updated_at` only. There is
+   * writes it: recalculate_leaderboard_ranks writes `rank` only. There is
    * no high-hand scorer, no rake-race settler and no leaderboard payout job
    * anywhere in the repo.
    *
