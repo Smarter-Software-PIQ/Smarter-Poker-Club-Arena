@@ -520,8 +520,29 @@ export async function runStandaloneClubCase({
       closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
     });
   };
-  if (only === ONLY_HORSES)
-    return { unknown: (await horses()) ?? 'this run was asked for the Horses alone' };
+  const horseEvents = async () => {
+    if (!open('seat', 'Horses in a Sit & Go')) return null;
+    const { runHorseEventsCase } = await import('./standalone-club-horse-events-case.mjs');
+    return await runHorseEventsCase({
+      clubId,
+      players,
+      svc,
+      rpc,
+      engine,
+      patch,
+      play,
+      part,
+      step,
+      one,
+      until,
+      createEvent,
+      closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+    });
+  };
+  if (only === ONLY_HORSES) {
+    const untried = [await horses(), await horseEvents(), partialReason(leftOut)].filter(Boolean);
+    return { unknown: untried.join('; ') || 'this run was asked for the Horses alone' };
+  }
 
   // First, while a table is open: somebody signed in who is in no club of this run.
   await part('another club', async () => {
@@ -772,8 +793,10 @@ export async function runStandaloneClubCase({
     await runMessengerChipsCase({ clubId, players, svc, rpc, step });
   });
 
-  const untried = await horses();
-  unknown ??= untried;
+  for (const run of [horses, horseEvents]) {
+    const untried = await run();
+    unknown ??= untried;
+  }
 
   await part('owner screens', async () => {
     await inABrowser(async (browser) => {

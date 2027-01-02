@@ -22,6 +22,7 @@ import { capPaidPlaces, fieldCapFor, minPlayersFor } from '../../lib/tournamentF
 import {
   TOURNAMENT_CREATE_ERRORS,
   TournamentConfigRefusedError,
+  nextDailyOpenStartMs,
   payoutTotalIsValid,
   rebuyWindowIsOpen,
   startTimeIsPast,
@@ -106,7 +107,11 @@ import {
   type MttCreationProfileId,
 } from '../../../server/src/tournament/mttCreationProfiles';
 import { manualMttCreationProfile, selectedManualMttProfile } from '../../lib/mttCreationProfile';
-import { joinLocalStart, upcomingDateOptions } from '../../lib/quarterHourStartSelect';
+import {
+  joinLocalStart,
+  localDateValue,
+  upcomingDateOptions,
+} from '../../lib/quarterHourStartSelect';
 import {
   describeStoredMttStructure,
   mttClockDescription,
@@ -2455,7 +2460,30 @@ export default function CreateTournamentModal({
                 </div>
                 {startOutsideDailyHours && (
                   <p className={styles.errorText} role="alert">
-                    {TOURNAMENT_CREATE_ERRORS.tournament_start_outside_daily_hours}
+                    {TOURNAMENT_CREATE_ERRORS.tournament_start_outside_daily_hours}{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = new Date(nextDailyOpenStartMs());
+                        setStartTimeMode('scheduled');
+                        setScheduledDate(localDateValue(next));
+                        setScheduledTime(
+                          `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`
+                        );
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: '1px solid #86daff',
+                        borderRadius: 6,
+                        color: '#86daff',
+                        cursor: 'pointer',
+                        fontSize: '0.8rem',
+                        marginLeft: 6,
+                        padding: '2px 8px',
+                      }}
+                    >
+                      Schedule For 6:00 AM Chicago
+                    </button>
                   </p>
                 )}
               </div>

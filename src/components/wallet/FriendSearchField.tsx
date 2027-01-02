@@ -25,6 +25,7 @@ export function FriendSearchField({
   onChange,
   onSearch,
   failed,
+  disabled,
   placeholder,
 }: {
   label: string;
@@ -37,6 +38,7 @@ export function FriendSearchField({
   onSearch: () => void;
   /** The read failed; the form says so and offers the retry. */
   failed?: boolean;
+  disabled?: boolean;
   placeholder: string;
 }) {
   const id = useId();
@@ -101,6 +103,7 @@ export function FriendSearchField({
         spellCheck={false}
         enterKeyHint="search"
         placeholder={placeholder}
+        disabled={disabled}
         value={chosen ? chosen.name : text}
         onFocus={(event) => {
           setOpen(true);

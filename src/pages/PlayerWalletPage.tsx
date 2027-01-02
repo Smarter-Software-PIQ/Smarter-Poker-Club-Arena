@@ -43,7 +43,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { readClubContextParam, withClubContext } from '../utils/clubScopedPath';
 import { resolvePageClubId } from '../utils/resolvePageClubId';
 import { masterBus } from '../core/MasterBus';
-import { supabase } from '../lib/supabase';
 import { useWalletStore } from '../stores/useWalletStore';
 import { useUserStore } from '../stores/useUserStore';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -76,13 +75,14 @@ import {
 import { DIAMOND_ARENA_SLUG } from '../lib/constants';
 import { useDiamondFreerollCountdown } from '../hooks/useNextDiamondFreeroll';
 import { storeFetch } from './marketplace/marketplaceShared';
-import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
+import type { SearchableFriend } from '../utils/friendSearch';
 import { formatPopupText } from '../utils/popupStyle';
 import { mediaUrl } from '../utils/mediaBase';
 import { reportError } from '../utils/errorReporter';
 import { useRealtimeFinancials } from '../hooks/useRealtimeFinancials';
 import { useDiamondLedger, type DiamondLedgerRow } from '../hooks/useDiamondLedger';
 import { FriendSearchField } from '../components/wallet/FriendSearchField';
+import { readWalletFriends } from '../services/walletFriends';
 /* The paged tail both diamond panes render. `DIAMOND_LEDGER_PAGE` moved in
    there with the end line that reads it, so this page no longer imports it. */
 import { DiamondLedgerMore } from '../components/wallet/DiamondLedgerMore';
@@ -553,11 +553,6 @@ export function DiamondPlate({
 // TYPES USED BY THE SEND / RECEIVE / EARN PANES
 // ═══════════════════════════════════════════════════════════════════════════════
 
-interface FriendOption {
-  id: string;
-  name: string;
-}
-
 /* The Receive and Send ledgers are one query in two directions; the paging,
    the unique-key tiebreaker and the merge-on-refresh live in the hook. */
 
@@ -754,7 +749,7 @@ function PlayerWalletAccount({
   const [showDisputeModal, setShowDisputeModal] = useState(false);
 
   // ── Send diamonds ──
-  const [friends, setFriends] = useState<FriendOption[] | null>(null);
+  const [friends, setFriends] = useState<SearchableFriend[] | null>(null);
   const [friendsError, setFriendsError] = useState(false);
   const friendsLoadingRef = useRef(false);
   const [giftNames, setGiftNames] = useState<ReadonlyMap<string, string>>(new Map());
@@ -923,75 +918,8 @@ function PlayerWalletAccount({
    * The transfer route only pays ACCEPTED friends, so the recipient picker is
    * the friend list and nothing else. A free-text id box would let a player
    * type a stranger's id, press Send, and be refused with a 403 they could
-   * not act on. Both directions of `friendships` count as a friendship.
+   * not act on.
    */
-  const readFriends = useCallback(
-    /** Every accepted friend, or only those among `only`. */
-    async (only?: string[]): Promise<FriendOption[]> => {
-      if (!user?.id) return [];
-      /* EVERY FRIEND, NOT THE FIRST 500 (2026-10-17). Each direction was read
-         with .limit(500), and the profile names with one .in() over every id,
-         which PostgREST also caps at 1,000 rows: a player with 1,118 accepted
-         friends saw 502 of them in this picker. Each direction now pages to
-         its end on the unique id, and the names are read in chunks. */
-      const FRIEND_PAGE = 500;
-      const readSide = async (side: 'out' | 'in'): Promise<string[]> => {
-        const mine = side === 'out' ? 'user_id' : 'friend_id';
-        const theirs = side === 'out' ? 'friend_id' : 'user_id';
-        const found: string[] = [];
-        for (let from = 0; from < 50_000; from += FRIEND_PAGE) {
-          let query = supabase
-            .from('friendships')
-            .select('id, user_id, friend_id')
-            .eq(mine, user.id)
-            .eq('status', 'accepted');
-          if (only) query = query.in(theirs, only);
-          const page = await query
-            .order('id', { ascending: true })
-            .range(from, from + FRIEND_PAGE - 1);
-          if (page.error) throw page.error;
-          const rows = (page.data || []) as Array<{ friend_id?: string; user_id?: string }>;
-          for (const row of rows) {
-            const id = row[theirs];
-            if (id) found.push(id);
-          }
-          if (rows.length < FRIEND_PAGE) break;
-        }
-        return found;
-      };
-      const [out, inn] = await Promise.all([readSide('out'), readSide('in')]);
-      const ids = Array.from(new Set([...out, ...inn])).filter((id) => id && id !== user.id);
-      const NAME_CHUNK = 200;
-      const chunks: string[][] = [];
-      for (let i = 0; i < ids.length; i += NAME_CHUNK) chunks.push(ids.slice(i, i + NAME_CHUNK));
-      const pages = await Promise.all(
-        chunks.map(async (chunk) => {
-          const { data, error } = await supabase
-            .from('profiles')
-            .select(`id, ${PLAYER_NAME_COLUMNS}, player_number`)
-            .in('id', chunk);
-          if (error) throw error;
-          return (data || []) as unknown[];
-        })
-      );
-      return pages
-        .flat()
-        .map((p) => {
-          const row = p as unknown as Record<string, unknown> & {
-            id: string;
-            player_number?: number;
-          };
-          const name = playerDisplayName(row as never) || 'Player';
-          return {
-            id: row.id,
-            name: row.player_number ? `${name} (#${row.player_number})` : name,
-          };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
-    },
-    [user?.id]
-  );
-
   /* NOTHING IS READ UNTIL SOMETHING IS TYPED (Dan, 2027-01-01): "diamond
      wallet should not load all friends to start the page off". The search
      field calls this on the first letter; opening a pane never does. */
@@ -1000,7 +928,7 @@ function PlayerWalletAccount({
     friendsLoadingRef.current = true;
     setFriendsError(false);
     try {
-      const options = await readFriends();
+      const options = await readWalletFriends(user.id);
       if (ownsAccount()) setFriends(options);
     } catch (err) {
       reportError(err, 'PlayerWalletPage.loadFriends');
@@ -1018,13 +946,14 @@ function PlayerWalletAccount({
      line. */
   const giftRows = activeTab === 'send' ? sent : activeTab === 'receive' ? incoming : null;
   useEffect(() => {
+    if (!user?.id) return;
     const asked = giftNamesAskedRef.current;
     const ids = Array.from(
       new Set((giftRows ?? []).map((row) => row.counterpartyId).filter((id) => id !== null))
     ).filter((id) => !asked.has(id));
     if (ids.length === 0) return;
     ids.forEach((id) => asked.add(id));
-    readFriends(ids).then(
+    readWalletFriends(user.id, ids).then(
       (named) => {
         if (!isMounted.current) return;
         setGiftNames((prev) => new Map([...prev, ...named.map((f) => [f.id, f.name] as const)]));
@@ -1034,7 +963,7 @@ function PlayerWalletAccount({
         reportError(err, 'PlayerWalletPage.giftNames');
       }
     );
-  }, [giftRows, readFriends, isMounted]);
+  }, [giftRows, user?.id, isMounted]);
   const describeRow = useCallback(
     (row: DiamondLedgerRow, verb: 'Sent To' | 'Received From') => {
       const name = row.counterpartyId ? giftNames.get(row.counterpartyId) : undefined;

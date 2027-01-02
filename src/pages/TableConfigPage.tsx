@@ -52,6 +52,7 @@ import {
   clockLabel12,
   isCompleteLocalStart,
   joinLocalStart,
+  localDateValue,
   quarterHourOptions,
   splitLocalStart,
   upcomingDateOptions,
@@ -67,7 +68,9 @@ import {
   type RepeatChoice,
 } from '../lib/tableConfigRecurrence';
 import {
+  nextDailyOpenStartMs,
   startTimeIsPast,
+  startsInDailyHours,
   TOURNAMENT_CREATE_ERRORS,
   TournamentConfigRefusedError,
 } from '../lib/tournamentCreationRules';
@@ -1491,6 +1494,16 @@ export default function TableConfigPage({
     () => quarterHourOptions(startParts.time, clockLabel12),
     [startParts.time]
   );
+  const tableStartOutsideDailyHours = (() => {
+    if (config.gameMode !== 'mtt') return false;
+    if (isCompleteLocalStart(config.startTime)) {
+      const ms = new Date(config.startTime).getTime();
+      return Number.isFinite(ms) && !startsInDailyHours(ms);
+    }
+    if (config.tournamentSchedule) return false;
+    if (config.startTime) return false;
+    return !startsInDailyHours(Date.now() + 60 * 1000);
+  })();
 
   const repeatChoice = repeatChoiceFor(config);
   const monthlyHint = shortMonthHint(config.scheduleDayOfMonth);
@@ -2466,6 +2479,39 @@ export default function TableConfigPage({
                 ))}
               </select>
             </div>
+            {tableStartOutsideDailyHours && (
+              <p
+                role="alert"
+                style={{ color: '#ff8a93', fontSize: '0.85rem', margin: '4px 0 8px' }}
+              >
+                {TOURNAMENT_CREATE_ERRORS.tournament_start_outside_daily_hours}{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = new Date(nextDailyOpenStartMs());
+                    updateConfig(
+                      'startTime',
+                      joinLocalStart(
+                        localDateValue(next),
+                        `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`
+                      )
+                    );
+                  }}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid #86daff',
+                    borderRadius: 6,
+                    color: '#86daff',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    marginLeft: 6,
+                    padding: '2px 8px',
+                  }}
+                >
+                  Schedule For 6:00 AM Chicago
+                </button>
+              </p>
+            )}
             {/* "Save the Start Time" (2026-08-22): table_templates snapshots
                 the whole config including startTime, but a saved datetime goes
                 stale the moment it passes. This toggle instead remembers the
