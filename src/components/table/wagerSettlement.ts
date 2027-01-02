@@ -314,6 +314,24 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
     const short = (to: CardBox) =>
       to !== box && Math.hypot(to.left - box.left, to.top - box.top) <= box.height * 1.5;
     let spot = nearest([...others, ...button]);
+    // A wider total ("120" read as "60 BB") can touch a plate by a few pixels.
+    // A phone's landed stack gives those pixels, it never changes sides for them.
+    if (phone && !puck && !short(spot)) {
+      const beside = clearSpot(
+        box,
+        [[...others, ...button, ...plates, ...(guardAmount ? pot : [])]],
+        phoneRailBounds(scaler, canvas),
+        scale / 2,
+        owner,
+        rivals,
+        staysInside
+      );
+      if (
+        beside !== box &&
+        Math.hypot(beside.left - box.left, beside.top - box.top) <= box.height / 3
+      )
+        spot = beside;
+    }
     // A bet does not cross the felt to spare the button: that one gives way.
     if (button.length && !short(spot)) {
       const wrong =
