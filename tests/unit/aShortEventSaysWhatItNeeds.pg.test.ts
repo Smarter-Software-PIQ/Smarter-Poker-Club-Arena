@@ -26,9 +26,14 @@ const ROOT = resolve(__dirname, '../..');
 const DIR = resolve(ROOT, 'supabase/migrations');
 const FILE = readdirSync(DIR).find((f) => f.endsWith('_a_short_event_says_what_it_needs.sql'))!;
 const MIG = readFileSync(resolve(DIR, FILE), 'utf8');
+/** 2027-01-02: a club outside a union waits for no fleet. */
+const NOW_FILE = readdirSync(DIR).find((f) =>
+  f.endsWith('_a_borrowed_horse_never_hides_a_refund_time.sql')
+)!;
+const NOW = readFileSync(resolve(DIR, NOW_FILE), 'utf8');
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const [CLUB, HORSE_CLUB, UNION, ARENA] = [id(1), id(2), id(3), id(4)];
+const [CLUB, HORSE_CLUB, UNION, ARENA, UNION_CLUB] = [id(1), id(2), id(3), id(4), id(5)];
 const [ANN, BEN, HORSE] = [id(11), id(12), id(13)];
 const EVENT = id(21);
 
@@ -45,10 +50,11 @@ CREATE TABLE public.tournament_players (tournament_id uuid, user_id uuid, status
 CREATE FUNCTION public.fn_ca_can_read_tournament_roster(p uuid) RETURNS boolean LANGUAGE sql STABLE
   AS $$ SELECT coalesce(current_setting('test.reads', true), 'yes') <> 'no' $$;
 INSERT INTO public.clubs VALUES ('${CLUB}', NULL, 'chips'), ('${HORSE_CLUB}', NULL, 'chips'), ('${UNION}', NULL, 'chips'),
-  ('${ARENA}', NULL, 'diamonds');
+  ('${ARENA}', NULL, 'diamonds'), ('${UNION_CLUB}', '${id(6)}', 'chips');
 INSERT INTO public.profiles VALUES ('${ANN}', false), ('${BEN}', NULL), ('${HORSE}', true);
 INSERT INTO public.club_members VALUES ('${CLUB}', '${ANN}', 'active'), ('${CLUB}', '${BEN}', 'active'),
-  ('${ARENA}', '${ANN}', 'active'), ('${HORSE_CLUB}', '${HORSE}', 'suspended');
+  ('${ARENA}', '${ANN}', 'active'), ('${HORSE_CLUB}', '${HORSE}', 'suspended'),
+  ('${UNION_CLUB}', '${HORSE}', 'active');
 `;
 
 it('says how many more it needs, and a refund time only when the refund rule applies', () => {
@@ -115,6 +121,7 @@ it('says how many more it needs, and a refund time only when the refund rule app
     started = true;
     sql(STUB);
     sql(MIG);
+    sql(NOW);
     /** "needed|minutes from start to refund", or '' when there is nothing to say. */
     const ask = (reads = 'yes') =>
       one(`SET test.reads='${reads}'; SET ROLE authenticated; SELECT n.players_needed || '|' ||
@@ -181,8 +188,13 @@ it('says how many more it needs, and a refund time only when the refund rule app
     event(`min_players=2, format_contract='mtt-v1'`);
     expect(ask()).toBe('');
 
-    // A pool that can still fill it, whatever that member's standing: no refund time, no reason.
+    // A club outside a union borrows its Horses and waits for none, whoever holds or held a member row there.
     event(`club_id='${HORSE_CLUB}'`);
+    expect(ask(), 'a borrowed Horse hides no refund time').toBe('1|30');
+    event(`club_id='${HORSE_CLUB}'`, [[ANN], [HORSE]]);
+    expect(ask(), 'nor does one in the event itself').toBe('1|30');
+    // A club of a union keeps its own, which can still fill it: no refund time, no reason.
+    event(`club_id='${UNION_CLUB}'`);
     expect(ask()).toBe('1|none');
     // A union event draws on every club of the union, by either record of it.
     event(`union_id='${UNION}'`);

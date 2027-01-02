@@ -7,6 +7,10 @@ import {
   fleetSeatsIn,
   freeForAClub,
 } from './ClubHorseArrivals.js';
+import {
+  EMPTY_PAST_START_CANCEL_AFTER_MS,
+  shouldRefundUnfillableShortEvent,
+} from '../tournament/emptyPastStartEvent.js';
 import { TournamentRecurringService } from './TournamentRecurringService.js';
 import { sliceMethod } from '../testHelpers/sourceWindow.js';
 
@@ -193,5 +197,35 @@ describe('the fleet itself never enters a borrowed Horse in an event of that clu
     expect(await pool({ ...club, union_id: 'u' })).toEqual(['horse']);
     expect(await pool({ ...club, union_id: null }, 'u')).toEqual(['horse']);
     expect(await pool(null)).toEqual(['horse']);
+  });
+
+  // The refund of a short event asks this same pool (GameServer.refundUnfillableShortEvent). A Horse lent to a cash table,
+  // or registered in the short event itself, is a member there and must not hold everybody's buy-in.
+  it('and its short event is refunded on time, whoever is on loan there; a union still waits for its own', async () => {
+    const now = Date.parse('2027-01-02T18:00:00Z');
+    const waits = async (host: { union_id: string | null }, union: string | null) => {
+      await pool({ ...club, ...host });
+      const from = supabase.from.bind(supabase);
+      vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
+        const answer = from(table as never) as unknown as Record<string, unknown>;
+        if (table === 'tournaments')
+          answer.maybeSingle = async () => ({ data: { club_id: 'club', union_id: union } });
+        if (table === 'profiles') answer.limit = async () => ({ data: [{ id: 'horse' }] });
+        return answer;
+      }) as never);
+      const hostPoolHasHorse = await new TournamentRecurringService().hostPoolHasHorse('event');
+      return !shouldRefundUnfillableShortEvent({
+        seatFirst: false,
+        poolFinalized: false,
+        rosterCount: 2,
+        minPlayers: 3,
+        startTimeMs: now - EMPTY_PAST_START_CANCEL_AFTER_MS,
+        nowMs: now,
+        hostPoolHasHorse,
+      });
+    };
+    expect(await waits({ union_id: null }, null)).toBe(false);
+    expect(await waits({ union_id: 'u' }, null)).toBe(true);
+    expect(await waits({ union_id: null }, 'u')).toBe(true);
   });
 });
