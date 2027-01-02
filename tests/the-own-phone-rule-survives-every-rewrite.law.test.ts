@@ -39,6 +39,8 @@ const NOT_A_PROMO_DOOR: Record<string, string> = {
   'smarter_private.reward_device_groups': 'an operator readout that refuses nobody',
   'smarter_private.referral_quality': 'an operator readout that refuses nobody',
   'smarter_private.fn_ca_find_linked_accounts_2hop': 'a lookup; its callers apply the rule first',
+  'smarter_private.fn_reconcile_verified_signup_bonuses':
+    'seeds missing device sightings and delegates promo eligibility to fn_ca_signup_bonus',
 };
 
 interface Body {
