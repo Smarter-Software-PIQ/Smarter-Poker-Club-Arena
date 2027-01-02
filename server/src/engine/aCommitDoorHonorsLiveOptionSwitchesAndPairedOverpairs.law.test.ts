@@ -122,7 +122,7 @@ const TOURNEY_PROFILE = replayProfiles('tournament').find((p: { live?: boolean }
 let switchSeq = 0;
 function buildSwitchMessage(
   options: Readonly<Record<string, string>>,
-  readAtEpochMs: number = Date.now()
+  readAtEpochMs: number = AT_MS
 ) {
   switchSeq += 1;
   return {
@@ -288,8 +288,7 @@ async function executeCommitDoorTurn(cfg: {
   bigBlind: number;
   actionHistory: ActionRecord[];
 }): Promise<{ committedAction: string; committedAmount: number; fires: string[] }> {
-  vi.useFakeTimers();
-  vi.setSystemTime(AT_MS);
+  vi.useFakeTimers({ now: AT_MS });
 
   const heroId = H(2);
   const villainId = U(5);
@@ -391,7 +390,7 @@ async function executeCommitDoorTurn(cfg: {
         action: action as ActionRecord['action'],
         amount,
         stage: cfg.stage,
-        timestamp: Date.now(),
+        timestamp: AT_MS,
       } as ActionRecord);
       state.currentPlayerSeat = 5;
       return true;
@@ -599,8 +598,7 @@ describe('LAW 1: ServerTableEngineTurns Commit-Door & WTA nearBubble Option-Swit
 
     // 1. Live switches ON: commit door sees omahaOpponentLifetimeHud=true and preserves worker check
     //    on both #64105952 (river OOP into turn raiser) and #64146648 (turn OOP into flop raiser)!
-    vi.useFakeTimers();
-    vi.setSystemTime(AT_MS);
+    vi.useFakeTimers({ now: AT_MS });
     sharedPool!.broadcastStyleSwitch(
       buildSwitchMessage(
         {
@@ -770,14 +768,14 @@ describe('LAW 1: ServerTableEngineTurns Commit-Door & WTA nearBubble Option-Swit
       const handBlinds = { smallBlind: 50, bigBlind: 100, ante: 0, bigBlindAnte: false };
 
       // With both switches OFF, WTA nearBubble stays raw true (legacy flag-off behavior)
-      const nowWall = Date.now();
+      vi.useFakeTimers({ now: AT_MS });
       sharedPool!.broadcastStyleSwitch(
         buildSwitchMessage(
           {
             omahaOpponentLifetimeHud: 'off',
             tournamentUtilityStackScaledMargin: 'off',
           },
-          nowWall
+          AT_MS
         ) as never
       );
       const ctxOff = engine.horseTournamentContext(hero, [hero, villain], 1, 'nlh', handBlinds);
@@ -790,7 +788,7 @@ describe('LAW 1: ServerTableEngineTurns Commit-Door & WTA nearBubble Option-Swit
             omahaOpponentLifetimeHud: 'off',
             tournamentUtilityStackScaledMargin: 'on',
           },
-          nowWall + 1
+          AT_MS + 1
         ) as never
       );
       const ctxOn = engine.horseTournamentContext(hero, [hero, villain], 1, 'nlh', handBlinds);
