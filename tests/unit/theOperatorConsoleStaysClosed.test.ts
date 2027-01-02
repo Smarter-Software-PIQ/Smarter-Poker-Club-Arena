@@ -156,3 +156,26 @@ describe('the guard cannot be quietly narrowed', () => {
     );
   });
 });
+
+describe('a page for the platform owner asks who is calling in its own text (2027-01-02)', () => {
+  it('so the live scanner, which follows helpers in public only, can see that it does', () => {
+    // fn_ca_new_club_progress asked only through a smarter_private helper. Nothing was exposed, but the
+    // scanner could not tell, and the hourly audit stayed red overnight.
+    const newest = new Map<string, string>();
+    for (const file of readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()) {
+      const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
+      if (!sql.includes('ca_caller_is_platform_owner')) continue;
+      for (const [, name, , body] of sql.matchAll(
+        /CREATE (?:OR REPLACE )?FUNCTION public\.(\w+)\([\s\S]*?\bAS (\$\w*\$)([\s\S]*?)\2/gi
+      ))
+        newest.set(name, body);
+    }
+    const gated = [...newest].filter(([, body]) => body.includes('ca_caller_is_platform_owner()'));
+    expect(gated.map(([name]) => name)).toContain('fn_ca_new_club_progress');
+    expect(gated.filter(([, body]) => !body.includes('auth.uid()')).map(([name]) => name)).toEqual(
+      []
+    );
+  });
+});

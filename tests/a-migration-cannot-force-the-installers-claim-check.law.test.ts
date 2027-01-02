@@ -11,7 +11,8 @@
  * were refused are caught.
  */
 import { describe, expect, it } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -109,17 +110,20 @@ describe('a migration cannot force the installer claim check', () => {
 
   it('catches the exact merged bytes production refused on 2026-11-23, and the held file', () => {
     expect(installerClaimRisks(HELD, read(HELD))).toHaveLength(1);
-    try {
-      // #11810, the give-back as first merged: refused at install 04:10 UTC.
-      const sql = execFileSync('git', ['show', `58f9fa7c6:supabase/migrations/${GIVE_BACK}`], {
-        cwd: ROOT,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      expect(installerClaimRisks(GIVE_BACK, sql)).toHaveLength(1);
-    } catch {
-      // A shallow checkout may not hold the commit; the held file and the fixtures still pin the rule.
-    }
+    // #11810, the give-back as first merged: refused at install 04:10 UTC. Rebuilt from the repaired
+    // file and proved by its hash. Until 2027-01-02 it was read with `git show`, which in a checkout
+    // without old files downloads one from GitHub mid-test; that stalled for 30 seconds and failed
+    // an unrelated pull request, and its catch also hid a real failure of the rule.
+    const refused = read(GIVE_BACK)
+      .replace(
+        / {2}-- The deferred conservation checks run at COMMIT\.[\s\S]*?nothing applied\)\.\n/,
+        '  SET CONSTRAINTS ALL IMMEDIATE;\n\n'
+      )
+      .replace('  IF v_probe THEN\n    SET CONSTRAINTS ALL IMMEDIATE;\n', '  IF v_probe THEN\n');
+    expect(createHash('sha256').update(refused).digest('hex')).toBe(
+      '4383db9e9a4e4b2e231225c738ea5899d75f85e3532f9999dc860fd61cdca053'
+    );
+    expect(installerClaimRisks(GIVE_BACK, refused)).toHaveLength(1);
   });
 
   it.each(Object.entries(REFUSED))('refuses the statement %s', (_name, sql) => {
