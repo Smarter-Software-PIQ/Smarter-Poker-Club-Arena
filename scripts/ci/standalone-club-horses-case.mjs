@@ -20,7 +20,10 @@
 // tests/unit/anOwnerBorrowsHorses.pg.test.ts (a rebuy inside the limit and one
 // past it) and aBorrowedHorseSurvivesAnEngineUpdate.pg.test.ts.
 //
-// The players only ever check or fold, so a run costs a few blinds.
+// The players check when they owe nothing. Until the hands this case needs are
+// dealt the first one also calls one big blind at most, which costs at worst
+// half a chip a hand. After that, through the long waits, both fold to any bet,
+// so only their blinds are spent. Each sits down with all it holds.
 import { randomUUID } from 'node:crypto';
 
 /** Two at once, and how many of the table's largest buy-ins each limit covers: one Horse, then both. */
@@ -50,6 +53,25 @@ const cents = (value) => {
 export function runLimit(state, needed) {
   return (cents(needed) + cents(state?.lost_7_days ?? 0)) / 100;
 }
+
+/**
+ * What the player does with a hand: check, call up to one big blind, fold to more. Until 2027-01-02 it was given
+ * ['check', 'fold'], and the engine turns a check that owes chips into a call: on the night of January 2 it called a
+ * Horse's aces down with three-deuce, lost its five chips in the first hand, and the run waited for hands nobody was left
+ * to play. A hand it cannot read is folded, and so is every bet once calls()
+ * says no.
+ */
+export function smallCaller(bb, calls = () => true) {
+  return (state, userId) => {
+    const me = state?.players?.find((player) => player.user_id === userId);
+    const owes = me ? cents(state.current_bet) - cents(me.bet ?? 0) : Infinity;
+    if (owes <= 0) return ['check'];
+    return owes <= cents(bb) && calls() ? ['call', 'fold'] : ['fold'];
+  };
+}
+
+/** The most that player can lose in one hand against one other: two big blinds before the flop and one on each street. */
+export const WORST_HAND_BB = 5;
 
 /** Null, or why the case was not tried: the doors are not installed, or this club is not offered them. */
 export function horsesRefusal(answer) {
@@ -139,18 +161,16 @@ export async function runHorsesCase({
       p_max_chips: limit,
     });
   const people = [alone, second];
+  const held = async (who) =>
+    cents(
+      (await one(`club_members?club_id=eq.${clubId}&user_id=eq.${who.userId}&select=chip_balance`))
+        ?.chip_balance
+    ) / 100;
   /** What both players hold between them. */
   const wallet = async () => {
-    let held = 0;
-    for (const who of people)
-      held += cents(
-        (
-          await one(
-            `club_members?club_id=eq.${clubId}&user_id=eq.${who.userId}&select=chip_balance`
-          )
-        )?.chip_balance
-      );
-    return held / 100;
+    let total = 0;
+    for (const who of people) total += cents(await held(who));
+    return total / 100;
   };
   const seatsAt = async (tableId) => {
     const rows = await svc(
@@ -250,13 +270,21 @@ export async function runHorsesCase({
           p_user_id: who.userId,
           p_table_id: tableId,
           p_seat_number: seatNumber,
-          p_amount: Number(table.min_buy_in),
+          p_amount: Math.min(Number(table.max_buy_in), await held(who)),
           p_auto_rebuy: false,
           p_club_id: clubId,
           p_idempotency_key: randomUUID(),
         });
       const plays = (who) =>
-        games.push(play({ tableId, players: [who], engine, patch, actions: ['check', 'fold'] }));
+        games.push(
+          play({
+            tableId,
+            players: [who],
+            engine,
+            patch,
+            actions: smallCaller(HORSE_GAME.bb, () => !dealt),
+          })
+        );
 
       const on = await allow(HORSE_LIMITS.one);
       step('horses: the owner turned them on with a limit that covers one', on.ok, on.body);

@@ -3,11 +3,13 @@ import {
   HORSE_GAME,
   HORSE_HANDS,
   HORSE_LIMITS,
+  WORST_HAND_BB,
   horseBooks,
   horsesRefusal,
   putHorsesAway,
   runHorsesCase,
   runLimit,
+  smallCaller,
   worstLent,
 } from '../../scripts/ci/standalone-club-horses-case.mjs';
 
@@ -38,6 +40,7 @@ function club(faults: Faults = {}) {
   const c = {
     on: false,
     bank: 1000,
+    paid: {} as Record<string, number>,
     wallets: { 'u-a': 8, 'u-b': 8 } as Record<string, number>,
     open: false,
     people: [] as string[],
@@ -107,7 +110,8 @@ function club(faults: Faults = {}) {
     if (fn === 'atomic_table_buyin') {
       const who = args.p_user_id as string;
       c.people.push(who);
-      c.wallets[who] -= 5;
+      c.paid[who] = Number(args.p_amount);
+      c.wallets[who] -= c.paid[who];
       return { status: 200, body: {} };
     }
     throw Error(fn);
@@ -158,6 +162,7 @@ function club(faults: Faults = {}) {
   const steps: { name: string; ok: boolean; detail?: unknown }[] = [];
   const step = (name: string, ok: boolean, detail?: unknown) => steps.push({ name, ok, detail });
   const stop = vi.fn();
+  const play = vi.fn((_game: unknown) => ({ check: () => {}, stop, hands: [] }));
   const run = () =>
     runHorsesCase({
       clubId: CLUB,
@@ -171,11 +176,11 @@ function club(faults: Faults = {}) {
       engine: vi.fn(async (token: string) => {
         c.people = c.people.filter((who) => who !== token);
         // Each Horse lost 0.05 to the first player, and nobody else a chip.
-        c.wallets[token] += 5 + (token === 'u-a' ? c.were.length * 0.05 : 0);
+        c.wallets[token] += c.paid[token] + (token === 'u-a' ? c.were.length * 0.05 : 0);
         return { status: 200, body: { success: true } };
       }),
       patch: {},
-      play: vi.fn(() => ({ check: () => {}, stop, hands: [] })),
+      play,
       part: async (name: string, body: () => Promise<void>) => {
         try {
           await body();
@@ -194,7 +199,15 @@ function club(faults: Faults = {}) {
       },
       closeGame: async (_kind: string, id: string) => void c.closed.push(id),
     });
-  return { c, run, steps, rpc, stop, failed: () => steps.filter((s) => !s.ok).map((s) => s.name) };
+  return {
+    c,
+    run,
+    steps,
+    rpc,
+    stop,
+    play,
+    failed: () => steps.filter((s) => !s.ok).map((s) => s.name),
+  };
 }
 
 describe('the live proof of Horses in a club outside a union', () => {
@@ -318,4 +331,90 @@ it('a run that died with Horses on is put away before the club is emptied', asyn
   );
   const before = club({ notInstalled: true });
   expect(await putHorsesAway({ ...away, rpc: before.rpc })).toBe(true);
+});
+
+describe('the player cannot be played out of its chair', () => {
+  const answers = smallCaller(HORSE_GAME.bb);
+  const facing = (current_bet: unknown, bet: unknown = 0) =>
+    answers(
+      {
+        current_bet,
+        players: [
+          { user_id: 'u-h', bet: current_bet },
+          { user_id: 'u-a', bet },
+        ],
+      },
+      'u-a'
+    );
+
+  it('folds to the bet that emptied it, calls a big blind and checks when it owes nothing', () => {
+    expect(facing(5.65)[0]).toBe('fold');
+    expect(facing(0.44)[0]).toBe('fold');
+    expect(facing(0.11)[0]).toBe('fold');
+    expect(facing(0.3, 0.2)[0]).toBe('call');
+    expect(facing(0.1, 0.05)[0]).toBe('call');
+    expect(facing(0.1, 0.1)).toEqual(['check']);
+    expect(facing(0)).toEqual(['check']);
+  });
+
+  it('never sends a check while it owes, because the engine reads that as a call', () => {
+    for (let owes = 1; owes <= 2000; owes += 1) expect(facing(owes / 100)).not.toContain('check');
+  });
+
+  it('folds a hand it is not in', () => {
+    expect(answers({ current_bet: 0.1, players: [] }, 'u-a')).toEqual(['fold']);
+    expect(answers({ current_bet: 0.1 }, 'u-a')).toEqual(['fold']);
+  });
+
+  it('keeps chips through every hand the case needs, and twice over, whatever it is dealt and whatever is bet', () => {
+    // The dearest hand there is: whoever plays it bets exactly one big blind more at every chance and always wins.
+    for (const blind of [HORSE_GAME.sb, HORSE_GAME.bb]) {
+      let lost = 0;
+      for (let street = 0; street < 4; street += 1) {
+        let mine = street ? 0 : blind;
+        let bet = street ? 0 : HORSE_GAME.bb;
+        const answer = () => facing(bet, mine)[0];
+        if (answer() === 'call') mine = bet; // completes the small blind
+        bet = Number((bet + HORSE_GAME.bb).toFixed(2));
+        expect(answer()).toBe('call');
+        mine = bet;
+        lost += mine;
+      }
+      expect(lost).toBeCloseTo(WORST_HAND_BB * HORSE_GAME.bb, 5);
+    }
+    const buyIn = 50 * HORSE_GAME.bb; // the least a player may sit down with at this table
+    expect(2 * HORSE_HANDS * WORST_HAND_BB * HORSE_GAME.bb).toBeLessThan(buyIn);
+  });
+
+  it('is the player the case plays, and a hand without rake balances', async () => {
+    const run = club();
+    await run.run();
+    expect(run.failed()).toEqual([]);
+    const { actions } = run.play.mock.calls[0][0] as { actions: typeof answers };
+    expect(actions({ current_bet: 5.65, players: [{ user_id: 'u-a', bet: 0 }] }, 'u-a')).toEqual([
+      'fold',
+    ]);
+    const books = {
+      bankBefore: 1000,
+      walletBefore: 8,
+      state: { bank: 1000.15, result: 0.15 },
+      walletAfter: 7.85,
+    };
+    expect(
+      horseBooks({ ...books, hands: [{ rake_amount: 0, bbj_amount: 0 }], horseWallets: [] }).ok
+    ).toBe(true);
+  });
+
+  it('folds to every bet once the hands are dealt, and sits down with all it holds', async () => {
+    const run = club();
+    await run.run();
+    expect(run.c.paid).toEqual({ 'u-a': 8, 'u-b': 8 });
+    const late = run.play.mock.calls.map(([game]) => (game as { actions: typeof answers }).actions);
+    expect(late).toHaveLength(2);
+    for (const actions of late) {
+      const owing = { current_bet: 0.1, players: [{ user_id: 'u-a', bet: 0.05 }] };
+      expect(actions(owing, 'u-a')).toEqual(['fold']);
+      expect(actions({ ...owing, current_bet: 0.05 }, 'u-a')).toEqual(['check']);
+    }
+  });
 });

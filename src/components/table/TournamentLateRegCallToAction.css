@@ -1,12 +1,17 @@
-/* Keep the live labels inside the Spotlight control. */
+/* Keep the live labels inside the Spotlight control.
+
+   Dan, 2027-01-01: "THE REG CLOSES IN TAP HERE TO ENTER, NEEDS TO BE LARGER AND
+   CENTERED ABOVE THE TOURNAMENT BAR." Wide and low: that band is between the
+   bottom player's plate and the bar, and nine seats on a phone leave 63px of
+   it. Type is sized from the height (cqh), and fitted to the width. */
 .tournament-entry-holder {
   position: relative;
   isolation: isolate;
   display: block;
   flex-shrink: 0;
-  width: min(calc(100vw - 24px), calc(var(--sp-bottom-row-h, 56px) * 4.6127), 420px);
+  width: min(calc(100vw - 24px), 460px);
   max-width: 100%;
-  aspect-ratio: 2108 / 457;
+  height: var(--sp-entry-h, 54px);
   margin: 0 auto;
   padding: 0;
   box-sizing: border-box;
@@ -24,7 +29,7 @@
   font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
   cursor: pointer;
   pointer-events: auto;
-  container-type: inline-size;
+  container-type: size;
   -webkit-tap-highlight-color: transparent;
 }
 .tournament-entry-holder:focus-visible {
@@ -37,28 +42,28 @@
 .tournament-entry-holder__clock,
 .tournament-entry-holder__face {
   position: absolute;
-  top: 20%;
-  height: 60%;
+  top: 6%;
+  height: 88%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1cqw;
+  gap: 2cqh;
   text-align: center;
   min-width: 0;
 }
 .tournament-entry-holder__clock {
-  left: 21%;
-  width: 26%;
+  left: 19%;
+  width: 29%;
   border-right: 1px solid rgb(163 178 190 / 64%);
 }
 .tournament-entry-holder__face {
-  left: 48%;
-  width: 50%;
+  left: 49.5%;
+  width: 48.5%;
 }
 .tournament-entry-holder__label {
   color: #86daff;
-  font-size: clamp(9px, 3.45cqw, 13px);
+  font-size: clamp(11px, 26cqh, 17px);
   line-height: 1.1;
   font-weight: 700;
   letter-spacing: 0.015em;
@@ -70,13 +75,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
+  width: 95%;
   min-width: 0;
 }
 .tournament-entry-holder__time {
   display: inline-block;
   color: #86daff;
-  font-size: calc(6.6cqw * var(--fit, 1));
+  font-size: calc(min(50cqh, 34px) * var(--fit, 1));
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -87,7 +92,7 @@
   font-style: italic;
   display: inline-block;
   color: #f4f7fb;
-  font-size: calc(5.6cqw * var(--fit, 1));
+  font-size: calc(min(48cqh, 32px) * var(--fit, 1));
   font-weight: 800;
   line-height: 1.1;
   text-transform: none;
@@ -100,7 +105,7 @@
 .tournament-entry-holder::before {
   content: '';
   position: absolute;
-  inset: 5% 79% 5% 1%;
+  inset: 5% 82% 5% 1%;
   background: url('/assets/promotions/promo-icon-free-buy-ticket-v1.webp') center / contain
     no-repeat;
   filter: drop-shadow(0 2px 3px #050607);
@@ -108,4 +113,23 @@
 }
 .tournament-entry-holder[data-entry='addon']::before {
   background-image: url('/game-card-icons/rebuy-addon-chip-stack-v1.webp');
+}
+
+/* Centred on the bar, resting just above its painted edge. The open bar grows
+   into the home-indicator band (--sp-tdock-grow), so the rest of that band is
+   given back here rather than left empty under the button. */
+.table-page.table-page--tournament[data-hero='false']
+  .action-panel-wrapper
+  > .spectator-footer-bar.spectator-footer-bar:has(> .tournament-entry-holder) {
+  width: 100%;
+  align-self: stretch;
+  padding: 0 0 4px;
+  margin-bottom: calc(var(--sp-tdock-grow, 0px) - var(--sp-tdock-safe, 0px));
+  background: none;
+}
+/* Every ring but nine leaves a phone a deeper band under the bottom player. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .table-page:not([data-seats='9']):not(.table-page--desktop-stage) .tournament-entry-holder {
+    --sp-entry-h: 84px;
+  }
 }
