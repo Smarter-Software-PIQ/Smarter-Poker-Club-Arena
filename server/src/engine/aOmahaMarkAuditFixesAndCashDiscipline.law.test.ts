@@ -1508,11 +1508,14 @@ describe('OMAHA-M1 Forensic Audit Law Suite (PLO4 / PLO5 / PLO6 & Shared-Memory 
         return [];
       },
     };
+    const flushMicrotasks = async (n = 16) => {
+      for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+    };
     const store = new OpponentHudStore(deps);
     store.setArmed(true);
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMicrotasks();
     store.warm([HERO_ID, OPP_A_ID], 'plo5', 'sit');
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMicrotasks();
     upserts.length = 0;
 
     const mkHand = (idx: number, atMs: number) => ({
@@ -1544,14 +1547,14 @@ describe('OMAHA-M1 Forensic Audit Law Suite (PLO4 / PLO5 / PLO6 & Shared-Memory 
       now += 8_000;
       expect(store.onAcceptedHand(mkHand(i, now))).toBe(2);
     }
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMicrotasks();
     expect(upserts.length).toBe(0);
 
     // 25th hand after >= 2 minutes (192s >= 120s): triggers background dirty-hand checkpoint!
     now += 8_000;
     expect(now - AT_MS).toBeGreaterThanOrEqual(HUD_DIRTY_MIN_INTERVAL_MS);
     expect(store.onAcceptedHand(mkHand(25, now))).toBe(2);
-    await new Promise((r) => setTimeout(r, 25));
+    await flushMicrotasks();
     expect(upserts.length).toBeGreaterThanOrEqual(1);
     expect(stored.get(`plo5|${OPP_A_ID}`)?.hands).toBe(25);
     expect(store.stats().dirty).toBe(0);
@@ -1561,6 +1564,9 @@ describe('OMAHA-M1 Forensic Audit Law Suite (PLO4 / PLO5 / PLO6 & Shared-Memory 
   it('14. Fix 6B (PlayerHudFormatStore >= 25 dirty hands & >= 2 min checkpoint): persists dirty format rows opportunistically without bumping earlySaves or rewriting #sync', async () => {
     expect(PLAYER_HUD_DIRTY_HANDS_CHECKPOINT).toBe(25);
     expect(PLAYER_HUD_DIRTY_MIN_INTERVAL_MS).toBe(120_000);
+    const flushMicrotasks = async (n = 16) => {
+      for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
+    };
     let now = AT_MS;
     const formatUpserts: PlayerHudSaveRow[][] = [];
     const formatRows = new Map<string, PlayerHudStoredRow>();
@@ -1584,7 +1590,7 @@ describe('OMAHA-M1 Forensic Audit Law Suite (PLO4 / PLO5 / PLO6 & Shared-Memory 
     });
     pStore.setArmed(true);
     pStore.warm([HERO_ID, OPP_A_ID], 'plo5', 'cash');
-    await new Promise((r) => setTimeout(r, 15));
+    await flushMicrotasks();
 
     for (let i = 1; i <= 25; i++) {
       now += 6_000; // 25 * 6s = 150s >= 120s
@@ -1611,7 +1617,7 @@ describe('OMAHA-M1 Forensic Audit Law Suite (PLO4 / PLO5 / PLO6 & Shared-Memory 
         winners: [{ userId: HERO_ID, amount: 8 }],
       });
     }
-    await new Promise((r) => setTimeout(r, 25));
+    await flushMicrotasks();
     expect(formatUpserts.length).toBeGreaterThanOrEqual(1);
     expect(pStore.stats().earlySaves).toBe(0);
     expect(formatRows.has('nlh|cash|#sync')).toBe(false);
