@@ -48,6 +48,7 @@ if the test does it again after that, a new row opens. Write the cause in the ta
 
 ## December 31, 2026
 
-| Seen | What failed                 | Cause                                                                                                                                                                         | Now                                             |
-| ---- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| 1    | `conservationSweepReads.pg` | The test database compiled its queries, which production never does. The first one also loads a 120 MB library inside the statement's 8 s limit. That it took 8 s is inferred | Compiling is off in the shared scratch database |
+| Seen | What failed                                                                | Cause                                                                                                                                                                         | Now                                             |
+| ---- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| 1    | `conservationSweepReads.pg`                                                | The test database compiled its queries, which production never does. The first one also loads a 120 MB library inside the statement's 8 s limit. That it took 8 s is inferred | Compiling is off in the shared scratch database |
+| 2    | `aStagedOmahaOptionHasNoSlowTail`, `holdemMultiwayOpeningValueBetIsPriced` | Close to its limit on every run (1.64 to 1.82 of 2), so a busy machine took it over (2.01, 2.02). It scored the same hands again for every opponent                           | Scores each hand once; the limit is unchanged   |
