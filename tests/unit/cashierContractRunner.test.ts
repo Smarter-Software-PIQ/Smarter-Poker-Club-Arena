@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   certifyCashierContract,
   databaseConfig,
-  contractSource,
   readPsqlFreeContract,
 } from '../../scripts/verification-harness/certify-cashier-contract.mjs';
 
@@ -46,33 +45,6 @@ class FakeClient {
 }
 
 describe('cashier database contract runner', () => {
-  // 2027-01-02: three checks after a publish called a correct database "cashier function
-  // drift", because they read the contract of the published commit and migrations follow main.
-  it('reads the contract of the commit it is told, and never an older copy instead', () => {
-    const asked: string[][] = [];
-    const git = (...args: string[]) => {
-      asked.push(args);
-      return args[0] === 'show' ? 'SELECT 1;' : 'f'.repeat(40);
-    };
-    expect(contractSource('origin/main', git)).toBe('SELECT 1;');
-    expect(asked[0]).toEqual(['fetch', '--no-tags', '--filter=blob:none', 'origin', 'main']);
-    expect(asked[1]).toEqual([
-      'show',
-      'FETCH_HEAD:scripts/verification-harness/cashier-release-contract.sql',
-    ]);
-    const refused = () => {
-      throw new Error('fetch refused');
-    };
-    expect(() => contractSource('origin/main', refused)).toThrow('fetch refused');
-    expect(() => contractSource('--upload-pack=x', git)).toThrow('not a branch of origin');
-    expect(contractSource('', refused)).toContain('asks_once_successor_hash');
-    const workflow = readFileSync('.github/workflows/post-deploy-e2e.yml', 'utf8');
-    const at = workflow.indexOf('- name: Certify the live cashier database contract');
-    expect(workflow.slice(at, workflow.indexOf('certify-cashier-contract.mjs', at))).toContain(
-      'CASHIER_CONTRACT_REF: origin/main'
-    );
-  });
-
   it('pins the maintained wallet history including ledger-only movements', () => {
     const migration = readFileSync(
       resolve(

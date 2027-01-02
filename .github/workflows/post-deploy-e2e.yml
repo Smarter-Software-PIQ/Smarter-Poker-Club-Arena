@@ -2060,8 +2060,6 @@ jobs:
         if: always() && steps.live.outputs.ready == 'true' && needs.publication-gate.outputs.client_navigation != 'true' && needs.publication-gate.outputs.tournament_only != 'true'
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          # The database follows main, not the commit this run verifies.
-          CASHIER_CONTRACT_REF: origin/main
         # `pg` is a pinned repository dependency. This stays deterministic on
         # hosted and estate runners instead of assuming the image has psql.
         run: node scripts/verification-harness/certify-cashier-contract.mjs

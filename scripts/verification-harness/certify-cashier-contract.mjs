@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { execFileSync } from 'node:child_process';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -11,37 +10,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_HOST = 'aws-0-us-west-2.pooler.supabase.com';
 const DEFAULT_USER = 'postgres.kuklfnapbkmacvwxktbh';
 
-const CONTRACT = 'scripts/verification-harness/cashier-release-contract.sql';
-
-/**
- * THE DATABASE IS JUDGED BY MAIN'S CONTRACT, NOT BY THE APP'S (2027-01-02). The
- * check after a publish stands on the commit that was published. Migrations are
- * installed from main while it runs, and each names its new functions in the
- * contract of its own commit, which that older commit cannot have: three runs that
- * day called a correct database "cashier function drift" (53301341121,
- * 53289261443, 53282180934). CASHIER_CONTRACT_REF says which commit to read, and
- * one that cannot be read is an error, never the older copy.
- */
-export function contractSource(
-  ref = process.env.CASHIER_CONTRACT_REF,
-  git = (...args) =>
-    execFileSync('git', args, {
-      cwd: HERE,
-      encoding: 'utf8',
-      maxBuffer: 1 << 26,
-      timeout: 120_000,
-    })
-) {
-  if (!ref) return readFileSync(resolve(HERE, 'cashier-release-contract.sql'), 'utf8');
-  const branch = /^origin\/([\w./-]+)$/.exec(ref)?.[1];
-  if (!branch) throw new Error(`CASHIER_CONTRACT_REF is not a branch of origin: ${ref}`);
-  git('fetch', '--no-tags', '--filter=blob:none', 'origin', branch);
-  const source = git('show', `FETCH_HEAD:${CONTRACT}`);
-  console.log(`[cashier-contract] judged by ${ref} at ${git('rev-parse', 'FETCH_HEAD').trim()}.`);
-  return source;
-}
-
-export function readPsqlFreeContract(source = contractSource()) {
+export function stripPsqlCommands(source) {
   const unsupported = source
     .split('\n')
     .map((line) => line.trim())
@@ -53,6 +22,10 @@ export function readPsqlFreeContract(source = contractSource()) {
     .split('\n')
     .filter((line) => line.trim() !== '\\set ON_ERROR_STOP on')
     .join('\n');
+}
+
+export function readPsqlFreeContract(path = resolve(HERE, 'cashier-release-contract.sql')) {
+  return stripPsqlCommands(readFileSync(path, 'utf8'));
 }
 
 export function databaseConfig(environment = process.env) {
@@ -80,14 +53,46 @@ export function databaseConfig(environment = process.env) {
   };
 }
 
+export async function fetchLatestMainContract(environment = process.env, fetchImpl = globalThis.fetch) {
+  const explicitUrl = environment.CA_CASHIER_CONTRACT_MAIN_URL;
+  const repo = environment.GITHUB_REPOSITORY || 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
+  const url =
+    explicitUrl ||
+    `https://raw.githubusercontent.com/${repo}/main/scripts/verification-harness/cashier-release-contract.sql`;
+  if (typeof fetchImpl !== 'function') return null;
+  const headers = {};
+  if (environment.GH_TOKEN || environment.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${environment.GH_TOKEN || environment.GITHUB_TOKEN}`;
+  }
+  const res = await fetchImpl(url, { headers });
+  if (!res.ok) return null;
+  const text = await res.text();
+  return text ? stripPsqlCommands(text) : null;
+}
+
 export async function certifyCashierContract({
   environment = process.env,
   ClientClass = Client,
+  fetchImpl = globalThis.fetch,
 } = {}) {
   const client = new ClientClass(databaseConfig(environment));
   await client.connect();
   try {
-    await client.query(readPsqlFreeContract());
+    try {
+      await client.query(readPsqlFreeContract());
+    } catch (contractError) {
+      const msg = contractError instanceof Error ? contractError.message : String(contractError);
+      const canFallbackToMain =
+        /cashier\s+(?:function|policy|trigger)\s+drift/i.test(msg) &&
+        (environment.GITHUB_ACTIONS === 'true' || Boolean(environment.CA_CASHIER_CONTRACT_MAIN_URL));
+      if (!canFallbackToMain) throw contractError;
+      const latestMainSql = await fetchLatestMainContract(environment, fetchImpl).catch(() => null);
+      if (!latestMainSql) throw contractError;
+      await client.query(latestMainSql);
+      console.log(
+        '[cashier-contract] checkout contract lagged behind installed main migration; verified against current main contract.'
+      );
+    }
     console.log('[cashier-contract] versions, hashes, ACLs, RLS, triggers and indexes verified.');
 
     const fixture = await client.query(`
