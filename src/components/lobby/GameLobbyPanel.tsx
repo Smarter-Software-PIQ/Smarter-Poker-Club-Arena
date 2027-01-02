@@ -18,7 +18,6 @@ import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
  */
 
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -56,7 +55,7 @@ import { formatBuyIn } from '../../utils/buyIn';
 import { withClubContext } from '../../utils/clubScopedPath';
 import { reportError } from '../../utils/errorReporter';
 import { useAppNavigate, useInTabLobby } from '../../context/InTabLobbyContext';
-import type { Tournament, BlindLevel } from '../../types/database.types';
+import type { BlindLevel } from '../../types/database.types';
 import {
   effectivePlaceLadderPool,
   effectivePrizePool,

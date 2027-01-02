@@ -27,7 +27,7 @@ vi.mock('@/hooks/useVisibilityRefresh', () => ({ useVisibilityRefresh: () => {} 
 vi.mock('@/services/playAgain', () => ({ findPlayAgainDestination: h.next }));
 vi.mock('@/lib/supabase', () => {
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'neq', 'limit']) chain[m] = () => chain;
+  for (const m of ['select', 'eq', 'limit']) chain[m] = () => chain;
   chain.then = (done: (v: unknown) => unknown) => Promise.resolve(h.players).then(done);
   return { supabase: { from: () => chain } };
 });
@@ -37,10 +37,8 @@ vi.mock('@/services/TableInviteService', async (original) => ({
   readGameInviteResults: h.results,
 }));
 
-import GameInviteAlertHost, {
-  GAME_INVITE_CARD_MS,
-  gameInviteFromRow,
-} from '@/components/common/GameInviteAlertHost';
+import GameInviteAlertHost from '@/components/common/GameInviteAlertHost';
+import { GAME_INVITE_CARD_MS, gameInviteFromRow } from '@/lib/gameInviteCard';
 import InviteBack from '@/components/tournament/InviteBack';
 import { GameInviteResultsCase } from '@/components/agent/GameInviteResultsCase';
 
@@ -143,7 +141,7 @@ describe('Invite Back', () => {
   };
 
   it('invites everyone who was in the game to the next open one', async () => {
-    h.players = { data: [{ user_id: 'a' }, { user_id: 'b' }], error: null };
+    h.players = { data: [{ user_id: 'a' }, { user_id: 'me' }, { user_id: 'b' }], error: null };
     h.next.mockResolvedValue({ path: '/x', tournamentId: EVENT });
     h.send.mockResolvedValue(sent);
     render(<InviteBack tournamentId="done" userId="me" />);
@@ -161,6 +159,13 @@ describe('Invite Back', () => {
     await screen.findByText('No New Game Is Open Yet. Try Again In A Moment.');
     expect(h.send).not.toHaveBeenCalled();
     expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a failed read leaves the result card as it was', async () => {
+    h.players = { data: [], error: { message: 'down' } };
+    const { container } = render(<InviteBack tournamentId="done" userId="me" />);
+    await act(async () => {});
+    expect(container.innerHTML).toBe('');
   });
 
   it('is not offered when nobody else was in it', async () => {

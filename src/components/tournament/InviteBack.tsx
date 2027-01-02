@@ -3,16 +3,15 @@
  * were just in it are still here. One tap invites them all to the open game
  * Play Again leads to. A heads-up result has its own two-sided rematch instead.
  *
- * It sends invites and nothing else: nobody is moved, seated or charged.
+ * It sends invites and nothing else: nobody is moved, seated or charged. Its
+ * reads are loaded on demand: the result card is in the first download, and a
+ * failure here leaves the card exactly as it was.
  */
 import { useEffect, useRef, useState } from 'react';
-import { supabase } from '../../lib/supabase';
-import { describeGameInvites, sendGameInvites } from '../../services/TableInviteService';
 import { reportError } from '../../utils/errorReporter';
 import './UpNextEvents.css';
 
-/** The largest game that starts when it fills. */
-const MAX_TABLEMATES = 9;
+const inviteService = () => import('../../services/TableInviteService');
 
 export default function InviteBack({
   tournamentId,
@@ -39,17 +38,14 @@ export default function InviteBack({
     setState('idle');
     if (!userId) return undefined;
     let current = true;
-    void supabase
-      .from('tournament_players')
-      .select('user_id')
-      .eq('tournament_id', tournamentId)
-      .neq('user_id', userId)
-      .limit(MAX_TABLEMATES)
-      .then(({ data, error }) => {
-        if (!current) return;
-        if (error) reportError(error, 'InviteBack.players_read_failed', { tournamentId });
-        else setOthers([...new Set((data ?? []).map((row) => String(row.user_id)))]);
-      });
+    inviteService()
+      .then(({ readTablemates }) => readTablemates(tournamentId, userId))
+      .then((ids) => {
+        if (current) setOthers(ids);
+      })
+      .catch((error: unknown) =>
+        reportError(error, 'InviteBack.players_read_failed', { tournamentId })
+      );
     return () => {
       current = false;
     };
@@ -70,6 +66,7 @@ export default function InviteBack({
         setState('idle');
         return;
       }
+      const { describeGameInvites, sendGameInvites } = await inviteService();
       const result = await sendGameInvites(
         { kind: 'tournament', tournamentId: next.tournamentId },
         others
