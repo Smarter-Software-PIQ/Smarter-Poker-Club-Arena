@@ -266,6 +266,7 @@ export default function SharedTableStage({
     tournament: isTournament,
     outboardSideLanes: false,
     portraitTaper: markerSize.portraitTaper,
+    headsUpRail: false,
   });
   const hasGeometry = !!geometry;
   const fitted = [...fallbackPositions];

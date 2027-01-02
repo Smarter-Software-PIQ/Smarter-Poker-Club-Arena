@@ -127,7 +127,11 @@ const tournamentEntries = tournamentSpecs.map((spec) =>
       format_contract: 'mtt-v1',
       tournament_type: 'MTT',
       starting_chips: 10000,
-      start_time: new Date(Date.now() + 3_600_000).toISOString(),
+      // An hour ahead, but always today. A start tomorrow prints its date too, so from 23:00 UTC
+      // to midnight these rows measured a longer label and every pull request failed (2027-01-01).
+      start_time: new Date(
+        Math.min(Date.now() + 3_600_000, new Date().setHours(23, 59, 0, 0))
+      ).toISOString(),
       blind_structure: [{ level: 1, small_blind: 25, big_blind: 50, duration_minutes: 10 }],
       ...spec,
       // Longer seat-first titles exercise chip geometry when the heading grows.

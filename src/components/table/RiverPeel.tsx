@@ -31,21 +31,35 @@ const fold = Array.from({ length: strips }, (_, index) => {
   );
 });
 
-// One engraved border for the entire court. Never reference the true
-// portrait, rank or deck URL until release, even with a full drag.
-const courtFrame = (
-  <svg
-    className="river-peel__court"
-    viewBox="0 0 100 140"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="0.65"
-    focusable="false"
-  >
-    <path d="M22 9H91V115L78 131H9V25Z" />
-    <path d="M23 11H89V114L77 129H11V26Z" strokeWidth="0.35" />
-    <path d="M26 14H76L86 24V111L74 126H24L14 116V29Z" stroke="#b18843" />
-    <path d="M76 14V24H86M14 116H24V126M79 19l4-4 4 4-4 4ZM13 121l4-4 4 4-4 4Z" />
+// The side of a royal card (Dan 2027-01-01: "a true sweat for a face card should
+// be showing the side of the Royalty card, not a pip"). Both long edges carry the
+// robe, in the deck's own inks with one sash in the suit's colour, so the first
+// sliver of a peel is paint. It is one drawing for Jack, Queen and King: never
+// reference the true portrait, rank or deck URL until release, even at full drag.
+const pleats = [14, 28, 41, 53, 64, 76, 87, 99, 112, 126];
+const robe = (
+  <g stroke="#0b0b0b" strokeWidth="0.9" strokeLinejoin="round">
+    <path d="M13 9H36V131H13Z" fill="#b20000" />
+    {pleats.map((y) => (
+      <path key={y} d={`M13 70 30 ${y}`} />
+    ))}
+    <path
+      d="M29 9 24 20 30 31 24 43 30 55 25 70 30 85 24 97 30 109 24 120 29 131H36V9Z"
+      fill="#23478a"
+    />
+    <path d="M36 9H45V131H36Z" fill="#e8921c" />
+    {Array.from({ length: 13 }, (_, i) => (
+      <path key={i} d={`M36 ${13 + i * 9} 40.5 ${18 + i * 9} 45 ${13 + i * 9}`} fill="none" />
+    ))}
+    <path d="M13 63.5A6.5 6.5 0 0 1 13 76.5Z" fill="#e8921c" />
+    <path d="M13 67A3 3 0 0 1 13 73Z" fill="#23478a" />
+    <path d="M8 9H13V131H8Z" fill="currentColor" />
+  </g>
+);
+const courtSide = (
+  <svg className="river-peel__court" viewBox="0 0 100 140" focusable="false">
+    {robe}
+    <g transform="rotate(180 50 70)">{robe}</g>
   </svg>
 );
 
@@ -106,8 +120,9 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
           <CardImage card={card} deckStyle={deckStyle} size="lg" loading="eager" />
         ) : (
           <>
-            <RiverPeelFace card={card} deckStyle={deckStyle} />
-            {['J', 'Q', 'K'].includes(card.rank) && courtFrame}
+            <RiverPeelFace card={card} deckStyle={deckStyle}>
+              {courtSide}
+            </RiverPeelFace>
           </>
         )}
         <div className="river-peel__cover">
