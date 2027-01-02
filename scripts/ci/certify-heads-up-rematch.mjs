@@ -131,6 +131,64 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cents = (n) => Math.round(Number(n) * 100);
 // Decide independently of the UI under test. Both sessions must already
 // be at the table when the last hand ends, whichever player wins.
+/**
+ * Press a button as the player does, once the page has really drawn it. WebKit on
+ * a runner with no graphics chip can take seconds over one frame, and a press
+ * limited to 30 seconds then failed a card that was up and working (run 53322491331;
+ * passing runs took up to 28 seconds). So the wait is counted in frames the page
+ * drew, not in time: the button has to stand still for two frames with nothing over
+ * it. It gives up only after `looks` looks and `leastMs`, whichever ends later,
+ * and says what was in the way. A page that draws nothing at all for `silentMs` is
+ * named as that, not as a missing button.
+ */
+export async function pressWhenDrawn(page, button, { touch, looks = 30, leastMs = 30_000, silentMs = 120_000 } = {}) {
+  const started = Date.now();
+  let last = 'no look was taken';
+  let look = 0;
+  for (; look < looks || Date.now() - started < leastMs; look++) {
+    const handle = await button.elementHandle();
+    let timer;
+    const silent = new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`the page drew no frame for ${silentMs / 1000} seconds`)),
+        silentMs
+      );
+    });
+    let seen;
+    try {
+      seen = await Promise.race([handle.evaluate(async (el) => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        await frame();
+        const before = el.getBoundingClientRect();
+        await frame();
+        const box = el.getBoundingClientRect();
+        const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        if (!el.isConnected || !box.width || !box.height) return { why: 'it is not on the page' };
+        if (['left', 'top', 'width', 'height'].some((side) => Math.abs(box[side] - before[side]) > 0.5))
+          return { why: 'it is still moving' };
+        if (el.disabled) return { why: 'it is disabled' };
+        const top = document.elementFromPoint(at.x, at.y);
+        if (!top || !el.contains(top))
+          return { why: `it is under ${top ? `${top.tagName.toLowerCase()}.${top.getAttribute('class') || ''}` : 'nothing on screen'}` };
+        return { at };
+      }), silent]);
+    } finally {
+      clearTimeout(timer);
+      silent.catch(() => {});
+      await handle.dispose().catch(() => {});
+    }
+    if (seen.at) {
+      if (touch) await page.touchscreen.tap(seen.at.x, seen.at.y);
+      else await page.mouse.click(seen.at.x, seen.at.y);
+      return { looks: look + 1 };
+    }
+    last = seen.why;
+    await sleep(100);
+  }
+  throw new Error(`the button could not be pressed in ${look} looks: ${last}`);
+}
+
 export function rematchRoles(seated, settled, prizeCents) {
   const a = cents(settled.a) - cents(seated.a);
   const b = cents(settled.b) - cents(seated.b);
@@ -722,10 +780,10 @@ async function main() {
     try {
       await play.first().waitFor({ state: 'visible', timeout: 60_000 });
       // A phone player taps; a mouse click would not prove the touch path.
-      await (device.touch ? play.first().tap() : play.first().click());
+      await pressWhenDrawn(page, play.first(), { touch: device.touch });
       tapped = true;
     } catch (e) {
-      log('the Play Again plate did not appear', String(e?.message || e).slice(0, 200));
+      log('Play Again could not be pressed', String(e?.message || e).slice(0, 600));
     }
     await sleep(2500);
     step('the signed-in browser tapped Play Again and the database took it',
