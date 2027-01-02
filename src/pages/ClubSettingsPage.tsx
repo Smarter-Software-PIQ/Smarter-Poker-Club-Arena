@@ -37,6 +37,7 @@ import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch'
 import OperatorPromoHealthCard from '../components/promo/OperatorPromoHealthCard';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
 import ClubBankPanel from '../components/club/ClubBankPanel';
+import ClubUnionPanel from '../components/club/ClubUnionPanel';
 import {
   PLAYER_HUD_CLUB_SWITCH_LABEL,
   PLAYER_HUD_OWNER_NOTICE,
@@ -2216,6 +2217,9 @@ export default function ClubSettingsPage() {
             </div>
           </section>
         )}
+
+        {/* Joining a union, leaving it, and where a request stands. */}
+        {isOwner && clubUUID && <ClubUnionPanel clubId={clubUUID} />}
 
         {/* Giving up the club's own chips, so the club can join a union. The panel shows itself
             only for a club in no union: the database answers that, not this page. */}

@@ -33,6 +33,15 @@
 .arena-workspace .club-owner-start__steps > li {
   display: flex;
 }
+.arena-workspace .club-owner-start__news {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+}
+.arena-workspace .club-owner-start__news > .club-owner-start__key:last-child {
+  padding-inline: 10px;
+  color: #9fbacc;
+}
 .arena-workspace .club-owner-start__name {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
