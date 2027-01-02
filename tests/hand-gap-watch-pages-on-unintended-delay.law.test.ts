@@ -240,6 +240,37 @@ describe('an unintended delay between hands pages after 15 minutes and grades ca
     expect(wf).toContain('scripts/sql/hand-gap-unintended-delay.sql');
   });
 
+  it('leaves out a cash table that waited for its second player, by the steps the engine writes (20270102152636)', () => {
+    const shortTable = read(
+      'supabase',
+      'migrations',
+      '20270102152636_a_table_waiting_for_a_second_player_is_not_a_late_hand.sql'
+    );
+    const phases = [
+      'idle_not_enough_players',
+      'idle_seat_moves',
+      'idle_cluster_closed',
+      'start_wait_for_players',
+    ];
+    const list = `(${phases.map((p) => `'${p}'`).join(', ')})`;
+    expect(shortTable.split(list).length - 1).toBe(3);
+    expect(flat(script)).toContain(
+      `hh_pair.tournament_id IS NOT NULL OR coalesce(hh_pair.next_cadence->>'top_phase', '') NOT IN ${list}`
+    );
+    // The engine still has each step, and the three idle ones only inside its short-table branch.
+    const engine = read('server', 'src', 'engine', 'ServerTableEngineDealing.ts');
+    for (const phase of phases) expect(engine).toContain(`'${phase}'`);
+    const branch = between(
+      engine,
+      'if (activePlayers.length < this.minPlayersToDeal()) {',
+      'await this.waitForPlayersPause(3000);'
+    );
+    expect(branch).toContain("'idle_cluster_closed'");
+    expect(read('scripts', 'ci', 'test-hand-gap-watch.py')).toContain(
+      'a cash table waiting for a second player is not a late hand'
+    );
+  });
+
   it('requires an active or gap-overlapping tournament break instead of COALESCE(break_ends_at, infinity) (incident 1e532243)', () => {
     const breakFix = read(
       'supabase',
