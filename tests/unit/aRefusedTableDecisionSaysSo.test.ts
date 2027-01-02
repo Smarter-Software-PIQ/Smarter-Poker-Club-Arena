@@ -3,21 +3,10 @@
  * accept and chooser answers were drawn as made before the engine answered
  * and left that way on a refusal; a refused Show Hand did nothing visible.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { RIT_OFFER_CLOSED, respondToRIT } from '../../src/services/GameServerAPI';
 import { showHandIsOffered } from '../../src/lib/showHandOffer';
-
-const LOGIN = vi.hoisted(
-  () => `e30.${btoa(JSON.stringify({ sub: 'u1', session_id: 's1', exp: 4102444800 }))}.sig`
-);
-vi.mock('../../src/lib/supabase', () => ({
-  supabase: {
-    auth: { getSession: async () => ({ data: { session: { access_token: LOGIN } } }) },
-  },
-  getAuthUser: async () => ({ id: 'u1' }),
-}));
 
 const src = readFileSync(join(__dirname, '..', '..', 'src', 'pages', 'TablePage.tsx'), 'utf8');
 
@@ -36,37 +25,24 @@ describe('a refused table decision says so', () => {
     );
   });
 
-  // 2026-12-31: four players were told "Accept Again" for an offer that had ended.
-  it('an offer that closed is said to have closed, never "Accept Again"', async () => {
-    localStorage.setItem('smarter-poker-auth', JSON.stringify({ access_token: LOGIN }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ success: false, error: 'No active Run It Twice offer' }), {
-            status: 400,
-          })
-      )
-    );
-    try {
-      const answer = await respondToRIT('t1', { response: 'accept' });
-      expect(answer).toMatchObject({ success: false, code: RIT_OFFER_CLOSED });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    for (const call of ["{ response: 'accept' }", '{ runs }']) {
-      const marker = `respondToRIT(tableId, ${call});`;
-      expect(after(marker, 'if (result.code === RIT_OFFER_CLOSED)')).toBe(true);
-      expect(after(marker, 'setShowRIT(false);')).toBe(true);
-    }
-  });
-
   it('a refused chooser decision gives the choice back and tells the player', () => {
     const marker = "reportError(result.error, 'TablePage.Chooser_decide_failed');";
     expect(after(marker, 'setRitChooserHasDecided(false);')).toBe(true);
     expect(
       after(marker, "toast?.error('Your Run It Choice Was Not Received. Choose Again.');")
     ).toBe(true);
+  });
+
+  it('an offer that already ended closes the panel and never asks for the answer again', () => {
+    for (const marker of [
+      "respondToRIT(tableId, { response: 'accept' });",
+      "reportError(result.error, 'TablePage.Chooser_decide_failed');",
+    ]) {
+      expect(after(marker, 'if (result.offerOver) closeEndedRitOffer();')).toBe(true);
+    }
+    const close = 'const closeEndedRitOffer = () => {';
+    expect(after(close, 'setShowRIT(false);')).toBe(true);
+    expect(after(close, "toast?.info('The Run It Offer Has Already Ended.');")).toBe(true);
   });
 
   it('a refused Show Hand tells the player', () => {

@@ -29,6 +29,7 @@
  * have to land in four files at once to avoid breaking a listener.
  */
 import { masterBus } from '../core/MasterBus';
+import { serverNow } from '../utils/serverClock';
 
 /** The raw `{ type, payload }` a `tournament_event` broadcast carries. */
 export interface TournamentEventEnvelope {
@@ -93,7 +94,7 @@ export function relayTournamentEvent(
           : typeof data.breakDurationMinutes === 'number'
             ? data.breakDurationMinutes
             : Number.isFinite(endsAt)
-              ? Math.max(1, Math.round((endsAt - Date.now()) / 60000))
+              ? Math.max(1, Math.round((endsAt - serverNow()) / 60000))
               : undefined;
 
       const startPayload = {
