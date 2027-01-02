@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CASH_HANDS,
+  OPEN_HOURS,
+  partialReason,
+  runStandaloneClubCase,
   STANDALONE_ROLES,
   cashBooks,
   HEADS_UP_FEE_CENTS,
@@ -23,13 +26,18 @@ import {
   midwayTournamentKinds,
 } from '../../scripts/ci/standalone-club-midway-case.mjs';
 // @ts-expect-error untyped CI module
-import { decide } from '../../scripts/ci/certification-failure-streak.mjs';
+import {
+  PARTIAL_STEP,
+  certificateConclusion,
+  decide,
+} from '../../scripts/ci/certification-failure-streak.mjs';
 import {
   CASHES_OUT,
   CASH_OUT,
   GUARANTEE,
   LOGO_PNG,
   OWNER_STAKES,
+  SCHEDULE_LEAD_MS,
   cashOutBooks,
   runStandaloneOwnerCases,
   settleStandaloneCashOuts,
@@ -67,6 +75,15 @@ const workflow = readFileSync('.github/workflows/standalone-club-certification.y
 // The creation rules read the clock: tournaments start 6 AM to 11 PM Chicago.
 beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-31T18:00:00Z'), toFake: ['Date'] }));
 afterEach(() => vi.useRealTimers());
+
+// No browser is opened here: what a screen does is not what these tests ask.
+vi.mock('playwright', () => ({
+  chromium: {
+    launch: async () => {
+      throw new Error('no browser in a unit test');
+    },
+  },
+}));
 
 describe('one standalone club is certified from start to finish', () => {
   it('starts once every cutover cycle and after every daily run, with no timer of its own', () => {
@@ -148,7 +165,7 @@ describe('one standalone club is certified from start to finish', () => {
     ])
       expect(passesByItself(reason), reason).toBe(true);
     for (const reason of [
-      'tournaments are closed at this hour (Chicago)',
+      'this hour will not change by itself',
       'the standing certification club rules are not installed yet',
       'the engine does not carry the feature yet (abc lacks #9233)',
     ])
@@ -236,24 +253,19 @@ describe('the chips are counted to the cent', () => {
 });
 
 describe('it creates nothing it could not finish or retire', () => {
-  const day = new Date('2026-12-31T22:00:00Z'); // 4 PM Chicago
   const rpc =
     (rules: unknown, frozen: unknown = false) =>
     async (name: string) =>
       name === 'fn_ca_is_standing_certification_identity' ? rules : frozen;
 
-  it('stands down until its accounts are kept, during a freeze and overnight', async () => {
-    expect(await standaloneRefusal(rpc(false), day)).toBeNull();
-    expect(await standaloneRefusal(rpc({ code: 'PGRST202' }), day)).toMatch(/not installed/);
-    expect(await standaloneRefusal(rpc(false, true), day)).toMatch(/frozen/);
-    expect(await standaloneRefusal(rpc(false, { code: 'x' }), day)).toMatch(/frozen/);
-    expect(await standaloneRefusal(rpc(false), new Date('2026-12-31T10:00:00Z'))).toMatch(
-      /closed at this hour/
-    );
-    // Horses play cash games, which never close. A freeze still stops them.
-    const night = new Date('2026-12-31T10:00:00Z');
-    expect(await standaloneRefusal(rpc(false), night, 'horses')).toBeNull();
-    expect(await standaloneRefusal(rpc(false, true), night, 'horses')).toMatch(/frozen/);
+  it('stands down until its accounts are kept and during a freeze, at no hour of the day', async () => {
+    for (const now of ['2026-12-31T22:00:00Z', '2026-12-31T04:30:00Z', '2026-12-31T10:00:00Z']) {
+      vi.setSystemTime(new Date(now));
+      expect(await standaloneRefusal(rpc(false)), now).toBeNull();
+      expect(await standaloneRefusal(rpc({ code: 'PGRST202' }))).toMatch(/not installed/);
+      expect(await standaloneRefusal(rpc(false, true))).toMatch(/frozen/);
+      expect(await standaloneRefusal(rpc(false, { code: 'x' }))).toMatch(/frozen/);
+    }
     expect(runner.indexOf('await standaloneRefusal(')).toBeLessThan(
       runner.indexOf('preparing = prepareFixture();')
     );
@@ -1105,5 +1117,143 @@ describe('a run of the Horses alone', () => {
     const workflow = readFileSync('.github/workflows/standalone-club-certification.yml', 'utf8');
     expect(workflow).toContain('CERT_ONLY: ${{ inputs.only }}');
     expect(runner).toContain('const only = standalone ? String(process.env.CERT_ONLY');
+  });
+});
+
+describe('the certificate at night', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** Every door this run knocked on, with every answer empty: only what is tried matters. */
+  const doorsTriedAt = async (now: string) => {
+    vi.setSystemTime(new Date(now));
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        close() {}
+      }
+    );
+    const doors = new Set<string>();
+    const names: string[] = [];
+    const door = async (_token: unknown, name: string) => (
+      doors.add(name),
+      { status: 200, body: { ok: name === 'fn_set_club_min_cashout' } }
+    );
+    const person = { userId: 'u', token: 't' };
+    const result = await runStandaloneClubCase({
+      tableId: 't',
+      clubId: 'c',
+      clubName: 'Cert',
+      players: { owner: person, A: person, B: person, C: person },
+      closer: async () => person,
+      stop: {
+        draining: false,
+        arm: async () => {},
+        drain: async () => {},
+        seat: async (run: () => unknown) => run(),
+      },
+      // Enough of a club for two players to reach the chairs, and nothing more.
+      svc: async (path: string) =>
+        /^(?:tables|club_members)\?/.test(path)
+          ? [{ id: 't', status: 'waiting', min_buy_in: 5, chip_balance: 8 }]
+          : [],
+      svcRpc: async () => null,
+      rpc: door,
+      engine: async () => ({ status: 200, body: {} }),
+      sleep: async (ms: number) => void vi.setSystemTime(Date.now() + ms),
+      step: (name: string) => void names.push(name),
+      origin: 'https://x',
+      browserId: () => 'b',
+      buyIn: () => 1,
+      ownerApi: () => ({
+        upload: async () => ({ status: 500 }),
+        patch: async () => ({ status: 500 }),
+        remove: async () => ({ status: 500 }),
+        fetchBytes: async () => null,
+      }),
+      publicBase: 'https://x',
+      request: async () => ({ status: 200, body: [] }),
+      removePictures: async () => {},
+    } as never);
+    return { result: result as { unknown: string | null; partial: string | null }, doors, names };
+  };
+  const TIMED = ['fn_create_tournament_schedule_request'];
+  const ANY_HOUR = ['atomic_table_buyin', 'fn_cashout_request_v2', 'fn_diamond_spins_owner_terms'];
+
+  it.each([
+    ['4:20 AM', '2026-12-31T10:20:00Z', false, false],
+    ['1:20 AM', '2026-12-31T07:20:00Z', false, true],
+    ['10:10 PM', '2027-01-01T04:10:00Z', true, true],
+    ['noon', '2026-12-31T18:00:00Z', true, true],
+  ])('at %s tries everything the hour allows', async (_name, now, timed, seat) => {
+    const { doors, names, result } = await doorsTriedAt(now);
+    for (const door of ANY_HOUR) expect([...doors], door).toContain(door);
+    for (const door of TIMED) expect(doors.has(door), door).toBe(timed);
+    expect(doors.has('fn_create_tournament_request')).toBe(timed || seat);
+    expect(names.some((name) => name.startsWith('closing a club'))).toBe(seat);
+    for (const part of ['another club', 'roles', 'messenger chips', 'owner screens'])
+      expect(
+        names.some((name) => name.startsWith(part)),
+        part
+      ).toBe(true);
+    if (_name === 'noon') expect(result.partial).toBeNull();
+    else
+      expect(result.partial).toMatch(
+        /^every part that can run at this hour passed; tournaments are closed \(left out: /
+      );
+  });
+
+  it("opens each kind of game only inside the platform's own hours, with time to finish", () => {
+    const daily = readFileSync('server/src/maintenance/dailyWindow.ts', 'utf8');
+    const rule = (name: string) => daily.match(new RegExp(`${name}: '(\\d\\d:\\d\\d)'`))![1];
+    const minutes = (at: string) => Number(at.slice(0, 2)) * 60 + Number(at.slice(3));
+    for (const [first] of Object.values(OPEN_HOURS)) expect(first).toBe(rule('windowEnd'));
+    // The latest start each makes: two or six minutes ahead, and 55.
+    const last = minutes(rule('lastTournamentStart'));
+    expect(minutes(OPEN_HOURS.timed[1]) + SCHEDULE_LEAD_MS / 60_000).toBeLessThan(last);
+    expect(minutes(OPEN_HOURS.hourAhead[1]) + 55).toBeLessThan(last);
+    expect(minutes(OPEN_HOURS.seat[1]) + 20).toBeLessThan(minutes(rule('spinSngStop')));
+  });
+
+  it('is green, never a certificate, and a part that fails fails it', () => {
+    const run = {
+      gate: { carries: true },
+      cleanup: [],
+      unknown: null,
+      partial: partialReason(['the tournament']),
+    };
+    const green = verdict({ ...run, steps: [{ name: 'cash', ok: true }] } as never);
+    expect(green).toEqual({
+      conclusion: 'partial',
+      reason:
+        'every part that can run at this hour passed; tournaments are closed (left out: the tournament)',
+    });
+    expect(verdict({ ...run, steps: [{ name: 'cash', ok: false }] } as never).conclusion).toBe(
+      'fail'
+    );
+    expect(
+      verdict({
+        ...run,
+        steps: [{ name: 'cash', ok: true }],
+        cleanup: [{ step: 'empty the club', ok: false }],
+      } as never).conclusion
+    ).toBe('fail');
+    expect(runner).toContain("return v.conclusion === 'fail' ? 1 : 0;");
+  });
+
+  it('keeps nothing as passed, closes no alert, and does not end a streak', () => {
+    const { certify } = parse(workflow).jobs;
+    const step = certify.steps.find((one: { id?: string }) => one.id === 'partial');
+    expect(step.name).toBe(PARTIAL_STEP);
+    expect(step.if).toBe("${{ success() && steps.club.outputs.conclusion == 'partial' }}");
+    // The verdict job is not sent for it (its condition is pinned above), nor is it kept.
+    expect(certify.outputs.unknown).toContain("steps.partial.outcome == 'success'");
+    for (const one of certify.steps.filter((each: { name?: string }) =>
+      /Passed$|^Keep What/.test(each.name ?? '')
+    ))
+      if (one.id !== 'partial') expect(one.if).toContain("conclusion == 'pass'");
+    const jobs = (name: string) => ({
+      jobs: [{ name: 'certify', conclusion: 'success', steps: [{ name, conclusion: 'success' }] }],
+    });
+    expect(certificateConclusion(jobs(PARTIAL_STEP), 'certify')).toBeNull();
+    expect(certificateConclusion(jobs('Install Dependencies'), 'certify')).toBe('success');
   });
 });
