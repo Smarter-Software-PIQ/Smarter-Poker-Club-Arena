@@ -1049,7 +1049,7 @@ async function main() {
         endTournament: (tournamentId, note) =>
           endStandaloneTournament({
             svc, rpc, sleep, note, tournamentId, ownerToken: P.owner.token,
-            memberIds: roles.map((role) => P[role].userId),
+            players: roles.map((role) => P[role]),
           }),
         putHorsesAway: (note) =>
           putHorsesAway({ rpc, sleep, note, clubId: S.clubId, ownerToken: P.owner.token }),
