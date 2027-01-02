@@ -139,6 +139,8 @@ describe('the passes that paint the table', () => {
 
   it('are checked in the real app on phone, tablet and desktop', () => {
     const app = read('tests/live-turn/phone-table-layout.pw.ts');
+    // 2027-01-02: a shown hand ranks with a bet (theDealerButtonClearsAShownHand.test.ts).
+    expect(app).toMatch(/the dealer button never covers a shown hand/);
     expect(app).toMatch(/the dealer button never hides a bet, and never hops/);
     for (const size of ['390, 560, 9', '1440, 900, 9', '1280, 800, 6', '820, 1180, 9'])
       expect(app).toContain(size);
