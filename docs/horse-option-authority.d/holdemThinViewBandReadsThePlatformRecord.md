@@ -49,9 +49,9 @@ P5-P8 PASS           3fca7a9f6e448059d92d8c0e634a0f586ee6487e 19 passed of 19: s
 VERDICT: MET
 ```
 
-- Graded-Code: sha256 54e4f123b8bdac579257b6f37ce1f6bb6402f87136c7b39eeccccbf7135a0d7a; files server/src/engine/opponentKnowledge/thinViewBandRead.ts, server/src/engine/opponentKnowledge/thinViewBandReadReceipt.ts, server/src/engine/opponentKnowledge/consumers.d/holdemThinViewBandReadsThePlatformRecord.json, server/src/engine/HorseMind.ts#HorseMind.thinViewBandReadOf; graded 2026-12-30 on 3fca7a9f6e44
+- Graded-Code: sha256 77dd3a6b771495e62bfb5c55fbe577211aa0bfc869c8bb12ce75c4f5faad2be0; files server/src/engine/opponentKnowledge/thinViewBandRead.ts, server/src/engine/opponentKnowledge/thinViewBandReadReceipt.ts, server/src/engine/HorseMind.ts#HorseMind.thinViewBandReadOf; graded 2026-12-30 on 3fca7a9f6e44
 
-All four graded items above hash identically (`54e4f123b8bd...`) on graded build `3fca7a9f6e448059d92d8c0e634a0f586ee6487e` and on `origin/main`. In shared callers after `3fca7a9f6e44`, `HorseMind.bandFor` gained only a downstream `else if` branch for default-OFF `opponentPreflopReadsStartFromHisSharedRecord` (#15039, unreachable when `thinViewBandReadsPlatformRecord === true`), and `decisionOpponentKnowledge.ts` made `opts.prior` optional for other callers while `thinViewBandRead` passes `prior` explicitly.
+All three graded decision items above (and the static consumer declaration `server/src/engine/opponentKnowledge/consumers.d/holdemThinViewBandReadsThePlatformRecord.json`) hash identically (`77dd3a6b7714...`) on graded build `3fca7a9f6e448059d92d8c0e634a0f586ee6487e` and on `origin/main`. In shared callers after `3fca7a9f6e44`, `HorseMind.bandFor` gained only a downstream `else if` branch for default-OFF `opponentPreflopReadsStartFromHisSharedRecord` (#15039, unreachable when `thinViewBandReadsPlatformRecord === true`), and `decisionOpponentKnowledge.ts` made `opts.prior` optional for other callers while `thinViewBandRead` passes `prior` explicitly.
 
 Out-of-sample P1 1-step-ahead prediction breakdown (`/Volumes/SmarterWork/agent-work/shared-capacity/memread28/grade/end-2026-12-30/predict.txt`; 25,206 window hands, 85,530 thin-view Horse reads behind 18,222 person-hand predictions across 180 players, SE clustered by player):
 
