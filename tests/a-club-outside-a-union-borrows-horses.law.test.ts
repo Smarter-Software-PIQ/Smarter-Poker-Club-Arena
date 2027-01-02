@@ -27,8 +27,15 @@ describe('the bank pays a Horse two ways, and both ask the one limit', () => {
       /FROM smarter_private\.club_horse_settings WHERE club_id = p_club FOR UPDATE/
     );
     expect(may.indexOf('FOR UPDATE')).toBeLessThan(may.indexOf('club_horse_figures'));
-    expect(newest('smarter_private.club_horse_figures')).toContain(
-      'f.chips_out + greatest(0, -f.settled)'
+    // Seven days, whatever is switched: an off and an on never start it again (2027-01-02).
+    const figures = newest('smarter_private.club_horse_figures');
+    expect(figures).toContain('f.chips_out + greatest(0, -f.seven_days)');
+    expect(figures).toMatch(/closed_at > now\(\) - interval '7 days'\), 0\) AS seven_days/);
+  });
+
+  it('only the owner raises it past what the owner allowed', () => {
+    expect(newest('public.fn_club_horses_set')).toContain(
+      "IF v_role <> 'owner' AND p_max_chips > o.owner_max_chips THEN"
     );
   });
 
@@ -147,9 +154,42 @@ describe('a chair, a person, and the way home', () => {
 
 it('the stage is a row, and nothing but a migration moves it', () => {
   expect(newest('smarter_private.club_horses_stage_includes')).toContain('club_horse_stage');
-  expect(newest('smarter_private.club_horses_refusal')).toContain('club_horses_stage_includes');
+  expect(newest('smarter_private.club_horses_club_refusal')).toContain(
+    'club_horses_stage_includes'
+  );
   for (const fn of ['public.fn_club_horses_set', 'public.fn_club_horses_arrive'])
     expect(newest(fn)).not.toContain('club_horse_stage');
+});
+
+/**
+ * ONE SWITCH, AND ONE PERSON'S WORD (owner order, 2027-01-02). Moving the stage row is the emergency off, and Horses stand
+ * on the word of whoever turned them on. tests/unit/oneSwitchStopsBorrowedHorses.pg.test.ts runs both.
+ */
+describe('what stops every Horse in a club', () => {
+  it('the stage row does it itself, through the one function every other stop uses', () => {
+    const { sql } = latestMigrationMatching(/CREATE TRIGGER club_horse_stage_moved/);
+    expect(sql).toMatch(
+      /CREATE TRIGGER club_horse_stage_moved AFTER UPDATE OR DELETE ON smarter_private\.club_horse_stage/
+    );
+    const moved = newest('smarter_private.club_horse_stage_moved');
+    expect(moved).toContain("club_horses_stop(r.club_id, 'platform')");
+    expect(moved).not.toContain('enabled = true'); // moving it back turns nobody on
+  });
+
+  it('every door that pays or seats a Horse asks one answer, and it knows who runs the club', () => {
+    for (const fn of [
+      'smarter_private.club_horse_may_borrow',
+      'smarter_private.club_horse_seat_check',
+      'public.fn_club_horses_arrive',
+    ])
+      expect(newest(fn)).toContain('smarter_private.club_horses_refusal(');
+    const refusal = newest('smarter_private.club_horses_refusal');
+    expect(refusal).toContain('club_horses_club_refusal(p_club)');
+    expect(refusal).toContain('club_horses_word_broken(p_club)');
+    const word = newest('smarter_private.club_horses_word_broken');
+    expect(word).toContain('s.owner_when_set IS DISTINCT FROM c.owner_id');
+    expect(word).toContain('fn_club_bank_role(c.id, s.updated_by)');
+  });
 });
 
 it('what the order replaced is no longer written down as the rule', () => {
