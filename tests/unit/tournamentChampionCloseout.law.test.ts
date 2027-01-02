@@ -149,9 +149,11 @@ describe('Everyone sees the committed champion then this table closes', () => {
   });
 
   it('lets the result owner close a played Sit & Go when the engine goes away first', () => {
-    const handler = ts.transpileModule(sliceStatement(source, 'const actOnDeadTable ='), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022 },
-    }).outputText;
+    const handler = ts.transpileModule(
+      `${sliceStatement(source, 'leaveDeadTableRef.current =')}
+       ${sliceStatement(source, 'const actOnDeadTable =')}`,
+      { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
+    ).outputText;
     const verify = vi.fn();
     const close = vi.fn();
     const run = new Function(
@@ -163,7 +165,7 @@ describe('Everyone sees the committed champion then this table closes', () => {
       const tableStateRef={current:{tournamentId:format ? 'event' : null}};
       const tournamentFormatRef={current:format}, verifyDurableTournamentExitRef={current:verify};
       const tableClosedToastShownRef={current:false}, heartbeatToastRef={current:null};
-      const masterBus={emit:close}, deadTableExitRef={current:close};
+      const masterBus={emit:close}, deadTableExitRef={current:close}, leaveDeadTableRef={current:null};
       ${handler}
       actOnDeadTable({kind:'closed'});
     `

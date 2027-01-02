@@ -89,8 +89,8 @@ it('opens only the verified standalone owner bank and closes it immediately on c
   fireEvent.click(screen.getByText('Switch Club'));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
-  await screen.findByRole('tab', { name: 'Settings' });
-  // The Settings tab is already on screen from the first club, so finding it
+  await screen.findByRole('tab', { name: 'Analytics' });
+  // The Analytics tab is already on screen from the first club, so finding it
   // does not prove the second club's scope read has started. Wait for that
   // read itself: until it starts, there is nothing to finish (2026-11-27: the
   // test failed with "finishMember is not a function" on the first attempt of
@@ -121,7 +121,7 @@ it.each([null, 'union'])(
   async (scope) => {
     m.readScope.mockResolvedValue(scope);
     render(app);
-    expect(await screen.findByRole('tab', { name: 'Settings' })).toBeVisible();
+    expect(await screen.findByRole('tab', { name: 'Analytics' })).toBeVisible();
     expect(screen.queryByRole('tab', { name: 'Club Bank' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Mint' })).not.toBeInTheDocument();
   }

@@ -5321,6 +5321,7 @@ function LiveTablePage({
   const privateWaitEndingRef = useRef<PrivateWaitEnding | null>(null);
   const deadTableExitRef = useRef<() => void>(() => {});
   const askDeadTableRef = useRef<(() => Promise<DeadTablePress>) | null>(null);
+  const leaveDeadTableRef = useRef<() => void>(() => {});
   /** True when the refusal was "this table is gone" and the player is being told where to go. */
   const answeredAsDeadTable = (error: unknown): boolean => {
     const ask = askDeadTableRef.current;
@@ -5336,7 +5337,6 @@ function LiveTablePage({
     });
     return true;
   };
-  const leaveDeadTableRef = useRef<() => void>(() => {});
   const heartbeatRecoveryGuardRef = useRef(createHeartbeatRecoveryGuard());
   /* Read by the heartbeat below without joining its dependency list, which
      would restart the five-second interval on every render. */
@@ -35579,7 +35579,8 @@ function LiveTablePage({
                        enter. handleSeatClick already has the branch; without
                        this the seat renders as a passive EMPTY marker and the
                        footer's "Tap An Open Seat To Join" is a dead letter. */
-                    (!tableState.isTournament || (!!seatFirstBuyIn && !seatSalesClosed))
+                    (!tableState.isTournament || !!seatFirstBuyIn) &&
+                    !(seatFirstBuyIn && seatSalesClosed)
                   }
                   /* Lightning transition, phase 1: a Lightning room's open
                      chairs draw nothing (nobody can sit there). Classic
