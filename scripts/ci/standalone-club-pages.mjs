@@ -55,7 +55,15 @@ export const OWNER_PAGES = Object.freeze([
   { path: '/promotions' },
   { path: '/welcome-message' },
   { path: '/banner-displays' },
-  { path: '/settings' },
+  // Why the club cannot be closed yet, said where it is closed. The certificate
+  // plays with this club's Horses for half an hour while an app update opens the
+  // same pages, and its owner is rightly told so (run 53303831694, 2027-01-02).
+  {
+    path: '/settings',
+    says: [
+      'Your Horses Still Have Chips From The Bank. Turn Horses Off, Then Try Again In A Minute.',
+    ],
+  },
   { path: '/reports' },
   { path: '/hand-review' },
   { path: '/insurance-report' },
@@ -101,6 +109,7 @@ export function pageProblems({
   failed,
   crashes,
   refused = [],
+  says = [],
   drawn = false,
 }) {
   const problems = [];
@@ -113,7 +122,7 @@ export function pageProblems({
   // A game is drawn rather than written, and its controls are what says so.
   if (!headings.length && !drawn && text.length < 200) problems.push('it is empty');
   for (const line of text.match(ERROR_TEXT) ?? [])
-    problems.push(`it says: ${line.trim().slice(0, 160)}`);
+    if (!says.includes(line.trim())) problems.push(`it says: ${line.trim().slice(0, 160)}`);
   for (const request of failed.filter((one) => ![...EXPECTED_ANSWERS, ...refused].includes(one)))
     problems.push(`a request failed: ${request}`);
   for (const crash of crashes) problems.push(`it crashed: ${crash}`);
@@ -401,6 +410,7 @@ export async function openOwnerPages({
         loading,
         drawn: (await page.locator('button:visible').count()) >= 3,
         refused: entry.refused,
+        says: entry.says,
         settled,
       };
     } catch (error) {

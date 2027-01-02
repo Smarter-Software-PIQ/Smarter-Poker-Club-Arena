@@ -63,6 +63,29 @@ describe('the club certificate opens every page of a club', () => {
     expect(pageProblems({ ...fine, failed, refused: failed })).toEqual([]);
   });
 
+  // 2027-01-02: two app updates were called faulty while the certificate played with the club's Horses.
+  it('takes the sentence Club Settings owes an owner whose Horses are out, there and word for word', () => {
+    const settings = OWNER_PAGES.find((page) => page.path === '/settings')!;
+    const [sentence] = settings.says!;
+    // The database says exactly this, so a reworded sentence is looked at again.
+    expect(
+      readFileSync(
+        'supabase/migrations/20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql',
+        'utf8'
+      )
+    ).toContain(`RETURN '${sentence}'`);
+    const shown = { ...fine, text: `${fine.text}\n${sentence}\n` };
+    expect(pageProblems({ ...shown, says: settings.says })).toEqual([]);
+    expect(pageProblems(shown)).toHaveLength(1);
+    expect(
+      pageProblems({ ...shown, text: `${shown.text}\nTry Again`, says: settings.says })
+    ).toHaveLength(1);
+    expect(OWNER_PAGES.filter((page) => page.says).map((page) => page.path)).toEqual(['/settings']);
+    expect(readFileSync('scripts/ci/standalone-club-pages.mjs', 'utf8')).toContain(
+      'says: entry.says,'
+    );
+  });
+
   it('knows a title from a page that is still waiting', () => {
     expect(stillLoading('Opening Welcome Package\n' + 'x'.repeat(50))).toBe(null);
     expect(stillLoading('Opening The Table…\n' + 'x'.repeat(50))).toBe('Opening The Table…');

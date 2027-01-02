@@ -88,11 +88,11 @@ describe('which failures are asked for again', () => {
 });
 
 describe('asking', () => {
-  const answers = (jobs: unknown[], status = 200) => {
+  const answers = (jobs: unknown[], status = 200, asRun: Record<string, unknown> = run) => {
     const asked: string[] = [];
     const fetchImpl = async (url: string, init: { method: string; headers: any }) => {
       if (init.method === 'POST') asked.push(`${init.headers.authorization} ${url}`);
-      const body = url.includes('/jobs?') ? { jobs } : url.includes('/pulls') ? open : run;
+      const body = url.includes('/jobs?') ? { jobs } : url.includes('/pulls') ? open : asRun;
       return { ok: status === 200, status, json: async () => body } as any;
     };
     const go = () =>
@@ -120,6 +120,37 @@ describe('asking', () => {
       await expect(go()).rejects.toThrow();
       expect(asked).toEqual([]);
     }
+  });
+});
+
+// Three red runs on January 1 and 2, 2027, each "GitHub listed no jobs for this run".
+describe('a run that lists no jobs', () => {
+  const ask = (asRun: Record<string, unknown>) => {
+    const asked: string[] = [];
+    const answer = main({
+      repository: 'o/r',
+      runId: '7',
+      readToken: 'read',
+      askToken: 'app',
+      log: () => {},
+      fetchImpl: async (url: string, init: { method: string }) => {
+        if (init.method === 'POST') asked.push(url);
+        const body = url.includes('/jobs?') ? { jobs: [] } : url.includes('/pulls') ? open : asRun;
+        return { ok: true, status: 200, json: async () => body } as any;
+      },
+    } as any);
+    return { asked, answer };
+  };
+  it.each([
+    ['was cancelled before any machine started', { ...run, conclusion: 'cancelled' }],
+    ['already runs again', { ...run, run_attempt: 2, conclusion: null }],
+  ])('and %s has nothing to do', async (_what, asRun) => {
+    const { asked, answer } = ask(asRun);
+    expect((await answer).rerun).toBe(false);
+    expect(asked).toEqual([]);
+  });
+  it('and failed is still not understood', async () => {
+    await expect(ask(run).answer).rejects.toThrow('listed no jobs');
   });
 });
 
