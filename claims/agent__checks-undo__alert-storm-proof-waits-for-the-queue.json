@@ -1,8 +1,0 @@
-{
-  "branch": "agent/checks-undo/alert-storm-proof-waits-for-the-queue",
-  "feature": "the alert storm proof waits for the queue, not for three rounds",
-  "holder": "checks-undo",
-  "claimedAt": "2027-01-02T08:45:18.830Z",
-  "renewedAt": "2027-01-02T08:45:18.830Z",
-  "expiresAt": "2027-01-02T12:45:18.830Z"
-}
