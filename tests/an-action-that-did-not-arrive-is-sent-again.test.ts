@@ -211,6 +211,45 @@ describe('submitAction re-sends an action nobody answered', () => {
     }
   );
 
+  it('a refusal whose body is lost still says why, from its status line', async () => {
+    // 30 in 60 hours to January 2, 2027, all Android: the 400 arrived, its body did not.
+    const refused = (headers?: Headers) => ({
+      ok: false,
+      status: 400,
+      headers,
+      json: async () => {
+        throw new TypeError('network error');
+      },
+      clone: () => ({ json: async () => Promise.reject(new TypeError('network error')) }),
+    });
+    const sentence = 'The turn has changed. Review the table before acting again.';
+    const fetchMock = vi.fn().mockResolvedValue(
+      refused(
+        new Headers({
+          'X-Refusal-Code': 'STALE_ACTION',
+          'X-Refusal-Reason': encodeURIComponent(sentence),
+        })
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = api.submitAction('t-why', 'u1', 'call', undefined, 'ctx-1');
+    await vi.runAllTimersAsync();
+    expect(await pending).toEqual({ success: false, code: 'STALE_ACTION', error: sentence });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // An engine from before the headers: today's sentence, not a crash.
+    for (const headers of [
+      undefined,
+      new Headers(),
+      new Headers({ 'X-Refusal-Reason': '%E0%A4%A' }),
+    ]) {
+      fetchMock.mockResolvedValue(refused(headers));
+      const old = api.submitAction('t-old', 'u1', 'call', undefined, 'ctx-1');
+      await vi.runAllTimersAsync();
+      expect((await old).code).toBe('ACTION_NOT_ACCEPTED');
+    }
+  });
+
   it('a stale refusal after a lost acknowledgement does not deny the original outcome', async () => {
     const fetchMock = vi
       .fn()
