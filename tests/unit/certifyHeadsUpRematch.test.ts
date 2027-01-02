@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   settleStrandedHeadsUpClub,
+  pressWhenDrawn,
   rematchRoles,
   certificationConfig,
   inSitAndGoWindow,
@@ -184,6 +185,82 @@ describe('heads-up rematch live certification', () => {
     expect(script).toContain("Promise.all([openSeat(P.a, 'a'), openSeat(P.b, 'b')])");
     expect(script.match(/\.newContext\(/g)).toHaveLength(1);
     expect(script).not.toContain('localStorage.setItem(');
+  });
+
+  describe('Play Again is pressed when the page has drawn it, however long a frame takes', () => {
+    const scene = (frameMs: number | null) => {
+      document.body.innerHTML = '<button>Play Again</button><div class="veil"></div>';
+      const el = document.querySelector('button')!;
+      el.getBoundingClientRect = () => new DOMRect(10, 20, 100, 40);
+      el.scrollIntoView = () => {};
+      let over: Element = el;
+      document.elementFromPoint = () => over;
+      vi.stubGlobal('requestAnimationFrame', (next: () => void) =>
+        frameMs === null ? 0 : setTimeout(next, frameMs)
+      );
+      const taps: number[][] = [];
+      return {
+        taps,
+        cover: (on: boolean) => (over = on ? document.querySelector('.veil')! : el),
+        page: { touchscreen: { tap: async (x: number, y: number) => void taps.push([x, y]) } },
+        button: {
+          elementHandle: async () => ({
+            evaluate: (look: (node: Element) => unknown) => look(el),
+            dispose: async () => {},
+          }),
+        },
+      };
+    };
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('waits through frames of 20 seconds each and presses once', async () => {
+      const s = scene(20_000);
+      const pressed = pressWhenDrawn(s.page, s.button, { touch: true });
+      await vi.advanceTimersByTimeAsync(41_000);
+      await expect(pressed).resolves.toEqual({ looks: 1 });
+      expect(s.taps).toEqual([[60, 40]]);
+    });
+
+    it('never presses what covers the button, and presses when it is gone', async () => {
+      const s = scene(16);
+      s.cover(true);
+      const pressed = pressWhenDrawn(s.page, s.button, { touch: true });
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(s.taps).toEqual([]);
+      s.cover(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await pressed;
+      expect(s.taps).toHaveLength(1);
+    });
+
+    it('a button that stays covered fails and names the cover; a page with no frames says so', async () => {
+      const covered = scene(16);
+      covered.cover(true);
+      const refused = expect(
+        pressWhenDrawn(covered.page, covered.button, { touch: true })
+      ).rejects.toThrow('it is under div.veil');
+      await vi.advanceTimersByTimeAsync(31_000);
+      await refused;
+      const dead = scene(null);
+      const silent = expect(
+        pressWhenDrawn(dead.page, dead.button, { touch: true })
+      ).rejects.toThrow('the page drew no frame for 120 seconds');
+      await vi.advanceTimersByTimeAsync(121_000);
+      await silent;
+      expect([...covered.taps, ...dead.taps]).toEqual([]);
+    });
+
+    it('the certificate presses Play Again through it', () => {
+      const script = readFileSync('scripts/ci/certify-heads-up-rematch.mjs', 'utf8');
+      expect(script).toContain(
+        'await pressWhenDrawn(page, play.first(), { touch: device.touch });'
+      );
+      expect(script).not.toMatch(/play\.first\(\)\.(?:tap|click)\(/);
+    });
   });
 
   it('runs on no timer and uses the reserved certification route', () => {
