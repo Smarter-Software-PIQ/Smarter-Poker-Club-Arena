@@ -628,6 +628,7 @@ function FullApp() {
         // Preload critical page chunks during idle time so they're cached
         // for instant re-entry when navigating back from the World Hub
         preloader.preloadCriticalChunks();
+        preloader.preloadMicroTasksFeed();
 
         return { logger, watchdog, bootstrap };
       })

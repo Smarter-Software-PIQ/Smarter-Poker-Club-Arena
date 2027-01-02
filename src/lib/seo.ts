@@ -24,7 +24,6 @@ import { arenaDisplayText } from './arenaDisplay/text';
  * Only DOM is touched here. No dependency, no context, no React import.
  */
 import { WEB_APP_URL, WEB_ORIGIN } from './appBase';
-import { FAQ_ITEMS } from '../pages/helpContent';
 
 export const SITE_NAME = 'Smarter.Poker';
 /**
@@ -107,23 +106,6 @@ function breadcrumbs(items: Array<{ name: string; path: string }>): JsonLd {
 
 const ARENA_CRUMB = { name: 'Poker Arena', path: '/' };
 
-/**
- * Google's FAQPage rich result for the Help Center, built from the same
- * FAQ_ITEMS the page (and its prerender) renders, so the schema can never
- * say something the page does not. Answers are plain text already.
- */
-function helpFaqPage(): JsonLd {
-  return {
-    '@type': 'FAQPage',
-    '@id': `${canonicalUrl('/help')}#faq`,
-    mainEntity: FAQ_ITEMS.map((item) => ({
-      '@type': 'Question',
-      name: item.question,
-      acceptedAnswer: { '@type': 'Answer', text: item.answer },
-    })),
-  };
-}
-
 /*
  * AEO phase 3 (2026-09-18): these five titles were the bare document name,
  * so with " | Smarter.Poker" appended they read exactly like the World Hub's
@@ -151,7 +133,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
       'Answers To The Most Common Poker Arena Questions: Accounts, Joining And Running Clubs, Cash Games And Tournaments, Rewards, Fair Gaming And Player Safety.',
     canonicalPath: '/help',
     image: `${SHARE_CARD_URL}?page=help`,
-    jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }]), helpFaqPage()],
+    jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }])],
   },
   '/legal': {
     title: 'Poker Arena Legal Center',
