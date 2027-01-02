@@ -3,7 +3,6 @@ import { ArenaReadings, ArenaRow, ArenaState, type ArenaReading } from '../ops/A
 import './ClubHealthCase.css';
 import { exactChips, winLossChips } from '../../utils/format';
 import { reportError } from '../../utils/errorReporter';
-import { membersSeenThisWeek } from '../../services/clubHealth';
 import {
   conservationChips,
   readCashierConservation,
@@ -24,7 +23,6 @@ interface Health {
   clubId: string;
   now: ClubHealthNow;
   rake: Read<{ week: RakeWeek; before: RakeWeek }>;
-  seen: Read<{ inactive: number; total: number }>;
   balance: Read<CashierConservation>;
   horses: Read<HorseRecord | null>;
 }
@@ -168,7 +166,7 @@ export default function ClubHealthCase({
     setFailed(false);
     if (!clubId) return;
     let live = true;
-    const fill = <K extends 'rake' | 'seen' | 'balance' | 'horses'>(
+    const fill = <K extends 'rake' | 'balance' | 'horses'>(
       key: K,
       read: Promise<Exclude<Health[K], undefined | 'unknown'>>
     ) =>
@@ -191,12 +189,10 @@ export default function ClubHealthCase({
           clubId,
           now,
           rake: undefined,
-          seen: undefined,
           balance: undefined,
           horses: undefined,
         });
         void fill('rake', readRakeWeeks(clubId));
-        void fill('seen', membersSeenThisWeek(clubId));
         void fill('balance', readCashierConservation(clubId));
         void fill('horses', readHorseRecord(clubId));
       })
@@ -227,7 +223,7 @@ export default function ClubHealthCase({
     );
   if (!health || health.clubId !== clubId) return null;
 
-  const { now, rake, seen, horses } = health;
+  const { now, rake, horses } = health;
   const balance = balanceAnswer(health.balance);
   const before = (value: number) => `${exactChips(value)} In The 7 Days Before`;
   return (
@@ -274,10 +270,12 @@ export default function ClubHealthCase({
               sub: now.eventsDue === 0 ? 'None Were Due' : `Of ${now.eventsDue.toLocaleString()}`,
               tone: now.eventsShort > 0 ? 'attention' : undefined,
             },
-            reading('seen', 'Members Seen', seen, (s) => ({
-              value: (s.total - s.inactive).toLocaleString(),
-              sub: `Of ${s.total.toLocaleString()}`,
-            })),
+            {
+              id: 'seen',
+              label: 'Members Seen',
+              value: now.membersSeen.toLocaleString(),
+              sub: `Of ${now.members.toLocaleString()}`,
+            },
           ]}
         />
       </section>

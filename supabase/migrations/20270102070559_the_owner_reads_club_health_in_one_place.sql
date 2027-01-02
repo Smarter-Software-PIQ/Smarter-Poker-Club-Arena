@@ -19,6 +19,9 @@
 --   at_tables     their stacks in cash games, at this club's tables and at its union's. A
 --                 tournament stack is not chips.
 --   with_horses   what Horses the bank has lent hold now, wallet and stack.
+--   members       its roster, by the rule ca_club_members lists it, without a Horse the bank
+--                 lent itself: he is a member for one visit and nobody the club gained.
+--   members_seen  of those, the ones at a table now, or heard from in the last seven days.
 --   events_due    events this club hosts whose start fell in the last seven days and that
 --                 either started or did not fill.
 --   events_short  of those, the ones cancelled at or after their start with fewer players
@@ -45,6 +48,8 @@ DECLARE
   v_wallets numeric;
   v_tables numeric;
   v_horses numeric;
+  v_members bigint;
+  v_seen bigint;
   v_due bigint;
   v_short bigint;
 BEGIN
@@ -77,6 +82,22 @@ BEGIN
   SELECT w.players, k.players, w.horses + k.horses INTO v_wallets, v_tables, v_horses
     FROM wallets w CROSS JOIN stacks k;
 
+  SELECT count(*), count(*) FILTER (WHERE r.seen)
+    INTO v_members, v_seen
+    FROM (
+      SELECT bool_or(COALESCE(GREATEST(p.last_login, p.last_seen, m.last_active_at) >= now() - interval '7 days', false)
+               OR EXISTS (SELECT 1 FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id
+                           WHERE s.user_id = m.user_id AND s.left_at IS NULL AND t.status IN ('waiting', 'running')
+                             AND (s.club_id = p_club_id OR t.club_id = p_club_id))) AS seen
+        FROM public.club_members m LEFT JOIN public.profiles p ON p.id = m.user_id
+       WHERE m.club_id = p_club_id
+         AND COALESCE(m.status, 'approved') IN ('active', 'approved')
+         AND p.status IS DISTINCT FROM 'deleted' AND public.fn_ca_listed_player(m.user_id)
+         AND NOT EXISTS (SELECT 1 FROM smarter_private.club_horse_visits v
+                          WHERE v.club_id = p_club_id AND v.horse_id = m.user_id AND v.status = 'open')
+       GROUP BY m.user_id
+    ) r;
+
   SELECT count(*) FILTER (WHERE e.started OR e.short), count(*) FILTER (WHERE e.short)
     INTO v_due, v_short
     FROM (
@@ -92,7 +113,8 @@ BEGIN
 
   RETURN jsonb_build_object(
     'success', true, 'club_id', p_club_id, 'bank', v_bank, 'in_wallets', v_wallets,
-    'at_tables', v_tables, 'with_horses', v_horses, 'events_due', v_due, 'events_short', v_short);
+    'at_tables', v_tables, 'with_horses', v_horses,
+    'members', v_members, 'members_seen', v_seen, 'events_due', v_due, 'events_short', v_short);
 END
 $function$;
 REVOKE ALL ON FUNCTION public.fn_club_health(uuid) FROM PUBLIC, anon;
@@ -119,6 +141,7 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub', v_sub, true);
     v_answer := public.fn_club_health(v_club);
     IF v_answer ->> 'success' IS DISTINCT FROM 'true'
+       OR (v_answer ->> 'members_seen')::bigint > (v_answer ->> 'members')::bigint
        OR (v_answer ->> 'events_short')::bigint > (v_answer ->> 'events_due')::bigint THEN
       RAISE EXCEPTION 'the owner was answered %', v_answer;
     END IF;

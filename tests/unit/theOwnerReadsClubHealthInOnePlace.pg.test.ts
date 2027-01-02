@@ -84,8 +84,12 @@ it('says where the chips are and how many events did not fill, to the owner alon
         $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
       CREATE TABLE public.clubs(id uuid PRIMARY KEY, owner_id uuid, lifecycle_status text DEFAULT 'active',
         asset text DEFAULT 'chips', chip_treasury numeric, created_at timestamptz DEFAULT now());
-      CREATE TABLE public.club_members(club_id uuid, user_id uuid, role text, status text, chip_balance numeric);
-      CREATE TABLE public.tables(id uuid, club_id uuid, tournament_id uuid);
+      CREATE TABLE public.club_members(club_id uuid, user_id uuid, role text, status text, chip_balance numeric,
+        last_active_at timestamptz);
+      CREATE TABLE public.profiles(id uuid PRIMARY KEY, status text, last_login timestamptz, last_seen timestamptz);
+      CREATE FUNCTION public.fn_ca_listed_player(p uuid) RETURNS boolean LANGUAGE sql STABLE AS
+        $$ SELECT p <> '${id(9)}' $$;
+      CREATE TABLE public.tables(id uuid, club_id uuid, tournament_id uuid, status text DEFAULT 'running');
       CREATE TABLE public.table_seats(table_id uuid, club_id uuid, user_id uuid, stack numeric, left_at timestamptz);
       CREATE TABLE public.tournaments(id uuid DEFAULT gen_random_uuid(), club_id uuid, status text, min_players int,
         start_time timestamptz, started_at timestamptz);
@@ -114,6 +118,8 @@ it('says where the chips are and how many events did not fill, to the owner alon
       in_wallets: 0,
       at_tables: 0,
       with_horses: 0,
+      members: 0,
+      members_seen: 0,
       events_due: 0,
       events_short: 0,
     });
@@ -128,9 +134,34 @@ it('says where the chips are and how many events did not fill, to the owner alon
         ('${CASH}','${CLUB}','${HORSE}',60,NULL),('${CASH}','${CLUB}','${FRIEND}',999,now()),
         ('${CASH}','${OTHER}','${STRANGER}',77,NULL),('${FELT}','${CLUB}','${FRIEND}',10000,NULL);`);
     expect(health()).toMatchObject({ in_wallets: 120.25, at_tables: 40, with_horses: 63 });
+    // ── The members: a lent Horse at the table is neither one of them nor one seen ──
+    const members = () => {
+      const { members: all, members_seen } = health();
+      return [all, members_seen];
+    };
+    sql(`INSERT INTO public.profiles(id) SELECT DISTINCT user_id FROM public.club_members`);
+    // The owner has not been heard from, his friend is at a table, and the banned one is not on the roster.
+    expect(members()).toEqual([2, 1]);
+    sql(`UPDATE public.profiles SET last_seen=now() - interval '8 days' WHERE id='${OWNER}'`);
+    expect(members()).toEqual([2, 1]);
+    for (const heard of [
+      `UPDATE public.profiles SET last_login=now() - interval '6 days' WHERE id='${OWNER}'`,
+      `UPDATE public.profiles SET last_login=NULL, last_seen=now() WHERE id='${OWNER}'`,
+      `UPDATE public.profiles SET last_seen=NULL WHERE id='${OWNER}';
+        UPDATE public.club_members SET last_active_at=now() WHERE user_id='${OWNER}'`,
+    ]) {
+      sql(heard);
+      expect(members(), heard).toEqual([2, 2]);
+    }
+    // Somebody the roster does not list, and a closed account, are not members here either.
+    sql(`INSERT INTO public.club_members VALUES('${CLUB}','${id(9)}','player','active',0),
+        ('${CLUB}','${id(8)}','player','active',0);
+      INSERT INTO public.profiles VALUES('${id(9)}',NULL,now(),now()),('${id(8)}','deleted',now(),now());`);
+    expect(members()).toEqual([2, 2]);
     // Gone home, he is a member like anybody else.
     sql(`UPDATE smarter_private.club_horse_visits SET status='closed'`);
     expect(health()).toMatchObject({ in_wallets: 123.25, at_tables: 100, with_horses: 0 });
+    expect(members()).toEqual([3, 3]);
 
     // ── The events ──
     const event = (

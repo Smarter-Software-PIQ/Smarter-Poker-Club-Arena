@@ -4,7 +4,7 @@ import { parseClubFinancialsPayload } from '../utils/clubFinancialsPayload';
 /**
  * CLUB HEALTH, for the owner and co-owners (owner order, 2027-01-02). Each figure is read from the place that already
  * owns it, so this view can never disagree with the page it came from: rake from Club Financials' own read over Club
- * Financials' own week, the balance check from the Cashier's, members seen from the roster. fn_club_health adds only
+ * Financials' own week, the balance check from the Cashier's. fn_club_health adds only
  * what nothing else answers.
  */
 export interface ClubHealthNow {
@@ -12,6 +12,8 @@ export interface ClubHealthNow {
   inWallets: number;
   atTables: number;
   withHorses: number;
+  members: number;
+  membersSeen: number;
   eventsDue: number;
   eventsShort: number;
 }
@@ -30,13 +32,21 @@ export async function readClubHealth(clubId: string): Promise<ClubHealthNow | nu
   }
   const d = data as Record<string, unknown> | null;
   if (!d || d.success !== true) return null;
-  const read = [d.bank, d.in_wallets, d.at_tables, d.with_horses, d.events_due, d.events_short].map(
-    figure
-  );
+  const read = [
+    d.bank,
+    d.in_wallets,
+    d.at_tables,
+    d.with_horses,
+    d.members,
+    d.members_seen,
+    d.events_due,
+    d.events_short,
+  ].map(figure);
   if (d.club_id !== clubId || read.some((n) => n === null))
     throw new Error('Club health could not be read');
-  const [bank, inWallets, atTables, withHorses, eventsDue, eventsShort] = read as number[];
-  return { bank, inWallets, atTables, withHorses, eventsDue, eventsShort };
+  const [bank, inWallets, atTables, withHorses, members, membersSeen, eventsDue, eventsShort] =
+    read as number[];
+  return { bank, inWallets, atTables, withHorses, members, membersSeen, eventsDue, eventsShort };
 }
 
 export interface RakeWeek {

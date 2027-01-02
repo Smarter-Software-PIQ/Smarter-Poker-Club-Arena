@@ -21,6 +21,8 @@ const HEALTH = () => ({
   in_wallets: 120.25,
   at_tables: 40,
   with_horses: 0,
+  members: 1003,
+  members_seen: 2,
   events_due: 39,
   events_short: 29,
 });
@@ -108,11 +110,6 @@ beforeEach(() => {
     fn_club_health: ok(HEALTH()),
     fn_cashier_conservation_report: ok(BALANCE()),
     fn_club_horse_record: ok(RECORD()),
-    ca_club_members: ok([
-      { last_active: new Date().toISOString(), total_count: 3 },
-      { last_active: '2026-01-01T00:00:00Z', total_count: 3 },
-      { last_active: null, is_online: true, total_count: 3 },
-    ]),
   };
   h.rpc.mockReset();
   h.rpc.mockImplementation((name: string, args: never) =>
@@ -166,7 +163,7 @@ describe('the figures', () => {
     expect(tile('Gross Rake')).toEqual(['70', '28 In The 7 Days Before']);
     expect(tile('Tournament Fees')).toEqual(['7', '7 In The 7 Days Before']);
     expect(tile('Events That Did Not Fill')).toEqual(['29', 'Of 39']);
-    expect(tile('Members Seen')).toEqual(['2', 'Of 3']);
+    expect(tile('Members Seen')).toEqual(['2', 'Of 1,003']);
   });
 
   it('the two weeks touch, and the first is the one Club Financials opens on', () => {
@@ -178,9 +175,8 @@ describe('the figures', () => {
 
   it('one that could not be read says so, and is never nought', async () => {
     h.answers.ca_club_financials = fail();
-    h.answers.ca_club_members = fail();
     await open();
-    for (const label of ['Gross Rake', 'Tournament Fees', 'Members Seen'])
+    for (const label of ['Gross Rake', 'Tournament Fees'])
       expect(tile(label)).toEqual(['-', 'Could Not Be Read']);
     expect(tile('In The Club Bank')).toEqual(['1,234,567.50']);
   });
