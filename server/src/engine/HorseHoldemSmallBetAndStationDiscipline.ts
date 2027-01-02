@@ -53,7 +53,7 @@ import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
 import { plo6AllInRaises } from './HorsePlo6NonNutRaiseBecomesTheCall.js';
 import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
-import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
+import { isFourFlushOrFourStraightBoard, isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 import { countPhysicalPostflopDrawOuts } from './HorseTwoStreetPlanAndDrawOdds.js';
 import { opponentKnowledgePeoplePrior } from './opponentKnowledge/OpponentKnowledge.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
@@ -314,12 +314,16 @@ export interface HoldemHandProfile {
   readonly boardOnly: boolean;
   /** True on paired/double-paired boards when Hero contributes only a non-Ace high-card kicker (e.g. `7cQc` on `2-2-T-T`). */
   readonly pairedBoardNonAceHigh: boolean;
+  /** Highest hole-card rank value (`2..14`). */
+  readonly maxHoleRank: number;
   /** True when Hero holds an overpair strictly above every board card (`maxBoardRankCount < 3`). */
   readonly isOverpair: boolean;
   /** True when Hero pairs the highest board rank (`maxBoardRankCount < 3`). */
   readonly isTopPair: boolean;
   /** True when Hero holds genuine Two-Pair+ (not 1-pair + board pair, not counterfeited below a higher board pair). */
   readonly isGenuineTwoPairPlus: boolean;
+  /** True when the board carries a 4-flush or 4-straight that Hero's made hand does not beat. */
+  readonly hasFourCardBoardBeatHazard: boolean;
   /** True when Hero holds a pocket underpair strictly below the 2nd-highest distinct board rank (`cat === 2`). */
   readonly isLowUnderpair: boolean;
   /** True on paired boards when Hero has `rawCat === 3` without genuine two-pair outranking the board pair (`#63411382`). */
@@ -499,6 +503,25 @@ export function classifyHoldemPostflopHand(
     !isTopPair &&
     (rawCat === 2 || (rawCat === 3 && pairedBoard));
 
+  const { fourFlush, fourStraight } = isFourFlushOrFourStraightBoard(board, false);
+  const nutStat = nlhNutStatus([hole[0]!, hole[1]!], [...board], false);
+  const beatsFourFlush =
+    !fourFlush ||
+    rawCat >= 8 ||
+    (rawCat === 7 && !nutStat.underfull && !boardOnly) ||
+    (rawCat === 6 && nutStat.higherFlushRanks <= 1 && !boardOnly);
+  const beatsFourStraight =
+    !fourStraight ||
+    rawCat >= 8 ||
+    (rawCat === 7 && !nutStat.underfull && !boardOnly) ||
+    (rawCat === 6 && !fourFlush && !boardOnly) ||
+    (rawCat === 5 &&
+      !fourFlush &&
+      nutStat.heroStraightTop > 0 &&
+      nutStat.heroStraightTop >= nutStat.maxStraightTop &&
+      !boardOnly);
+  const hasFourCardBoardBeatHazard = !beatsFourFlush || !beatsFourStraight;
+
   const pairedBoardNonAceHigh =
     pairedBoard && (effectiveCat === 1 || boardOnly) && maxHoleRank < 14;
 
@@ -552,9 +575,11 @@ export function classifyHoldemPostflopHand(
     pairedBoard,
     boardOnly,
     pairedBoardNonAceHigh,
+    maxHoleRank,
     isOverpair,
     isTopPair,
     isGenuineTwoPairPlus,
+    hasFourCardBoardBeatHazard,
     isLowUnderpair,
     isCounterfeitedOrLowBoardPairedTwoPair,
     isWeakPocketOrBoardPairedPair,
@@ -1060,6 +1085,40 @@ export function applyHoldemSmallBetAndStationDiscipline(
         liveOpps.length >= 2 &&
         multiwayCombinedFoldProb < breakEvenFold;
 
+      const huOpp = liveOpps.length === 1 ? liveOpps[0]! : null;
+      const heroInPositionHu =
+        huOpp !== null &&
+        (gs.dealerSeat !== undefined
+          ? actsAfterOnLaterStreets(gs, player.seat, huOpp.seat)
+          : false);
+      let huOppCheckedStreets = 0;
+      let huOppWageredPostflop = false;
+      if (huOpp !== null && street === 'river') {
+        const checkedStages = new Set<string>();
+        for (const a of gs.actionHistory ?? []) {
+          if (a.stage !== 'flop' && a.stage !== 'turn' && a.stage !== 'river') continue;
+          const isOpp =
+            a.seat === huOpp.seat ||
+            (typeof a.userId === 'string' && a.userId.length > 0 && a.userId === huOpp.user_id);
+          if (!isOpp) continue;
+          if (a.action === 'check') checkedStages.add(a.stage);
+          else if (
+            a.action === 'bet' ||
+            a.action === 'raise' ||
+            (a.action === 'all_in' && ((a.amount ?? 0) > 0 || a.isFullRaise === true))
+          ) {
+            huOppWageredPostflop = true;
+          }
+        }
+        huOppCheckedStreets = checkedStages.size;
+      }
+      const isHuIpCheckedDownPocketPairValue =
+        street === 'river' &&
+        heroInPositionHu &&
+        !huOppWageredPostflop &&
+        huOppCheckedStreets >= 2 &&
+        hole[0]!.rank === hole[1]!.rank;
+
       // W8D Fix 4b: On river, low underpairs (`#63937722` `55`), counterfeited / low board-paired
       // `cat === 3` (`#63411382` `6d 3d` on `5-6-3-T-T`), and non-flush pairs on 4-flush rivers
       // (`#63945718` `QQ` on 4-diamond) must never convert showdown equity into an opening bluff
@@ -1084,7 +1143,12 @@ export function applyHoldemSmallBetAndStationDiscipline(
             liveOpps.length,
             earlyMeanVpip
           );
-          if (earlyRiverEq < 0.52) {
+          const exemptCheckedDownIpPocketValue =
+            isHuIpCheckedDownPocketPairValue &&
+            !earlyRiverProf.hasFourCardBoardBeatHazard &&
+            !isFourFlushRiver &&
+            earlyRiverEq >= 0.4;
+          if (!exemptCheckedDownIpPocketValue && earlyRiverEq < 0.52) {
             const checked: HorseDecision = { ...decision, action: 'check' };
             delete checked.amount;
             return legalize(checked);
@@ -1135,8 +1199,28 @@ export function applyHoldemSmallBetAndStationDiscipline(
 
       // 1. Small-bet (`betToPot <= 0.38`) raise & check-raise trap protection
       if (anySmallBetTrapExploiter && betToPot <= HOLDEM_SMALL_BET_MAX_TO_POT + 1e-9) {
-        // 1b. Strong Polarized Value (`equity >= 0.68`) or High-Equity Combo Draw (`outs >= 9`, `equity >= 0.38`)
-        const isPolarValue = equity >= HOLDEM_SMALL_BET_STRONG_VALUE_MIN_EQ;
+        // 1b. Multiway-scaled Strong Polarized Value (`0.68` HU / `0.56` 3-way / `0.50` 4+ way),
+        //     top-of-range made value (`TwoPair+ / Overpair / TopPair Q+` clearing `0.62` HU / `0.54` MW,
+        //     fixing `#64170810` `AcQd` TPTK on `7s Qh 7h`), or High-Equity Combo Draw (`outs >= 9`, `equity >= 0.38`)
+        const strongValMinEq =
+          liveOpps.length === 1
+            ? HOLDEM_SMALL_BET_STRONG_VALUE_MIN_EQ
+            : liveOpps.length === 2
+              ? 0.56
+              : 0.5;
+        const topRangeMadeMinEq = liveOpps.length === 1 ? 0.62 : 0.54;
+        const isTopRangeMadeCandidate =
+          !profile.hasFourCardBoardBeatHazard &&
+          (profile.isGenuineTwoPairPlus ||
+            profile.isOverpair ||
+            (profile.isTopPair && profile.maxHoleRank >= 12));
+        const topRangeHuEq =
+          isTopRangeMadeCandidate && liveOpps.length >= 2
+            ? estimateHoldemPostflopEquity(hole, board, dead, 1, meanVpip)
+            : equity;
+        const isPolarValue =
+          (!profile.hasFourCardBoardBeatHazard && equity >= strongValMinEq) ||
+          (isTopRangeMadeCandidate && (equity >= topRangeMadeMinEq || topRangeHuEq >= 0.62));
         const isComboDraw =
           profile.cleanOuts >= HOLDEM_COMBO_DRAW_MIN_OUTS &&
           equity >= HOLDEM_SMALL_BET_COMBO_DRAW_MIN_EQ;
@@ -1172,17 +1256,31 @@ export function applyHoldemSmallBetAndStationDiscipline(
           return decision;
         }
 
-        // 1a. Vulnerable Medium Showdown Value (`0.46 <= equity < 0.68` without nut redraw, or vulnerable
-        //     1-pair `< 0.68` with `< 6` outs) or Low-Equity Air (`equity < 0.34` and `outs < 6`)
+        const isProtectedMadeValue =
+          !profile.hasFourCardBoardBeatHazard &&
+          (profile.isGenuineTwoPairPlus ||
+            profile.isOverpair ||
+            (profile.isTopPair && (profile.maxHoleRank >= 11 || equity >= 0.54)) ||
+            (street === 'river' &&
+              heroInPositionHu &&
+              !huOppWageredPostflop &&
+              huOppCheckedStreets >= 2 &&
+              profile.effectiveCat >= 2 &&
+              (equity >= 0.6 || (isHuIpCheckedDownPocketPairValue && equity >= 0.4))));
+
+        // 1a. Vulnerable Medium Showdown Value (`0.46 <= equity < strongValMinEq` without nut redraw or
+        //     top-range value protection) or Low-Equity Air (`equity < 0.34` and `outs < 6`)
         const isVulnerableMediumValue =
           !profile.hasNutRedraw &&
-          ((equity >= HOLDEM_SMALL_BET_MEDIUM_VALUE_MIN_EQ &&
-            equity < HOLDEM_SMALL_BET_STRONG_VALUE_MIN_EQ) ||
+          !isProtectedMadeValue &&
+          ((equity >= HOLDEM_SMALL_BET_MEDIUM_VALUE_MIN_EQ && equity < strongValMinEq) ||
             (profile.effectiveCat === 2 &&
-              equity < HOLDEM_SMALL_BET_STRONG_VALUE_MIN_EQ &&
+              equity < strongValMinEq &&
               profile.cleanOuts < HOLDEM_PURE_AIR_MAX_OUTS));
         const isLowEquityAir =
-          equity < HOLDEM_SMALL_BET_LOW_AIR_MAX_EQ && profile.cleanOuts < HOLDEM_PURE_AIR_MAX_OUTS;
+          !isProtectedMadeValue &&
+          equity < HOLDEM_SMALL_BET_LOW_AIR_MAX_EQ &&
+          profile.cleanOuts < HOLDEM_PURE_AIR_MAX_OUTS;
 
         if (canCheck && (isVulnerableMediumValue || isLowEquityAir)) {
           const checked: HorseDecision = { ...decision, action: 'check' };

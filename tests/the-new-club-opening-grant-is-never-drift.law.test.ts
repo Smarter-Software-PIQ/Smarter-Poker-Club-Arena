@@ -136,7 +136,7 @@ describe('the new-club opening grant is never drift', () => {
       expect(body, file).toContain("f.sqlstate = '23505'");
       expect(body, file).toContain('ux_chip_ledger_idempotency_key');
     }
-    // 3f keeps Midway's scope exactly where it was.
+    // 3f asks the door's own question, where it always did.
     expect(reconcile.body).toContain(
       "AND public.fn_ca_is_midway_scope(NULL, f.club_id, NULL, NULL, '{}'::jsonb)"
     );
@@ -155,7 +155,7 @@ describe('the new-club opening grant is never drift', () => {
     }
   });
 
-  it('keeps Midway drift lock exactly as it is', () => {
+  it('does not touch the door itself, which holds no list of clubs', () => {
     // Not redefined here, and neither is the incident door it guards.
     expect(migration).not.toMatch(
       /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_ca_is_midway_scope/
@@ -164,7 +164,10 @@ describe('the new-club opening grant is never drift', () => {
       /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_ca_raise_drift_incident/
     );
     expect(midway.file).not.toBe(MIGRATION);
-    expect(midway.body).toContain("p_union_id = 'fade0000-0000-0000-0000-000000000001'::uuid");
+    // Since 20270102132720 the door lets every real club in, as the owner ordered for clubs on their own
+    // (2026-12-31). What keeps an opening grant out of it is the grant's exact shape above, for every club.
+    expect(midway.body).toContain('smarter_private.club_is_a_test(');
+    expect(midway.body).not.toContain('fade0000-0000-0000-0000-000000000001');
     // And the file proves, inside its own transaction, that both are untouched.
     expect(migration).toContain('OPENING_GRANT_MIDWAY_TOUCHED');
   });

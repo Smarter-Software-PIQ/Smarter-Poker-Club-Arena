@@ -1,7 +1,7 @@
 /* Send Diamonds: the friends that match, in one dark well with a hairline
    between names (never a stack of boxes). It sits in the form's own flow, so
    the case never clips it and the phone keyboard never hides the field. */
-.arena-workspace .friend-search__list {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__list {
   max-height: 308px;
   margin: 0;
   padding: 0;
@@ -13,7 +13,7 @@
   list-style: none;
 }
 
-.arena-workspace .friend-search__option {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__option {
   display: flex;
   align-items: center;
   box-sizing: border-box;
@@ -27,30 +27,30 @@
   cursor: pointer;
 }
 
-.arena-workspace .friend-search__option + .friend-search__option {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__option + .friend-search__option {
   border-top: 1px solid #253e57;
 }
 
-.arena-workspace .friend-search__option[aria-selected='true'] {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__option[aria-selected='true'] {
   color: white;
   background: linear-gradient(#087cfa, #0044ac 55%, #002b68);
 }
 
-.arena-workspace .friend-search__option:active {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__option:active {
   filter: brightness(0.86);
 }
 
-.arena-workspace :is(.friend-search__label, .friend-search__hint) {
+:is(.arena-workspace, .diamond-wallet-transfer) :is(.friend-search__label, .friend-search__hint) {
   color: #9fbacc;
 }
 
-.arena-workspace .friend-search__label {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__label {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
-.arena-workspace .friend-search__hint {
+:is(.arena-workspace, .diamond-wallet-transfer) .friend-search__hint {
   margin: 0;
   font:
     12px/1.4 Arial,
