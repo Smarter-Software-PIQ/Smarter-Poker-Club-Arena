@@ -6,17 +6,24 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 
 test('notification publication restores delivery without changing other tables or account privacy', () => {
-  const bin = process.env.PGBIN || '/opt/homebrew/opt/postgresql@17/bin';
+  // Any PostgreSQL this machine has: the hosted ones carry 16, the Ops Mac 17.
+  const bin =
+    process.env.PGBIN ||
+    [18, 17, 16]
+      .flatMap((n) => [`/usr/lib/postgresql/${n}/bin`, `/opt/homebrew/opt/postgresql@${n}/bin`])
+      .find((folder) => existsSync(join(folder, 'initdb')));
+  assert.ok(bin, 'PostgreSQL 16 or newer is needed for this test');
   assert.match(
     execFileSync(join(bin, 'postgres'), ['--version'], { encoding: 'utf8' }),
-    /PostgreSQL\) 17\./
+    /PostgreSQL\) 1[678]\./
   );
   const root = mkdtempSync(join(tmpdir(), 'ca-notification-publication-'));
   const data = join(root, 'data'),
     socket = join(root, 'socket');
   mkdirSync(socket);
-  let share = execFileSync(join(bin, 'pg_config'), ['--sharedir'], { encoding: 'utf8' }).trim();
-  if (!existsSync(join(share, 'postgres.bki'))) share = resolve(bin, '../share/postgresql');
+  // initdb knows its own; the Homebrew one is told.
+  const share = resolve(bin, '../share/postgresql');
+  const ownShare = existsSync(join(share, 'postgres.bki')) ? ['-L', share] : [];
   const sql = (query, failure = false) => {
     const result = spawnSync(
       join(bin, 'psql'),
@@ -46,8 +53,7 @@ test('notification publication restores delivery without changing other tables o
     execFileSync(
       join(bin, 'initdb'),
       [
-        '-L',
-        share,
+        ...ownShare,
         '-D',
         data,
         '-U',

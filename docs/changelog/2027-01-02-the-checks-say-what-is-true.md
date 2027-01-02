@@ -11,7 +11,8 @@ Production was fine in each of these; the check was not.
 
 Nothing ran about twenty `node --test` files. `scripts/ci/tests-nobody-runs.mjs` finds the ones no workflow, package
 script or other test runs, and runs them; a new one needs no line anywhere. One had failed since its guard was deleted
-and is removed. `tests/notification-publication.test.mjs` needs PostgreSQL 17 and now runs where that is installed.
+and is removed. `tests/notification-publication.test.mjs` looked for PostgreSQL only where the
+Ops Mac keeps it, and now takes the one the machine has.
 
 Issue #15842: the days December 30, 31 and January 1 are anchored. Issue #15430: the engine test times are refreshed.
 
