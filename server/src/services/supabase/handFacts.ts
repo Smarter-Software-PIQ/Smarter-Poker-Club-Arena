@@ -342,9 +342,13 @@ export function captureRitEvent(tableId: string, payload: Record<string, unknown
             : {}),
         },
       })
-    ).catch(() => {
-      /* a telemetry insert must never surface at the table */
-    });
+    )
+      .then((result) => {
+        // supabase-js answers a refused insert with { error }; it does not throw.
+        const error = (result as { error?: unknown } | null | undefined)?.error;
+        if (error) reportError(error, 'handFacts.rit_insurance_audit_not_saved');
+      })
+      .catch((error: unknown) => reportError(error, 'handFacts.rit_insurance_audit_not_saved'));
   } catch {
     /* never affect gameplay */
   }

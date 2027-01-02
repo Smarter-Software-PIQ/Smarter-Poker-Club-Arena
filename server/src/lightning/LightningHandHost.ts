@@ -2431,7 +2431,9 @@ export class LightningHandHost {
         pressTimer = setTimeout(press, Math.max(0, decisionAt + reactionMs - this.now()));
         (pressTimer as { unref?: () => void }).unref?.();
       })
-      .catch(() => undefined /* aborted: the look was superseded */);
+      .catch((error) => {
+        if (!abort.signal.aborted) reportError(error, 'LightningHandHost.horse_look_failed');
+      });
   }
 
   /**
@@ -3200,7 +3202,10 @@ export class LightningHandHost {
         }
         ordinary(decision, abandon);
       })
-      .catch(() => undefined /* aborted: the turn moved on */);
+      .catch((error) => {
+        // Aborted: the turn moved on. Anything else left this Horse to its clock.
+        if (!abort.signal.aborted) reportError(error, 'LightningHandHost.horse_turn_failed');
+      });
   }
 
   private recheckHorseDecisionAtDoor(

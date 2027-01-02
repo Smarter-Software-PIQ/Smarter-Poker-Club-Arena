@@ -1010,8 +1010,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       }
       try {
         (this.handController as any).continueRunout?.();
-      } catch {
-        /* fall through to the kill tier */
+      } catch (error) {
+        // The kill tier below still ends it; this is why the hand could not go on.
+        reportError(error, 'ServerTableEngine.' + this.tableId + '.watchdog_continue_runout_threw');
       }
       if (this.watchdogTrips >= 3) this.killForRestart('stalled_no_seat');
       return;
@@ -1076,8 +1077,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // time-bank expiry and suppress its auto-fold.
       try {
         this.timeBankEngine.playerActed(this.tableId, p.user_id);
-      } catch {
-        /* best-effort */
+      } catch (error) {
+        reportError(error, 'ServerTableEngine.' + this.tableId + '.watchdog_bank_release_threw');
       }
       const toCall = Math.max(0, (state.currentBet || 0) - (p.bet || 0));
       const forced = toCall === 0 ? 'check' : 'fold';

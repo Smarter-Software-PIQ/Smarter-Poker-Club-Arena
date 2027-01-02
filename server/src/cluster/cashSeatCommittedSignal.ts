@@ -10,6 +10,8 @@
  * with nobody waiting (HorseLineOnArrival). One listener: the fleet of this
  * process. A listener that throws never reaches the table engine.
  */
+import { reportError } from '../services/errorReporter.js';
+
 type CashSeatCommittedListener = (tableId: string) => void;
 type WakeCashTableListener = (tableId: string, clusterId?: string | null) => void;
 
@@ -27,8 +29,9 @@ export function noteCashSeatCommitted(tableId: string | null | undefined): void 
   if (!tableId || !listener) return;
   try {
     listener(tableId);
-  } catch {
-    /* The table engine never pays for the fleet's answer. */
+  } catch (error) {
+    // The table engine never pays for the fleet's answer, and the log says it was lost.
+    reportError(error, 'CashSeatSignal.committed');
   }
 }
 
@@ -47,8 +50,8 @@ export function noteLoneHumanSeated(tableId: string | null | undefined): void {
   if (!tableId || !loneHumanListener) return;
   try {
     loneHumanListener(tableId);
-  } catch {
-    /* The table engine never pays for the fleet's answer. */
+  } catch (error) {
+    reportError(error, 'CashSeatSignal.lone_human');
   }
 }
 
@@ -66,8 +69,9 @@ export function wakeCashTable(tableId: string | null | undefined, clusterId?: st
     } else {
       wakeCashTableListener(tableId);
     }
-  } catch {
-    /* Best-effort wake; the table engine's normal poll remains the backstop. */
+  } catch (error) {
+    // The table engine's own poll still finds the player, later.
+    reportError(error, 'CashSeatSignal.wake');
   }
 }
 
@@ -92,7 +96,7 @@ export function noteCashSeatVacated(tableId: string | null | undefined): void {
   if (!tableId || !vacatedListener) return;
   try {
     vacatedListener(tableId);
-  } catch {
-    /* The cash-out never pays for the fleet's answer. */
+  } catch (error) {
+    reportError(error, 'CashSeatSignal.vacated');
   }
 }

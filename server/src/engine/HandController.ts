@@ -2859,8 +2859,9 @@ export class HandController {
       console.error('[HandController] completeHand threw - force-ending hand:', err);
       try {
         this.emit({ type: 'WINNERS', winners: [] } as never);
-      } catch {
-        /* keep going — the HAND_COMPLETE below is the load-bearing emit */
+      } catch (winnersError) {
+        // The HAND_COMPLETE below is what releases the table, so this only says so.
+        console.error('[HandController] empty WINNERS after a throw also threw:', winnersError);
       }
       this.emit({
         type: 'HAND_COMPLETE',
