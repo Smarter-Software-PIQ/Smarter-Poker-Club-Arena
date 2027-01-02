@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { inLoopSection } from '../observability/loopSections.js';
 import type { HandContinuationBatch } from './HandContinuationLane.js';
 import type { F06HandIdentity } from '../services/F06HandPermit.js';
 
@@ -103,6 +104,10 @@ export function encodePrivateHandContinuation(value: PrivateHandContinuation): {
   payload: string;
   sha256: string;
 } {
+  return inLoopSection('hand_save_encode', () => encodeContinuation(value));
+}
+
+function encodeContinuation(value: PrivateHandContinuation): { payload: string; sha256: string } {
   let payload: string;
   if (!('toJSON' in BigInt.prototype)) {
     const prepared = prepareContinuationFastJson(value, 0);

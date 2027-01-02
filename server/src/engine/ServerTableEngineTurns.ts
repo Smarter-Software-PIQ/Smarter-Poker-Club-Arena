@@ -1,4 +1,5 @@
 import { ownTurnArmRefusal } from './PreActionOnOwnTurn.js';
+import { inLoopSection } from '../observability/loopSections.js';
 import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import {
@@ -4099,7 +4100,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // A horse account whose own client is driving the seat plays on the
     // human clock above (isOwnClientControlling); the brain stays out.
     if (player.is_horse && !this.isOwnClientControlling(player.user_id)) {
-      this.scheduleHorseAction(player, seat, enginePlayer, state);
+      inLoopSection('horse_turn', () =>
+        this.scheduleHorseAction(player, seat, enginePlayer, state)
+      );
     }
   }
 

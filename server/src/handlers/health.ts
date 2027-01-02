@@ -18,6 +18,7 @@ import {
 // ── ADDITIVE (#5): shared engine metrics registry — appended to /metrics ONLY when
 // ENGINE_METRICS === 'on'. With the flag unset the response is byte-identical to before.
 import { metricsRegistry, ENGINE_METRICS_ENABLED } from '../observability/engineInstruments.js';
+import { inLoopSection } from '../observability/loopSections.js';
 import {
   horseDecisionJournalHealth,
   type HorseJournalHealth,
@@ -148,7 +149,7 @@ export function handleHealth(
     sendJSON(res, 400, { error: 'invalid_liveness_scope' });
     return;
   }
-  const snapshot = (
+  const snapshot = inLoopSection('health', () =>
     parsed.query ? deps.gameServer.getStatus(parsed.query) : deps.gameServer.getStatus()
   ) as {
     liveness?: string;
@@ -297,7 +298,7 @@ export function handleMetrics(
   deps: HealthDeps,
   options: { withoutSeatMix?: boolean } = {}
 ): void {
-  let body = deps.gameServer.getPrometheusMetrics();
+  let body = inLoopSection('metrics', () => deps.gameServer.getPrometheusMetrics());
   // ADDITIVE (#5): when ENGINE_METRICS is enabled, append the shared engine
   // registry's exposition text. Default OFF keeps the response byte-for-byte
   // identical to the pre-wiring behavior.

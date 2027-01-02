@@ -1,4 +1,5 @@
 import { detachPlain } from '../../lib/detachPlain.js';
+import { inLoopSection } from '../../observability/loopSections.js';
 import { horseSavedProfilePresence } from '../../services/HorseSavedProfilePresence.js';
 import { noteOmahaMathCoreSwitchDelivered } from '../omahaMathCore/OmahaMathCoreSwitchState.js';
 import { noteOwnPublicHistoryAsOfReadSwitchDelivered } from './ownPublicHistoryAsOfReadSwitch.js';
@@ -840,7 +841,8 @@ export class LiveHorseDecisionWorkerClient {
       ? options.workerFactory()
       : defaultWorkerFactory(options.shard);
     this.worker.on('message', (message) => {
-      if (!this.startupCancellationInProgress) this.onMessage(message);
+      if (!this.startupCancellationInProgress)
+        inLoopSection('horse_answer', () => this.onMessage(message));
     });
     this.worker.on('error', (error) => {
       if (!this.startupCancellationInProgress) this.fail(error);

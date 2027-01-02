@@ -13,6 +13,7 @@
  * module graph acyclic.
  */
 
+import { inLoopSection } from '../../observability/loopSections.js';
 import { resolveMaintenanceClientTimeoutMs } from '../maintenanceClientTimeout.js';
 import { resolveClientTimeoutMs } from '../cashAccountingBatchBudget.js';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -850,12 +851,14 @@ function createBoundedServiceClient(
                   }
                 }
                 const dispatcher = resolveSupabaseKeepAliveDispatcher();
-                const req = fetch(attemptInput, {
-                  ...init,
-                  headers: authoritativeHeaders,
-                  signal,
-                  ...(dispatcher !== undefined ? { dispatcher } : {}),
-                });
+                const req = inLoopSection('database_request', () =>
+                  fetch(attemptInput, {
+                    ...init,
+                    headers: authoritativeHeaders,
+                    signal,
+                    ...(dispatcher !== undefined ? { dispatcher } : {}),
+                  })
+                );
                 if (
                   !process.env.VITEST &&
                   sharedSupabaseDispatcher === undefined &&
