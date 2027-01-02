@@ -24,7 +24,8 @@ describe('the run-it decision controls never spend their clock waiting to open',
   it.each([undefined, 10, 25])(
     'opens immediately with server timeout %s, including an older engine',
     (timeoutSeconds) => {
-      const now = Date.now();
+      // The engine's clock. This phone runs 24 seconds ahead of it, as one did in December 2026.
+      const now = Date.now() - 24_000;
       const open = vi.fn();
       const timer = vi.fn();
       const delayedOpen = vi.fn();
@@ -57,6 +58,7 @@ describe('the run-it decision controls never spend their clock waiting to open',
         setRitOpponent: vi.fn(),
         tableStateRef: { current: { players: [] } },
         setRitTimer: timer,
+        serverNow: () => now,
         setDecisionDeadline: vi.fn(),
         ritPanelOpenTimerRef: { current: null },
         setTimeout: delayedOpen,
