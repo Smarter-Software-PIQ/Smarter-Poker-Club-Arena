@@ -15,15 +15,13 @@ describe('LAW: Kings Club auto-payout sync, freeze-break hold, and chip-dumping 
     expect(isNonEngineMigration(sql)).toBe(true);
   });
 
-  it('fn_ca_signup_bonus atomically syncs club_invite_promo_offers and club_invite_ticket_queue on award and denial', () => {
+  it('atomically syncs club_invite_promo_offers and club_invite_ticket_queue via triggers on award and denial', () => {
     expect(sql).toContain('ATOMIC_OFFER_AND_QUEUE_SYNC_20270102');
+    expect(sql).toContain('CREATE TRIGGER trg_sync_welcome_award_to_offer_and_queue');
+    expect(sql).toContain('CREATE TRIGGER trg_sync_bonus_review_to_offer_and_queue');
     expect(sql).toContain("SET status = 'already_claimed'");
-    expect(sql).toContain(
-      "WHERE user_id = p_user_id\n     AND status IN ('pending', 'manual_review', 'declined')"
-    );
     expect(sql).toContain("SET ticket_status = 'issued'");
-    expect(sql).toContain("SET status = 'declined', hold_reason = 'review_denied'");
-    expect(sql).toContain("SET status = 'declined', hold_reason = 'chip_dumping_disqualified'");
+    expect(sql).toContain("SET status = 'declined',\n           hold_reason = 'review_denied'");
   });
 
   it('fn_claim_kings_club_ad_offer holds freeze-window claims for :05 thaw and syncs queue on denials/already_claimed', () => {

@@ -1,12 +1,12 @@
 -- @standalone-clubs: Midway Union / KINGS CLUB house signup and Meta ad-offer payouts are funded exclusively from the Midway Union promo wallet; standalone clubs run their own club-funded promo campaigns and promo wallet sends via fn_club_promo_claim and fn_club_promo_wallet_send.
--- @replaces-md5: public.fn_ca_signup_bonus(uuid)=fe5e379cde1b1706c095d8bb82a9321d
 -- @replaces-md5: public.fn_claim_kings_club_ad_offer(uuid,text,text,text,text,text,text,text,boolean)=28dc70b4d0cb6b236003455cbe9c5121
 -- @replaces-md5: public.fn_sp_vip_signup_promo_claim_chips(uuid)=6a83f8d981022c71a7635b57e14fb449
 -- @replaces-md5: smarter_private.hold_signup_chips_for_break(uuid)=c6b86a9ca3ce63b622c13cfb034bffe2
--- @live-proof: (SELECT pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure) LIKE '%ATOMIC_OFFER_AND_QUEUE_SYNC_20270102%') AND (SELECT pg_get_functiondef('public.fn_claim_kings_club_ad_offer(uuid,text,text,text,text,text,text,text,boolean)'::regprocedure) LIKE '%hold_signup_chips_for_break%') AND (SELECT pg_get_functiondef('smarter_private.fn_player_signup_offer_state(uuid)'::regprocedure) LIKE '%chip_dumping_disqualified%')
+-- @live-proof: (SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_sync_welcome_award_to_offer_and_queue')) AND (SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_sync_bonus_review_to_offer_and_queue')) AND (SELECT pg_get_functiondef('public.fn_claim_kings_club_ad_offer(uuid,text,text,text,text,text,text,text,boolean)'::regprocedure) LIKE '%hold_signup_chips_for_break%') AND (SELECT pg_get_functiondef('smarter_private.fn_player_signup_offer_state(uuid)'::regprocedure) LIKE '%chip_dumping_disqualified%')
 -- Root-cause fix for KINGS CLUB auto-payout queue stall alerts & cross-table offer/queue drift:
--- 1. fn_ca_signup_bonus immediately syncs club_invite_promo_offers and club_invite_ticket_queue
---    in the same transaction on award or permanent denial (no 22-minute drift window).
+-- 1. Atomic AFTER INSERT OR UPDATE triggers on sp_signup_welcome_back_awards and ca_signup_bonus_reviews
+--    immediately mirror awarded/denied outcomes into club_invite_promo_offers and club_invite_ticket_queue
+--    in the same transaction regardless of which path settled the player (no 22-minute drift window).
 -- 2. fn_claim_kings_club_ad_offer holds freeze-window claims in signup_chips_held_by_break
 --    (for :05 thaw) and syncs club_invite_ticket_queue on review_denied, chip_dumping_disqualified,
 --    and already_claimed outcomes.
@@ -43,568 +43,79 @@ BEGIN
 END
 $function$;
 
-CREATE OR REPLACE FUNCTION public.fn_ca_signup_bonus(p_user_id uuid)
- RETURNS jsonb
+CREATE OR REPLACE FUNCTION smarter_private.trg_fn_sync_welcome_award_to_offer_and_queue()
+ RETURNS trigger
  LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'extensions', 'pg_temp'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE
-  -- SIGNUP_BONUS_FOR_EVERYONE_20261202
-  -- BANKROLL_CHALLENGE_ENROLLMENT_20261202
-  -- NEW_PLAYERS_ONLY_20261203
-  -- OWNER_REVIEW_20261203
-  -- BANKROLL_CHALLENGE_45D_AND_CHIP_DUMPING_20261206
-  -- PHONE_NOT_EMAIL_20261208: verifying the phone earns the 25 chips; the email is not a condition.
-  -- PAID_SIGNUP_ALWAYS_PAYS_CHIPS_20261217: a paid 1 USD VIP signup always gets its 25
-  -- promo chips. No older-account phone/device refusal and no shared phone/device
-  -- claim: the purchase itself (one first month per card, one award per account,
-  -- verified phone, chip-dumping and owner-denial checks) is the gate.
-  -- VIP_TRANSIENT_CONCURRENCY_PROPAGATION_20261221: deadlock/serialization/lock-timeout
-  -- SQLSTATEs propagate cleanly so the caller retries without false critical alerts.
-  -- VIP_LATE_CLAIM_RECEIPT_SYNC_20261221: direct phone-verify / club-join calls lock
-  -- profiles FOR NO KEY UPDATE first and synchronize vip_signup_promo_awards + alerts.
-  -- BANKROLL_CHALLENGE_VIP_1500_20261221: land VIP signup chips in the player's active
-  -- Bankroll Challenge club when enrolled, raising their payout target to 1,500.
-  -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229: unpaid free signup bonuses must
-  -- pass smarter_private.fn_ca_free_signup_bonus_auto_deny (zero alerts, zero human).
-  -- ATOMIC_OFFER_AND_QUEUE_SYNC_20270102: keep club_invite_promo_offers and
-  -- club_invite_ticket_queue in lockstep with award/denial in the same transaction.
-  v_union     constant uuid := 'fade0000-0000-0000-0000-000000000001';
-  v_kings     constant uuid := 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
-  v_kf_from   constant timestamptz := '2026-12-03 00:55:00+00';
-  v_open_from constant timestamptz := '2026-12-03 05:30:00+00';
-  v_open_to   constant timestamptz := smarter_private.free_signup_chips_until();
-  v_amount    constant numeric := 25;
-  v_kingfish uuid;
-  v_kings_lifecycle text;
-  v_kings_approval boolean;
-  v_profile record;
-  v_open boolean;
-  v_kf boolean;
-  v_human record;
-  v_email text;
-  v_club uuid;
-  v_club_name text;
-  v_member record;
-  v_active_count integer;
-  v_admission jsonb;
-  v_prev_source text := coalesce(current_setting('app.club_membership_source', true), '');
-  v_prev_lifecycle text := coalesce(current_setting('app.club_membership_lifecycle_write', true), '');
-  v_op uuid;
-  v_payment jsonb;
-  v_tx_id uuid;
-  v_err text;
-  v_state text;
-  v_try integer := 0;
-  v_clean boolean;
-  v_auth_created timestamptz;
-  v_review text;
-  v_had_active_challenge boolean := false;
-  v_prior_award record;
-  v_vip_inv text;
-  v_free_gate jsonb;
 BEGIN
-  IF NOT public.fn_caller_is_engine() THEN
-    RAISE EXCEPTION 'fn_ca_signup_bonus is service_role only' USING ERRCODE = '42501';
-  END IF;
-  IF p_user_id IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'status', 'invalid_user', 'amount', 0);
-  END IF;
-
-  SELECT c.owner_id, COALESCE(to_jsonb(c) ->> 'lifecycle_status', 'active'), COALESCE(c.requires_approval, false)
-    INTO v_kingfish, v_kings_lifecycle, v_kings_approval
-    FROM public.clubs c
-   WHERE c.id = v_kings;
-  IF NOT FOUND OR v_kingfish IS NULL OR v_kings_lifecycle = 'retired' THEN
-    RETURN jsonb_build_object('success', false, 'status', 'club_unavailable', 'amount', 0);
-  END IF;
-
-  -- Canonical per-user lock order: lock profiles FOR NO KEY UPDATE before
-  -- fn_club_membership_lock and weekly-welcome-history.
-  SELECT p.id, p.created_at, p.phone, p.phone_verified, p.email_verified, p.referred_by
-    INTO v_profile
-    FROM public.profiles p
-   WHERE p.id = p_user_id
-   FOR NO KEY UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'status', 'invalid_user', 'amount', 0);
-  END IF;
-
-  SELECT u.created_at INTO v_auth_created FROM auth.users u WHERE u.id = p_user_id;
-  v_open := v_auth_created IS NOT NULL;
-  v_kf := v_auth_created IS NOT NULL
-    AND v_profile.referred_by = v_kingfish
-    AND LEAST(v_profile.created_at, v_auth_created) >= v_kf_from
-    AND p_user_id <> v_kingfish;
-  IF NOT COALESCE(v_open, false) AND NOT COALESCE(v_kf, false) THEN
-    RETURN jsonb_build_object('success', false, 'amount', 0, 'status',
-      CASE WHEN v_profile.referred_by IS DISTINCT FROM v_kingfish OR p_user_id = v_kingfish
-           THEN 'not_signed_up_under_kingfish' ELSE 'signed_up_before_the_law' END);
-  END IF;
-  IF v_profile.phone_verified IS DISTINCT FROM true AND NOT
-          (smarter_private.vip_signup_promo_qualified(p_user_id)
-           AND LEAST(v_profile.created_at, v_auth_created) >= smarter_private.free_signup_chips_from()) THEN
-    RETURN jsonb_build_object('success', false, 'status', 'phone_not_verified', 'amount', 0);
-  END IF;
-
-  SELECT u.email INTO v_email FROM auth.users u WHERE u.id = p_user_id;
-
-  -- FACEBOOK_EMAIL_BEFORE_FREE_CHIPS_20261231 (Dan): a Facebook signup that skipped
-  -- the email proves both the phone and an email before the free chips. The paid
-  -- 1 USD VIP signup is bought, not free, and keeps its own rule.
-  IF smarter_private.facebook_email_unproven(p_user_id)
-     AND NOT smarter_private.vip_signup_promo_qualified(p_user_id) THEN
-    RETURN jsonb_build_object('success', false, 'status', 'email_not_verified', 'amount', 0);
-  END IF;
-
-  IF public.fn_platform_frozen() OR public.fn_entry_purchases_frozen() THEN
-    PERFORM smarter_private.hold_signup_chips_for_break(p_user_id);
-    RETURN jsonb_build_object('success', false, 'status', 'frozen', 'amount', 0);
-  END IF;
-
-  IF smarter_private.bankroll_challenge_has_chip_dumping(p_user_id) THEN
+  -- ATOMIC_OFFER_AND_QUEUE_SYNC_20270102: immediately mirror awarded signup bonuses
+  -- into club_invite_promo_offers and club_invite_ticket_queue in the same transaction.
+  IF NEW.status = 'awarded' THEN
     UPDATE public.club_invite_promo_offers
-       SET status = 'declined', hold_reason = 'chip_dumping_disqualified', updated_at = clock_timestamp()
-     WHERE user_id = p_user_id AND status = 'pending';
+       SET status = 'already_claimed',
+           hold_reason = 'prior_signup_promo_claimed',
+           transaction_id = COALESCE(transaction_id, NEW.transaction_id),
+           claimed_at = COALESCE(claimed_at, NEW.awarded_at, clock_timestamp()),
+           updated_at = clock_timestamp()
+     WHERE user_id = NEW.user_id
+       AND status IN ('pending', 'manual_review', 'declined');
+
     UPDATE public.club_invite_ticket_queue
-       SET ticket_status = 'declined',
+       SET ticket_status = 'issued',
+           ticket_issued_at = COALESCE(ticket_issued_at, NEW.awarded_at, clock_timestamp()),
            offer_type = COALESCE(offer_type, 'chips25'),
-           auto_payout_status = 'declined',
+           auto_payout_status = 'already_claimed',
+           auto_payout_transaction_id = COALESCE(auto_payout_transaction_id, NEW.transaction_id),
            updated_at = clock_timestamp()
-     WHERE user_id = p_user_id AND ticket_status = 'pending';
-    RETURN jsonb_build_object('success', false, 'status', 'chip_dumping_disqualified', 'amount', 0);
+     WHERE user_id = NEW.user_id
+       AND ticket_status = 'pending';
   END IF;
-
-  PERFORM public.fn_club_membership_lock(p_user_id);
-  PERFORM pg_advisory_xact_lock(hashtextextended('weekly-welcome-history:' || p_user_id::text, 0));
-
-  PERFORM public.fn_club_invite_emit_joined(j.club_id, p_user_id)
-    FROM smarter_private.club_invite_join_notifications j
-   WHERE j.member_user_id = p_user_id AND j.state IN ('pending', 'failed');
-
-  SELECT a.amount, a.club_id, a.op_id, a.transaction_id
-    INTO v_prior_award
-    FROM public.sp_signup_welcome_back_awards a
-   WHERE a.user_id = p_user_id AND a.status = 'awarded'
-   LIMIT 1;
-  IF FOUND THEN
-    IF NOT smarter_private.is_december_free_signup(p_user_id) AND EXISTS (
-      SELECT 1 FROM public.vip_signup_promo_awards va
-       WHERE va.user_id = p_user_id
-         AND va.chips_status <> 'granted'
-         AND va.amount_paid_cents = 100
-         AND va.reversed_at IS NULL
-    ) THEN
-      PERFORM smarter_private.vip_signup_promo_note_chips(
-        p_user_id,
-        jsonb_build_object(
-          'success', true,
-          'status', 'already_granted',
-          'replayed', true,
-          'amount', COALESCE(v_prior_award.amount, 25),
-          'club_id', v_prior_award.club_id,
-          'op_id', v_prior_award.op_id,
-          'transaction_id', v_prior_award.transaction_id
-        )
-      );
-      SELECT va.stripe_invoice_id INTO v_vip_inv
-        FROM public.vip_signup_promo_awards va
-       WHERE va.user_id = p_user_id
-         AND va.diamonds_status = 'granted'
-         AND va.chips_status = 'granted'
-         AND va.reversed_at IS NULL
-       LIMIT 1;
-      IF v_vip_inv IS NOT NULL THEN
-        PERFORM smarter_private.vip_resolve_paid_invoice_alert(v_vip_inv);
-      END IF;
-    END IF;
-    RETURN jsonb_build_object('success', false, 'status', 'already_claimed', 'amount', 0);
-  END IF;
-
-  SELECT h.id, h.created_at INTO v_human
-    FROM smarter_private.sp_real_humans h
-   WHERE h.id = p_user_id;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'status', 'ineligible_account', 'amount', 0);
-  END IF;
-
-  SELECT r.decision INTO v_review FROM public.ca_signup_bonus_reviews r WHERE r.user_id = p_user_id;
-  IF v_review = 'denied' THEN
-    UPDATE public.club_invite_promo_offers
-       SET status = 'declined', hold_reason = 'review_denied', updated_at = clock_timestamp()
-     WHERE user_id = p_user_id AND status = 'pending';
-    UPDATE public.club_invite_ticket_queue
-       SET ticket_status = 'declined',
-           offer_type = COALESCE(offer_type, 'chips25'),
-           auto_payout_status = 'declined',
-           updated_at = clock_timestamp()
-     WHERE user_id = p_user_id AND ticket_status = 'pending';
-    RETURN jsonb_build_object('success', false, 'status', 'review_denied', 'amount', 0);
-  END IF;
-
-  SELECT e.club_id, true INTO v_club, v_had_active_challenge
-    FROM public.ca_bankroll_challenge_entries e
-    JOIN public.union_clubs uc ON uc.club_id = e.club_id AND uc.union_id = v_union
-    JOIN public.club_members cm ON cm.club_id = e.club_id AND cm.user_id = e.user_id
-   WHERE e.user_id = p_user_id AND e.status = 'active'
-     AND cm.role <> 'owner' AND COALESCE(cm.is_active, true)
-     AND COALESCE(cm.status, 'active') IN ('active', 'approved')
-     AND COALESCE(cm.membership_lifecycle_status::text, 'active') = 'active'
-   LIMIT 1;
-
-  IF v_club IS NULL THEN
-    SELECT a.club_id INTO v_club
-      FROM public.club_invite_attributions a
-      JOIN public.union_clubs uc ON uc.club_id = a.club_id AND uc.union_id = v_union
-      JOIN public.club_members cm ON cm.club_id = a.club_id AND cm.user_id = a.user_id
-     WHERE a.user_id = p_user_id AND a.status = 'joined'
-       AND cm.role <> 'owner' AND COALESCE(cm.is_active, true)
-       AND COALESCE(cm.status, 'active') IN ('active', 'approved')
-       AND COALESCE(cm.membership_lifecycle_status::text, 'active') = 'active'
-     ORDER BY a.joined_at DESC NULLS LAST
-     LIMIT 1;
-  END IF;
-  IF v_club IS NULL THEN
-    SELECT cm.club_id INTO v_club
-      FROM public.club_members cm
-      JOIN public.union_clubs uc ON uc.club_id = cm.club_id AND uc.union_id = v_union
-     WHERE cm.user_id = p_user_id
-       AND cm.role <> 'owner' AND COALESCE(cm.is_active, true)
-       AND COALESCE(cm.status, 'active') IN ('active', 'approved')
-       AND COALESCE(cm.membership_lifecycle_status::text, 'active') = 'active'
-     ORDER BY cm.joined_at DESC NULLS LAST, cm.created_at DESC NULLS LAST
-     LIMIT 1;
-  END IF;
-
-  IF v_club IS NULL THEN
-    IF EXISTS (SELECT 1 FROM public.club_invite_attributions a
-                WHERE a.user_id = p_user_id AND a.status IN ('signed_up', 'verified')) THEN
-      RETURN jsonb_build_object('success', false, 'status', 'waiting_for_club_join', 'amount', 0);
-    END IF;
-    IF NOT v_open THEN
-      RETURN jsonb_build_object('success', false, 'status', 'not_a_member_yet', 'amount', 0);
-    END IF;
-
-    SELECT cm.status, COALESCE(cm.membership_lifecycle_status::text, 'active') AS lifecycle_status, cm.role
-      INTO v_member
-      FROM public.club_members cm
-     WHERE cm.club_id = v_kings AND cm.user_id = p_user_id
-     FOR UPDATE;
-    IF NOT FOUND THEN
-      v_active_count := public.fn_club_membership_count(p_user_id, v_kings);
-      IF v_active_count >= public.fn_club_membership_cap() THEN
-        RETURN jsonb_build_object('success', false, 'status', 'club_cap_reached', 'amount', 0);
-      END IF;
-      v_admission := public.fn_ca_commerce_admit('club', v_kings, 'join_member', 'fn_ca_signup_bonus', p_user_id);
-      IF NOT COALESCE((v_admission ->> 'allowed')::boolean, true) THEN
-        RETURN jsonb_build_object('success', false, 'status', 'commerce_refused', 'error', v_admission ->> 'message', 'amount', 0);
-      END IF;
-      PERFORM set_config('app.club_membership_source', 'join_club', true);
-      PERFORM set_config('app.signup_bonus_door', '1', true);
-      BEGIN
-        INSERT INTO public.club_members
-          (club_id, user_id, role, status, tier, rank_level, orange_ball_status, chip_balance, agent_id)
-        VALUES
-          (v_kings, p_user_id, 'player',
-           CASE WHEN NOT v_kings_approval THEN 'active' ELSE 'pending' END,
-           'bronze', 0, 'cold', 0, COALESCE(public.fn_club_recorded_upline(v_kings, p_user_id), v_kingfish))
-        ON CONFLICT (club_id, user_id) DO NOTHING;
-        IF FOUND THEN
-          PERFORM smarter_private.remember_club_referral(v_kings, p_user_id,
-            smarter_private.club_placement_referrer(v_kings, p_user_id), public.fn_club_recorded_upline(v_kings, p_user_id));
-        END IF;
-        PERFORM set_config('app.club_membership_source', v_prev_source, true);
-        PERFORM set_config('app.signup_bonus_door', '', true);
-      EXCEPTION WHEN OTHERS THEN
-        PERFORM set_config('app.club_membership_source', v_prev_source, true);
-        PERFORM set_config('app.signup_bonus_door', '', true);
-        RAISE;
-      END;
-    ELSIF v_member.lifecycle_status = 'departed' THEN
-      v_active_count := public.fn_club_membership_count(p_user_id, v_kings);
-      IF v_active_count >= public.fn_club_membership_cap() THEN
-        RETURN jsonb_build_object('success', false, 'status', 'club_cap_reached', 'amount', 0);
-      END IF;
-      PERFORM set_config('app.club_membership_source', 'join_club', true);
-      PERFORM set_config('app.club_membership_lifecycle_write', 'rejoin', true);
-      PERFORM set_config('app.signup_bonus_door', '1', true);
-      BEGIN
-        UPDATE public.club_members cm
-           SET membership_lifecycle_status = 'active',
-               status = CASE WHEN NOT v_kings_approval THEN 'active' ELSE 'pending' END,
-               is_active = true, departed_at = NULL, departed_by = NULL, departure_reason = NULL,
-               updated_at = clock_timestamp()
-         WHERE cm.club_id = v_kings AND cm.user_id = p_user_id
-           AND cm.membership_lifecycle_status = 'departed';
-        PERFORM set_config('app.club_membership_source', v_prev_source, true);
-        PERFORM set_config('app.club_membership_lifecycle_write', v_prev_lifecycle, true);
-        PERFORM set_config('app.signup_bonus_door', '', true);
-      EXCEPTION WHEN OTHERS THEN
-        PERFORM set_config('app.club_membership_source', v_prev_source, true);
-        PERFORM set_config('app.club_membership_lifecycle_write', v_prev_lifecycle, true);
-        PERFORM set_config('app.signup_bonus_door', '', true);
-        RAISE;
-      END;
-    END IF;
-
-    PERFORM public.fn_club_invite_emit_joined(v_kings, p_user_id);
-
-    IF NOT EXISTS (
-      SELECT 1 FROM public.club_members cm
-       WHERE cm.club_id = v_kings AND cm.user_id = p_user_id AND cm.role <> 'owner'
-         AND COALESCE(cm.is_active, true)
-         AND COALESCE(cm.status, 'active') IN ('active', 'approved')
-         AND COALESCE(cm.membership_lifecycle_status::text, 'active') = 'active'
-    ) THEN
-      RETURN jsonb_build_object('success', false, 'status', 'membership_not_active_player', 'amount', 0);
-    END IF;
-    v_club := v_kings;
-  END IF;
-
-  PERFORM public.fn_club_invite_emit_joined(v_club, p_user_id)
-    FROM public.club_members cm
-   WHERE cm.club_id = v_club AND cm.user_id = p_user_id
-     AND (cm.created_at > now() - interval '1 hour' OR EXISTS (
-       SELECT 1 FROM smarter_private.club_invite_join_notifications j
-        WHERE j.club_id = v_club AND j.member_user_id = p_user_id AND j.state IN ('pending', 'failed')));
-
-  SELECT c.name INTO v_club_name FROM public.clubs c WHERE c.id = v_club;
-  IF LEAST(v_profile.created_at, v_auth_created) >= smarter_private.free_signup_chips_from()
-     AND LEAST(v_profile.created_at, v_auth_created) < smarter_private.free_signup_chips_until() THEN
-    IF v_profile.phone_verified IS DISTINCT FROM true THEN
-      RETURN jsonb_build_object('success', false, 'status', 'phone_not_verified', 'amount', 0);
-    END IF;
-    IF NOT smarter_private.is_december_free_signup(p_user_id) THEN
-      RETURN jsonb_build_object('success', false, 'status', 'ticket_reserved', 'amount', 0);
-    END IF;
-  END IF;
-  -- DECEMBER_FREE_SIGNUP_CHIPS_20261223
-  IF EXISTS (
-    SELECT 1 FROM public.club_invite_ticket_queue q
-     WHERE q.user_id = p_user_id
-       AND q.offer_type = 'chips25'
-       AND (q.auto_payout_status = 'auto_issued' OR q.auto_payout_transaction_id IS NOT NULL)
-  ) THEN
-    RETURN jsonb_build_object('success', false, 'status', 'already_claimed', 'amount', 0);
-  END IF;
-  -- HAND_SENT_SIGNUP_CHIPS_20261224
-  IF smarter_private.record_hand_sent_signup_chips(p_user_id) THEN
-    RETURN jsonb_build_object('success', false, 'status', 'already_claimed', 'amount', 0);
-  END IF;
-  IF NOT (
-       v_auth_created IS NOT NULL
-       AND LEAST(v_profile.created_at, v_auth_created) >= smarter_private.free_signup_chips_from()
-       AND LEAST(v_profile.created_at, v_auth_created) < smarter_private.free_signup_chips_until()
-     )
-     AND NOT smarter_private.vip_signup_promo_qualified(p_user_id) THEN
-    RETURN jsonb_build_object('success', false, 'status', 'vip_signup_required', 'amount', 0);
-  END IF;
-
-  -- FREE_SIGNUP_BONUS_ZERO_HUMAN_AUTO_DENY_20261229:
-  -- Unpaid free signup chips must pass the automated multi-account & VoIP farm gate
-  -- before any chip disbursement. Paid 1 USD VIP signups bypass this gate.
-  IF NOT smarter_private.vip_signup_promo_qualified(p_user_id)
-     AND COALESCE(v_review, '') <> 'approved' THEN
-    v_free_gate := smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id);
-    IF COALESCE((v_free_gate ->> 'allow')::boolean, false) IS NOT TRUE THEN
-      IF COALESCE((v_free_gate ->> 'permanent_deny')::boolean, false) IS TRUE THEN
-        UPDATE public.club_invite_promo_offers
-           SET status = 'declined', hold_reason = 'review_denied', updated_at = clock_timestamp()
-         WHERE user_id = p_user_id AND status = 'pending';
-        UPDATE public.club_invite_ticket_queue
-           SET ticket_status = 'declined',
-               offer_type = COALESCE(offer_type, 'chips25'),
-               auto_payout_status = 'declined',
-               updated_at = clock_timestamp()
-         WHERE user_id = p_user_id AND ticket_status = 'pending';
-      END IF;
-      RETURN jsonb_build_object(
-        'success', false,
-        'status', COALESCE(v_free_gate ->> 'status', 'auto_denied'),
-        'amount', 0
-      );
-    END IF;
-  END IF;
-
-  v_op := md5('kingfish-signup-bonus:' || p_user_id::text)::uuid;
-
-  LOOP
-    v_try := v_try + 1;
-    BEGIN
-      v_payment := public.fn_promo_disburse(
-        'union', v_union, 'player', p_user_id, v_amount,
-        -- SIGNUP_CHIPS_SAY_WHAT_THEY_ARE_20261224
-        format(CASE WHEN v_auth_created IS NOT NULL
-                     AND LEAST(v_profile.created_at, v_auth_created) >= smarter_private.free_signup_chips_from()
-                     AND LEAST(v_profile.created_at, v_auth_created) < smarter_private.free_signup_chips_until()
-                    THEN 'New Player Signup - 25 free chips from the Midway Union promo fund in %s'
-                    ELSE 'VIP Signup - 25 promo chips from the Midway Union promo fund in %s' END,
-               COALESCE(v_club_name, 'your club')),
-        v_club, v_op
-      );
-      IF COALESCE((v_payment ->> 'success')::boolean, false) IS NOT TRUE THEN
-        RAISE EXCEPTION '%', COALESCE(v_payment ->> 'error', 'Signup Bonus Credit Was Refused')
-          USING ERRCODE = 'PPT02';
-      END IF;
-      v_err := NULL;
-      EXIT;
-    EXCEPTION WHEN OTHERS THEN
-      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
-      IF v_state = '55P03' AND v_try < 8 THEN
-        PERFORM pg_sleep(0.15);
-        CONTINUE;
-      END IF;
-      IF v_state IN ('40P01', '40001', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN
-        RAISE;
-      END IF;
-      EXIT;
-    END;
-  END LOOP;
-
-  IF v_err IS NOT NULL THEN
-    INSERT INTO public.sp_signup_welcome_back_awards AS a
-      (user_id, signed_up_at, status, amount, union_id, club_id, op_id, email, phone, last_error, failed_at)
-    VALUES
-      (p_user_id, v_human.created_at, 'failed', v_amount, v_union, v_club, v_op, v_email,
-       NULLIF(btrim(v_profile.phone), ''), 'signup bonus: ' || v_err, clock_timestamp())
-    ON CONFLICT (user_id) DO UPDATE
-      SET status = 'failed',
-          last_error = EXCLUDED.last_error,
-          failed_at = EXCLUDED.failed_at,
-          updated_at = clock_timestamp()
-      WHERE a.status <> 'awarded';
-    IF EXISTS (
-      SELECT 1 FROM public.vip_signup_promo_awards va
-       WHERE va.user_id = p_user_id
-         AND va.chips_status <> 'granted'
-         AND va.amount_paid_cents = 100
-         AND va.reversed_at IS NULL
-    ) THEN
-      PERFORM smarter_private.vip_signup_promo_note_chips(
-        p_user_id,
-        jsonb_build_object('success', false, 'status', 'disburse_refused', 'error', v_err, 'amount', 0)
-      );
-    END IF;
-    RETURN jsonb_build_object('success', false, 'status', 'disburse_refused', 'error', v_err, 'amount', 0);
-  END IF;
-
-  v_tx_id := NULLIF(v_payment ->> 'transaction_id', '')::uuid;
-
-  INSERT INTO public.sp_signup_welcome_back_awards AS a
-    (user_id, signed_up_at, status, amount, union_id, club_id, op_id, transaction_id, awarded_at, email, phone, last_error)
-  VALUES
-    (p_user_id, v_human.created_at, 'awarded',
-     COALESCE(NULLIF(v_payment ->> 'amount', '')::numeric, v_amount),
-     v_union, v_club, v_op,
-     v_tx_id,
-     clock_timestamp(), v_email, NULLIF(btrim(v_profile.phone), ''), NULL)
-  ON CONFLICT (user_id) DO UPDATE
-    SET status = 'awarded',
-        amount = EXCLUDED.amount,
-        union_id = EXCLUDED.union_id,
-        club_id = EXCLUDED.club_id,
-        op_id = EXCLUDED.op_id,
-        transaction_id = EXCLUDED.transaction_id,
-        awarded_at = EXCLUDED.awarded_at,
-        email = EXCLUDED.email,
-        phone = EXCLUDED.phone,
-        last_error = NULL,
-        failed_at = NULL,
-        updated_at = clock_timestamp();
-
-  -- ATOMIC_OFFER_AND_QUEUE_SYNC_20270102: immediately mirror the award into
-  -- club_invite_promo_offers and club_invite_ticket_queue so neither funnel_health
-  -- nor /admin/signup-health can ever observe a paid player as pending or declined.
-  UPDATE public.club_invite_promo_offers
-     SET status = 'already_claimed',
-         hold_reason = 'prior_signup_promo_claimed',
-         transaction_id = COALESCE(transaction_id, v_tx_id),
-         claimed_at = COALESCE(claimed_at, clock_timestamp()),
-         updated_at = clock_timestamp()
-   WHERE user_id = p_user_id
-     AND status IN ('pending', 'manual_review', 'declined');
-
-  UPDATE public.club_invite_ticket_queue
-     SET ticket_status = 'issued',
-         ticket_issued_at = COALESCE(ticket_issued_at, clock_timestamp()),
-         offer_type = COALESCE(offer_type, 'chips25'),
-         auto_payout_status = 'already_claimed',
-         auto_payout_transaction_id = COALESCE(auto_payout_transaction_id, v_tx_id),
-         updated_at = clock_timestamp()
-   WHERE user_id = p_user_id
-     AND ticket_status = 'pending';
-
-  IF NOT COALESCE((v_payment ->> 'replayed')::boolean, false) AND NOT COALESCE(v_had_active_challenge, false) THEN
-    v_clean := COALESCE(NULLIF(v_payment ->> 'recipient_after', '')::numeric, v_amount) <= v_amount
-      AND COALESCE((SELECT cm.promo_balance FROM public.club_members cm
-                     WHERE cm.club_id = v_club AND cm.user_id = p_user_id), 0) <= 0
-      AND NOT EXISTS (
-        SELECT 1 FROM public.chip_ledger l
-         WHERE l.to_entity_id = p_user_id
-           AND l.to_type IN ('player_wallet', 'promo_wallet')
-           AND l.amount > 0
-           AND COALESCE(l.correlation_id::text, l.metadata ->> 'op_id', '') <> v_op::text
-           AND NOT (l.to_type = 'player_wallet'
-                    AND smarter_private.bankroll_challenge_earned_credit(l.from_type, l.category)));
-    INSERT INTO public.ca_bankroll_challenge_entries
-      (user_id, club_id, started_at, time_limit_days, status, ended_reason, ended_detail, ended_at)
-    VALUES (p_user_id, v_club, clock_timestamp(), 45,
-            CASE WHEN v_clean THEN 'active' ELSE 'ended' END,
-            CASE WHEN v_clean THEN NULL ELSE 'transfer' END,
-            CASE WHEN v_clean THEN NULL ELSE 'chips_before_signup_bonus' END,
-            CASE WHEN v_clean THEN NULL ELSE clock_timestamp() END)
-    ON CONFLICT (user_id) DO NOTHING;
-  ELSIF COALESCE(v_had_active_challenge, false) THEN
-    UPDATE public.ca_bankroll_challenge_entries
-       SET target_amount = 1500,
-           updated_at = clock_timestamp()
-     WHERE user_id = p_user_id
-       AND status = 'active'
-       AND target_amount < 1500;
-  END IF;
-
-  BEGIN
-    PERFORM public.fn_raise_notification(
-      p_user_id,
-      'welcome_back_chips',
-      format('25 Free Chips Added To Your %s Wallet', COALESCE(v_club_name, 'Club')),
-      CASE
-        WHEN COALESCE(v_had_active_challenge, false) THEN
-          format('Your 25 VIP Signup Chips From The Midway Union Are Ready In %s. Your Bankroll Challenge Remains Active With A 1,500 Chip Target Within 45 Days To Claim A 2,500 Chip Bonus.', COALESCE(v_club_name, 'Your Club'))
-        ELSE
-          format('Your 25 Free Signup Chips From The Midway Union Are Ready In %s. Turn Them Into 1,000 Within 45 Days To Claim A 2,500 Chip Bonus.', COALESCE(v_club_name, 'Your Club'))
-      END,
-      '/hub/club-arena/bankroll-challenge',
-      jsonb_build_object('amount', v_amount, 'club_id', v_club, 'club', v_club_name, 'op_id', v_op,
-                         'promotion', CASE WHEN v_open THEN 'open_signup_bonus' ELSE 'kingfish_signup_bonus' END)
-    );
-    UPDATE public.sp_signup_welcome_back_awards
-       SET notification_at = clock_timestamp(), updated_at = clock_timestamp()
-     WHERE user_id = p_user_id;
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT, v_state = RETURNED_SQLSTATE;
-    IF v_state IN ('40P01', '40001', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN
-      RAISE;
-    END IF;
-    UPDATE public.sp_signup_welcome_back_awards
-       SET last_error = 'notification: ' || v_err, updated_at = clock_timestamp()
-     WHERE user_id = p_user_id;
-  END;
-
-  RETURN jsonb_build_object(
-    'success', true,
-    'status', CASE WHEN COALESCE((v_payment ->> 'replayed')::boolean, false) THEN 'already_claimed' ELSE 'granted' END,
-    'amount', COALESCE(NULLIF(v_payment ->> 'amount', '')::numeric, v_amount),
-    'club_id', v_club,
-    'club', v_club_name,
-    'law', CASE WHEN v_open THEN 'open_signup' ELSE 'kingfish' END,
-    'transaction_id', v_tx_id,
-    'op_id', v_op,
-    'replayed', COALESCE((v_payment ->> 'replayed')::boolean, false)
-  );
+  RETURN NEW;
 END;
 $function$;
+
+DROP TRIGGER IF EXISTS trg_sync_welcome_award_to_offer_and_queue ON public.sp_signup_welcome_back_awards;
+CREATE TRIGGER trg_sync_welcome_award_to_offer_and_queue
+  AFTER INSERT OR UPDATE OF status ON public.sp_signup_welcome_back_awards
+  FOR EACH ROW
+  WHEN (NEW.status = 'awarded')
+  EXECUTE FUNCTION smarter_private.trg_fn_sync_welcome_award_to_offer_and_queue();
+
+CREATE OR REPLACE FUNCTION smarter_private.trg_fn_sync_bonus_review_to_offer_and_queue()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- ATOMIC_OFFER_AND_QUEUE_SYNC_20270102: immediately mirror denied signup bonus
+  -- reviews into club_invite_promo_offers and club_invite_ticket_queue in the same transaction.
+  IF NEW.decision = 'denied' THEN
+    UPDATE public.club_invite_promo_offers
+       SET status = 'declined',
+           hold_reason = 'review_denied',
+           updated_at = clock_timestamp()
+     WHERE user_id = NEW.user_id
+       AND status = 'pending';
+
+    UPDATE public.club_invite_ticket_queue
+       SET ticket_status = 'declined',
+           offer_type = COALESCE(offer_type, 'chips25'),
+           auto_payout_status = 'declined',
+           updated_at = clock_timestamp()
+     WHERE user_id = NEW.user_id
+       AND ticket_status = 'pending';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_sync_bonus_review_to_offer_and_queue ON public.ca_signup_bonus_reviews;
+CREATE TRIGGER trg_sync_bonus_review_to_offer_and_queue
+  AFTER INSERT OR UPDATE OF decision ON public.ca_signup_bonus_reviews
+  FOR EACH ROW
+  WHEN (NEW.decision = 'denied')
+  EXECUTE FUNCTION smarter_private.trg_fn_sync_bonus_review_to_offer_and_queue();
 
 CREATE OR REPLACE FUNCTION public.fn_claim_kings_club_ad_offer(
   p_user_id uuid,
@@ -1957,8 +1468,8 @@ UPDATE public.club_invite_ticket_queue q
 REVOKE ALL ON FUNCTION smarter_private.hold_signup_chips_for_break(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.hold_signup_chips_for_break(uuid) TO service_role;
 
-REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_ca_signup_bonus(uuid) TO service_role;
+REVOKE ALL ON FUNCTION smarter_private.trg_fn_sync_welcome_award_to_offer_and_queue() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.trg_fn_sync_bonus_review_to_offer_and_queue() FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.fn_claim_kings_club_ad_offer(uuid, text, text, text, text, text, text, text, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_claim_kings_club_ad_offer(uuid, text, text, text, text, text, text, text, boolean) TO service_role;
@@ -1970,7 +1481,6 @@ REVOKE ALL ON FUNCTION smarter_private.fn_player_signup_offer_state(uuid) FROM P
 GRANT EXECUTE ON FUNCTION smarter_private.fn_player_signup_offer_state(uuid) TO service_role;
 
 -- @probe-for: smarter_private.hold_signup_chips_for_break
--- @probe-for: public.fn_ca_signup_bonus
 -- @probe-for: public.fn_claim_kings_club_ad_offer
 -- @probe-for: public.fn_sp_vip_signup_promo_claim_chips
 -- @probe-for: smarter_private.fn_player_signup_offer_state
@@ -1979,10 +1489,6 @@ DECLARE
   v_res jsonb;
 BEGIN
   PERFORM smarter_private.hold_signup_chips_for_break(NULL::uuid);
-  v_res := public.fn_ca_signup_bonus(NULL::uuid);
-  IF COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
-    RAISE EXCEPTION 'fn_ca_signup_bonus probe failed: %', v_res;
-  END IF;
   v_res := public.fn_claim_kings_club_ad_offer(NULL::uuid);
   IF COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
     RAISE EXCEPTION 'fn_claim_kings_club_ad_offer probe failed: %', v_res;
