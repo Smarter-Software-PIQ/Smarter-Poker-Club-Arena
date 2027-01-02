@@ -155,7 +155,7 @@
 }
 /* A straight horizontal pull used to expose every pip at the same time.
    Sweep from the chosen corner, reversible without a timer. At half travel
-   the player has the complete pip hint, never the number. */
+   the player has the complete group hint, never the rank. */
 .river-peel .river-peel__column {
   --hidden: clamp(0%, 125% - var(--peel, 0) * 250%, 100%);
   clip-path: inset(0 0 var(--hidden));
@@ -163,20 +163,18 @@
 .river-peel[data-corner='bottom'] .river-peel__column {
   clip-path: inset(var(--hidden) 0 0);
 }
-/* The deck's own card with its corner letter and suit cut away. */
 .river-peel__court {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  clip-path: polygon(36% 0, 100% 0, 100% 100%, 0 100%, 0 55%, 36% 55%);
   /* Nothing of it may soften the card's corners before the peel begins. */
   opacity: clamp(0, var(--peel, 0) * 50, 1);
 }
-/* The deck draws the figure against the right edge, full height there. Turn it
-   to face whichever edge is peeled, so the figure is the first thing seen. */
-.river-peel:not([data-edge='right']) .river-peel__court {
+/* The figure stands full height against the edge being peeled, so it is the
+   first thing seen from either side. */
+.river-peel[data-edge='right'] .river-peel__court {
   transform: scaleX(-1);
 }
 .river-peel__cover {

@@ -99,7 +99,7 @@ describe('Private River Squeeze practice', () => {
     expect(surface.querySelector('.river-peel .card-back--classic_blue')).toBeTruthy();
     expect(surface.querySelector('.river-peel__pip')).toBeNull();
     expect(surface.querySelector('.river-peel__court')).toBeTruthy();
-    expect(surface.querySelector('.river-peel img:not(.river-peel__court)')).toBeNull();
+    expect(surface.querySelector('.river-peel img')).toBeNull();
     const control = surface.querySelector('[role="button"]')!;
     fireEvent.keyDown(control, { key: 'Enter' });
     expect(surface.querySelector('.river-peel')?.getAttribute('data-state')).toBe('released');

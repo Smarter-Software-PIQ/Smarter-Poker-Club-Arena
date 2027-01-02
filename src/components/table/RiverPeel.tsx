@@ -1,14 +1,7 @@
 import React from 'react';
 import { ALL_IN_SQUEEZE_CEILING_MS } from '../../config/handCompletionSpec';
-import { useDeckStyle } from '../../hooks/useDeckStyle';
-import { decodedCardImageUrl } from '../../utils/deckWarmer';
-import {
-  CardImage,
-  CardBack,
-  RiverPeelFace,
-  getCardImagePath,
-  type CardImageProps,
-} from './CardImage';
+import { CardImage, CardBack, RiverPeelFace, type CardImageProps } from './CardImage';
+import { RoyalSweatFigure } from './RoyalSweatFigure';
 import './RiverPeel.css';
 
 interface RiverPeelProps extends Pick<CardImageProps, 'card' | 'deckStyle'> {
@@ -38,26 +31,6 @@ const fold = Array.from({ length: strips }, (_, index) => {
     />
   );
 });
-
-// A royal card is sweated as the card itself: the deck's own Jack, Queen or King,
-// one full figure, with its corner letter and suit left blank (Dan 2027-01-01).
-// Past the release threshold the whole card snaps in and the corner appears.
-function RoyalFigure({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
-  const preferred = useDeckStyle();
-  // The colour-blind deck has no portraits; it borrows the four-colour ones.
-  const path = getCardImagePath(card, deckStyle ?? preferred) ?? '';
-  const [failed, setFailed] = React.useState(false);
-  return (
-    <img
-      className="river-peel__court"
-      alt=""
-      draggable={false}
-      decoding="sync"
-      src={failed ? path.replace(/\.webp$/, '.png') : decodedCardImageUrl(path)}
-      onError={() => setFailed(true)}
-    />
-  );
-}
 
 // A visual countdown only. The table's hold deadline owns the reveal even if
 // this portal is suspended or unmounted. A rerender must not restart the dial.
@@ -117,7 +90,7 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
         ) : (
           <>
             <RiverPeelFace card={card} deckStyle={deckStyle}>
-              <RoyalFigure card={card} deckStyle={deckStyle} />
+              <RoyalSweatFigure />
             </RiverPeelFace>
           </>
         )}
