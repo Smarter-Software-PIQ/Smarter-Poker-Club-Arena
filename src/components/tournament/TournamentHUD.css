@@ -285,9 +285,6 @@
   .tournament-dock__seg {
     gap: calc(2 * var(--dock-u));
   }
-  .tournament-dock__key {
-    gap: 0;
-  }
   .tournament-dock__only-wide {
     display: flex;
   }
@@ -350,6 +347,8 @@
 @container (min-width: 600px) {
   .tournament-dock__key {
     width: calc(146 * var(--dock-u));
+    gap: 0;
+    padding-bottom: calc(3 * var(--dock-u));
     background-image: url('/assets/club-buttons/tournament-ladder-v1/key-wide-up.webp');
   }
   .tournament-dock__key:active,
