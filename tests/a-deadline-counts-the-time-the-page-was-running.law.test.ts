@@ -29,10 +29,15 @@ vi.mock('../src/utils/errorReporter', () => ({
   isClientErrorSinkEnabled: () => false,
 }));
 
-const freeze = (ms: number) => {
-  const until = Date.now() + ms;
-  while (Date.now() < until) void 0;
-};
+/** Ends just before the next timers run, so an overdue timer fires before the waiting answer is read. */
+const freeze = (ms: number) =>
+  new Promise<void>((thawed) =>
+    setImmediate(() => {
+      const until = Date.now() + ms;
+      while (Date.now() < until) void 0;
+      thawed();
+    })
+  );
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('a page that froze past its deadline', () => {
@@ -61,7 +66,7 @@ describe('a page that froze past its deadline', () => {
       { timeoutMs: 400 }
     );
     await wait(60); // the request leaves
-    freeze(900);
+    await freeze(900);
     await expect(read).resolves.toBe('the engine has it');
   });
 
@@ -71,7 +76,7 @@ describe('a page that froze past its deadline', () => {
     const before = await asked();
     const send = fetch(`${url}150`, { signal: deadlineSignal(400) }).then((r) => r.text());
     await wait(60); // the request leaves, and its answer is still on the way
-    freeze(900);
+    await freeze(900);
     await expect(send).resolves.toBe('the engine has it');
     expect((await asked()) - before).toBe(1);
   });
@@ -98,7 +103,7 @@ describe('a page that froze past its deadline', () => {
       const bet = api.submitAction('t1', 'u1', 'call', 0, 'hand-1:turn-1');
       await wait(60);
       expect(sends).toBe(1);
-      freeze(api.ENGINE_CLOCKED_CALL_TIMEOUT_MS + 300);
+      await freeze(api.ENGINE_CLOCKED_CALL_TIMEOUT_MS + 300);
       await expect(bet).resolves.toMatchObject({ success: true });
       expect(sends).toBe(1);
     } finally {
@@ -111,7 +116,7 @@ describe('a page that froze past its deadline', () => {
       timeoutMs: 200,
     });
     await wait(20);
-    freeze(500);
+    await freeze(500);
     await expect(read).rejects.toBeInstanceOf(RequestDeadlineError);
   });
 });
