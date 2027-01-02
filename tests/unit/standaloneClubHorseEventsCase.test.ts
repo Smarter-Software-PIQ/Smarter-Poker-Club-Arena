@@ -11,6 +11,7 @@ import {
  */
 interface Faults {
   nobodyComes?: boolean;
+  cannotLeave?: boolean;
   doorShut?: boolean;
   noTable?: boolean;
   neverStarts?: boolean;
@@ -112,8 +113,23 @@ function club(faults: Faults = {}) {
       c.wallets[token] -= 1;
       return ok({ ok: true });
     }
+    if (fn === 'fn_unregister_from_tournament') {
+      const game = c.games[String(args.p_tournament_id)];
+      if (faults.cannotLeave || !game.inside.includes(token)) return ok({ ok: false });
+      game.inside = game.inside.filter((who) => who !== token);
+      if (!faults.notRefunded) c.wallets[token] += 1;
+      return ok({ ok: true });
+    }
+    if (fn === 'fn_execute_managed_game_command') return close(String(args.p_game_id));
     throw Error(fn);
   });
+  /** As on production: an owner may not close a game somebody is registered for (run 53332217293). */
+  const close = (id: string) => {
+    if (c.games[id].inside.length) return ok({ ok: false, reason: 'players_registered' });
+    c.closed.push(id);
+    c.games[id].status = 'CANCELLED';
+    return ok({ ok: true });
+  };
   const finish = (game: Event) => {
     const horse = game.inside.find((who) => who.startsWith('u-h'))!;
     const winner = faults.horseWins ? horse : 'u-a';
@@ -139,6 +155,7 @@ function club(faults: Faults = {}) {
       floor();
       return c.games[id].inside.map((user_id) => ({ user_id }));
     }
+    if (path.startsWith('managed_game_contract_versions?')) return [{ version: 1 }];
     if (path.startsWith('tournament_escrow?'))
       return [{ prize_balance: 0, bounty_balance: 0, fee_balance: 0 }];
     if (path.startsWith('tournaments?')) {
@@ -197,14 +214,7 @@ function club(faults: Faults = {}) {
         c.games[id] = { status: 'REGISTERING', inside: [], entrants: [] };
         return id;
       },
-      closeGame: async (_kind: string, id: string) => {
-        c.closed.push(id);
-        const game = c.games[id];
-        game.status = 'CANCELLED';
-        if (!faults.notRefunded)
-          for (const who of game.inside) if (who in c.wallets) c.wallets[who] += 1;
-        return ok({ ok: true });
-      },
+      closeGame: async (_kind: string, id: string) => close(id),
     });
   return {
     c,
@@ -232,7 +242,7 @@ describe('the live proof of borrowed Horses in a Sit & Go', () => {
     const t = club(faults);
     expect(await t.run()).toBeNull();
     expect(t.failed()).toEqual([]);
-    expect(t.steps).toHaveLength(9);
+    expect(t.steps).toHaveLength(10);
     expect(t.c).toMatchObject({ on: false, events: false, out: [], closed: ['e2'], bank });
     expect(t.c.were).toHaveLength(2);
     expect(t.stop).toHaveBeenCalled();
@@ -258,7 +268,7 @@ describe('the live proof of borrowed Horses in a Sit & Go', () => {
     [
       'the player is not paid back',
       { notRefunded: true },
-      'Horses in events: the owner closed the game that never filled, and its player was paid back',
+      'Horses in events: its player left the game that never filled and was paid back',
     ],
     ['a Horse is still a member', { staysMember: true }, RESULT],
     ['the limit is passed', { overLimit: true }, 'Horses in events: the limit was never passed'],
@@ -267,7 +277,19 @@ describe('the live proof of borrowed Horses in a Sit & Go', () => {
     await t.run();
     expect(t.failed()).toContain(named);
     expect(t.c).toMatchObject({ on: false, events: false });
-    expect(Object.values(t.c.games).filter((game) => game.status === 'REGISTERING')).toEqual([]);
+    // Nobody can close a game a Horse will not leave; the clean-up tries again and names it.
+    const left = Object.values(t.c.games).filter((game) => game.status === 'REGISTERING');
+    expect(left.map((game) => game.inside)).toEqual(fault.staysAfterOff ? [['u-h2']] : []);
+  });
+
+  it('fails when its player cannot leave, and still turns Horses off', async () => {
+    const t = club({ cannotLeave: true });
+    await t.run();
+    expect(t.failed()).toEqual([
+      'Horses in events: its player left the game that never filled and was paid back',
+      'Horses in events: the owner closed the empty game',
+    ]);
+    expect(t.c).toMatchObject({ on: false, events: false });
   });
 
   it('asks for two entries on top of what the last seven days lost', async () => {

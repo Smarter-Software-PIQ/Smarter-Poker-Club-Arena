@@ -363,10 +363,13 @@ $function$;`,
 }
 
 describe('WooWoo cash-only downline rake & commission share migration law', () => {
-  it('is non-engine and free of em/en dashes', () => {
+  it('is non-engine, dash-clean, and uses entity_key-indexed top-down downline traversal', () => {
     expect(MIG_SQL.match(/[\u2013\u2014]/g)).toBeNull();
     expect(isNonEngineMigration(MIG_SQL)).toBe(true);
     expect(engineObjectsChanged(MIG_SQL)).toEqual([]);
+    expect(MIG_SQL).not.toContain('h.subject_user_id');
+    expect(MIG_SQL).toContain("h.entity_key = (cm.club_id::text || ':' || cm.user_id::text)");
+    expect(MIG_SQL).toContain('h.entity_key = child.id::text');
   });
 
   it.skipIf(!bin || process.getuid?.() === 0)(

@@ -1208,13 +1208,16 @@ export function opponentPaintSpansTouch(
   );
 }
 
-function subject(
+/** Reads the portrait's style and box ONCE and returns the projection of any part
+ * of it. A portrait is hundreds of alpha runs: reading its style again for each
+ * run was 5,800 of the 6,900 style reads of a single action on a nine-seat
+ * phone table (2027-01-02, docs/changelog/2027-01-02-a-style-write-never-wakes-has.md). */
+function subjectOf(
   image: HTMLImageElement,
-  a: Alpha,
   rendered: boolean,
   override?: Box,
   includeFocus = true
-): Box {
+): (a: Alpha) => Box {
   const style = getComputedStyle(image);
   // offsetWidth/Height round fractional proportional slots to whole pixels.
   // Normalize to the actual unchanged reference, not that rounded surrogate.
@@ -1228,51 +1231,64 @@ function subject(
         width: layoutPixels(style.width, image.offsetWidth),
         height: layoutPixels(style.height, image.offsetHeight),
       };
+  const objectFit = style.objectFit;
   const fit =
-    style.objectFit === 'contain'
+    objectFit === 'contain'
       ? Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight)
       : Math.max(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-  const w =
-      image.dataset.portrait && style.objectFit === 'cover' ? rect.width : image.naturalWidth * fit,
-    h =
-      image.dataset.portrait && style.objectFit === 'cover'
-        ? rect.height
-        : image.naturalHeight * fit;
+  const portrait = Boolean(image.dataset.portrait);
+  const cropped = portrait && objectFit === 'cover';
+  const w = cropped ? rect.width : image.naturalWidth * fit,
+    h = cropped ? rect.height : image.naturalHeight * fit;
   const x = rect.left + (rect.width - w) / 2;
   const y = rect.top + (rect.height - h) * (style.objectPosition.endsWith('100%') ? 1 : 0.5);
-  let left = x + a.left * w,
-    top = y + a.top * h;
-  let right = x + a.right * w,
-    bottom = y + a.bottom * h;
   const half = parseFloat(style.getPropertyValue('--portrait-half'));
-  if (image.dataset.portrait && half > 0) {
-    const center = rect.left + rect.width / 2;
-    left = Math.max(left, center - half * rect.height);
-    right = Math.min(right, center + half * rect.height);
-  }
-  if (!image.closest('.seat__avatar--bust')) {
-    left = Math.max(left, rect.left);
-    right = Math.min(right, rect.left + rect.width);
-    top = Math.max(top, rect.top);
-    bottom = Math.min(bottom, rect.top + rect.height);
-  }
-  if (!rendered) {
-    // A library crop already defines the crown-to-chest height. Its four
-    // transparent safety rows represent a different percentage of each crop.
-    // Do not magnify the shorter window a second time. Collision detection
-    // still uses the decoded painted silhouette in the rendered branch.
-    if (image.dataset.portrait && style.objectFit === 'cover') {
-      top = 0;
-      bottom = rect.height;
-    }
-    const transform =
-      (style.transform === 'none' ? 1 : new DOMMatrix(style.transform).d) *
+  const masked = portrait && half > 0;
+  const bust = Boolean(image.closest('.seat__avatar--bust'));
+  const transform = rendered
+    ? 1
+    : (style.transform === 'none' ? 1 : new DOMMatrix(style.transform).d) *
       (includeFocus ? permanentAvatarFocusScale(image) : 1);
-    top = rect.height + (top - rect.height) * transform;
-    bottom = rect.height + (bottom - rect.height) * transform;
-  }
-  return { left, top, width: right - left, height: bottom - top };
+  // Plain numbers: an override may be a DOMRect, whose every field is a call.
+  const { left: rectLeft, top: rectTop, width: rectWidth, height: rectHeight } = rect;
+  return (a) => {
+    let left = x + a.left * w,
+      top = y + a.top * h;
+    let right = x + a.right * w,
+      bottom = y + a.bottom * h;
+    if (masked) {
+      const center = rectLeft + rectWidth / 2;
+      left = Math.max(left, center - half * rectHeight);
+      right = Math.min(right, center + half * rectHeight);
+    }
+    if (!bust) {
+      left = Math.max(left, rectLeft);
+      right = Math.min(right, rectLeft + rectWidth);
+      top = Math.max(top, rectTop);
+      bottom = Math.min(bottom, rectTop + rectHeight);
+    }
+    if (!rendered) {
+      // A library crop already defines the crown-to-chest height. Its four
+      // transparent safety rows represent a different percentage of each crop.
+      // Do not magnify the shorter window a second time. Collision detection
+      // still uses the decoded painted silhouette in the rendered branch.
+      if (cropped) {
+        top = 0;
+        bottom = rectHeight;
+      }
+      top = rectHeight + (top - rectHeight) * transform;
+      bottom = rectHeight + (bottom - rectHeight) * transform;
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  };
 }
+const subject = (
+  image: HTMLImageElement,
+  a: Alpha,
+  rendered: boolean,
+  override?: Box,
+  includeFocus = true
+): Box => subjectOf(image, rendered, override, includeFocus)(a);
 
 export function createOpponentAvatarLayout(
   scaler: HTMLElement,
@@ -1524,7 +1540,7 @@ export function createOpponentAvatarLayout(
       return Math.abs(matrix.b) < 1e-8 && Math.abs(matrix.c) < 1e-8;
     });
     return (axisAligned && own.bands?.length ? own.bands : [own])
-      .map((part) => subject(image, part, true, rect))
+      .map(subjectOf(image, true, rect))
       .filter((part) => part.width > 0 && part.height > 0);
   };
   const idleOrigin = (image: HTMLImageElement): [number, number] | null => {
@@ -2653,12 +2669,11 @@ export function createOpponentAvatarLayout(
       )
         return [];
       const rect = restingAvatarBox(image, ratio);
-      const content = subject(image, { left: 0, top: 0, right: 1, bottom: 1 }, true, rect);
+      const project = subjectOf(image, true, rect);
+      const content = project({ left: 0, top: 0, right: 1, bottom: 1 });
       const origin = idleOrigin(image);
       const spans = origin ? opponentIdleSpans(own.spans, content, origin, ratio) : own.spans;
-      return spans
-        .map((part) => subject(image, part, true, rect))
-        .filter((part) => part.width > 0 && part.height > 0);
+      return spans.map(project).filter((part) => part.width > 0 && part.height > 0);
     },
     anchorCards: () => anchorFacts().filter((fact) => fact.matches('.seat__card')),
     paintedBox: (image: HTMLImageElement, permanent = false, restBox?: Box) => {
