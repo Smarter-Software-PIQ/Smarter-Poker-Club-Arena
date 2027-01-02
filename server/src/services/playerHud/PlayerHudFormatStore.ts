@@ -791,14 +791,15 @@ class CounterTable<P extends PlayerHudCounters> {
     if (cold.length) await this.loadNow(cold);
   }
 
-  /** Keys among `candidateKeys` that have accumulated >= 25 unsaved hands and >= 2 minutes since last DB read/save. */
+  /** Keys among `candidateKeys` that have accumulated at least 25 unsaved deals and 2 minutes since last DB read/save. */
   takeDirtyCheckpointKeys(candidateKeys: readonly string[], now: number): string[] {
     if (now < this.disabledUntil) return [];
     const due: string[] = [];
     for (const k of candidateKeys) {
       const e = this.cache.get(k);
       if (!e || e.state !== 'ready' || e.saving || e.unsaved === null) continue;
-      if (e.unsaved.hands < PLAYER_HUD_DIRTY_HANDS_CHECKPOINT) continue;
+      const unsavedDeals = e.unsaved.hands;
+      if (unsavedDeals < PLAYER_HUD_DIRTY_HANDS_CHECKPOINT) continue;
       if (now - e.readAt < PLAYER_HUD_DIRTY_MIN_INTERVAL_MS) continue;
       if (now - e.lastCheckpointAt < PLAYER_HUD_DIRTY_MIN_INTERVAL_MS) continue;
       e.lastCheckpointAt = now;
@@ -1304,7 +1305,8 @@ export class PlayerHudFormatStore {
       const e = this.formats.ensure(fk, () => emptyPlayerHudFormatProfile(user, rec.family, group));
       if (this.formats.count(e, (p) => applyPlayerHudFormatHand(p, rec, group, counts) === null)) {
         changed += 1;
-        if (e.unsaved && e.unsaved.hands >= PLAYER_HUD_DIRTY_HANDS_CHECKPOINT) {
+        const unsavedDeals = e.unsaved ? e.unsaved.hands : 0;
+        if (unsavedDeals >= PLAYER_HUD_DIRTY_HANDS_CHECKPOINT) {
           touchedFormatKeys.push(fk);
         }
       }

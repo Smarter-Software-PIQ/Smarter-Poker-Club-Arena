@@ -33,6 +33,7 @@ import {
   isW4cOptionActive,
 } from './HorseSmallProbeValueRaise.js';
 import { TOKEN_CALL_PRICE } from './HorseTokenCallPrice.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import {
   compareHands,
   evaluateOmahaHand as evaluateOmahaBest,
@@ -195,18 +196,17 @@ export function computeOmahaCashStreetStartSpr(
 }
 
 export function heroActsLastPostflop(heroSeat: number, gs: HorseGameStateV2): boolean {
-  const dealer = fin(gs.dealerSeat) ? gs.dealerSeat : null;
-  if (dealer === null) return false;
+  if (!fin(gs.dealerSeat)) return false;
   const live = (gs.players ?? []).filter(
     (p) => p && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
   );
   if (live.length <= 1) return true;
-  const span = Math.max(heroSeat, dealer, ...live.map((p) => p.seat)) + 1;
-  const order = (s: number) => (s - dealer - 1 + 2 * span) % span;
-  const heroOrd = order(heroSeat);
+  if (!live.some((p) => p.seat === heroSeat)) return false;
   for (const p of live) {
     if (p.seat === heroSeat) continue;
-    if (!p.is_all_in && (p.stack ?? 0) > 0 && order(p.seat) > heroOrd) return false;
+    if (!p.is_all_in && (p.stack ?? 0) > 0 && !actsAfterOnLaterStreets(gs, heroSeat, p.seat)) {
+      return false;
+    }
   }
   return true;
 }

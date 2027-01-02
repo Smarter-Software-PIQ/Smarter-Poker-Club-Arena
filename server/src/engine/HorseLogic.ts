@@ -24434,8 +24434,14 @@ function omahaFacingBetEvRule(
       (opts.omahaFacingBetDefenceIsShownStrengthPriced === true &&
         ev.shownDefence?.changed === true) ||
       (opts.omahaFacingBetRangeIsMeasuredByLine === true && ev.pricedChanged === true);
-    const isCompletedRiverFourBoardHazard =
-      spot.street === 'river' && (spot.isRaise || spot.potFrac >= 0.75);
+    const isCompletedRiverFourBoardHazard = (() => {
+      if (spot.street !== 'river') return false;
+      const d = isFourFlushOrFourStraightBoard(gs.communityCards ?? [], false);
+      if (d.fourFlush || d.fourStraight) {
+        return (player.cards?.length ?? 0) >= 5 || !spot.isRaise || verdict.price > 0.25;
+      }
+      return false;
+    })();
     const w8eStructuralFoldWouldBlock =
       (isW4cOptionActive(opts) || opts.omahaFacingBetPriorIsPeopleMeasured === true) &&
       (!legacyCall || isCompletedRiverFourBoardHazard) &&

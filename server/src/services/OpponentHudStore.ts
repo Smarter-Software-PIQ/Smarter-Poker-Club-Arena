@@ -138,7 +138,7 @@ export const HUD_LATE_WINDOW_SLACK_MS = 5 * 60_000;
 /** a profile is a few tens of KB of JSON: it is written at most every 30 minutes (and caught up from hand_history at
  *  boot, HUD_BOOT_CATCHUP_MS), so the write volume stays small and a restart loses nothing */
 export const HUD_PERSIST_MS = 30 * 60_000;
-/** Opportunistic mid-session checkpoint: persist a dirty profile once it accumulates >= 25 unsaved hands and >= 2 minutes
+/** Opportunistic mid-session checkpoint: persist a dirty profile once it accumulates at least 25 unsaved deals and 2 minutes
  *  since its last DB read/persist, eliminating 35+-hand active-session crash exposure without DB write churn. */
 export const HUD_DIRTY_HANDS_CHECKPOINT = 25;
 export const HUD_DIRTY_MIN_INTERVAL_MS = 2 * 60_000;
@@ -505,8 +505,8 @@ type Entry =
       seq: number;
       /** time of the oldest hand not yet saved (null: none) */
       dirtyFrom: number | null;
-      /** count of hands applied in memory since the last DB read or persist */
-      dirtyHands: number;
+      /** count of accepted deals applied in memory since the last DB read or persist */
+      dirtyDeals: number;
       /** last time an opportunistic dirty-hand checkpoint was queued for this entry */
       lastCheckpointAt: number;
       /** when the stored row was last read or written by this process */
@@ -536,7 +536,7 @@ const storedRev = (r: { rev?: unknown }): number => {
 /** a hand changed this profile: unsaved from now, and from the hand's time for the read-back after a refused save */
 function markChanged(e: ReadyEntry, at: number): void {
   e.dirty = true;
-  e.dirtyHands += 1;
+  e.dirtyDeals += 1;
   e.seq += 1;
   if (e.dirtyFrom === null || at < e.dirtyFrom) e.dirtyFrom = at;
 }
@@ -1648,7 +1648,7 @@ export class OpponentHudStore {
       rev,
       seq: prev?.state === 'ready' ? prev.seq + 1 : 0,
       dirtyFrom: prev?.state === 'ready' ? prev.dirtyFrom : null,
-      dirtyHands: prev?.state === 'ready' && prev.dirty ? prev.dirtyHands : 0,
+      dirtyDeals: prev?.state === 'ready' && prev.dirty ? prev.dirtyDeals : 0,
       lastCheckpointAt: prev?.state === 'ready' ? prev.lastCheckpointAt : 0,
       readAt: now,
     };
@@ -1988,7 +1988,7 @@ export class OpponentHudStore {
         if (why === null) {
           markChanged(e, rec.at);
           updated += 1;
-          if (e.dirtyHands >= HUD_DIRTY_HANDS_CHECKPOINT) {
+          if (e.dirtyDeals >= HUD_DIRTY_HANDS_CHECKPOINT) {
             if (!checkpointCandidates) checkpointCandidates = [];
             checkpointCandidates.push(d.user);
           }
@@ -2162,7 +2162,7 @@ export class OpponentHudStore {
           e.seq += 1;
           e.dirty = ringFrom !== null;
           e.dirtyFrom = ringFrom;
-          e.dirtyHands = ringCount;
+          e.dirtyDeals = ringCount;
           replaced += 1;
         }
         if (replaced) {
@@ -2295,7 +2295,7 @@ export class OpponentHudStore {
 
   /**
    * Opportunistic non-blocking background persist checkpoint: when a dirty profile accumulates
-   * >= HUD_DIRTY_HANDS_CHECKPOINT (25) unsaved hands and >= HUD_DIRTY_MIN_INTERVAL_MS (2 min)
+   * at least HUD_DIRTY_HANDS_CHECKPOINT (25) unsaved deals and HUD_DIRTY_MIN_INTERVAL_MS (2 min)
    * since its last DB read/persist (and last checkpoint attempt), persists that player's dirty
    * rows in the background DB lane without blocking settlement or rewriting #sync.
    */
@@ -2308,7 +2308,7 @@ export class OpponentHudStore {
       for (const u of new Set(userIds)) {
         const e = this.cache.get(key(family, u));
         if (!e || e.state !== 'ready' || !e.dirty) continue;
-        if (e.dirtyHands < HUD_DIRTY_HANDS_CHECKPOINT) continue;
+        if (e.dirtyDeals < HUD_DIRTY_HANDS_CHECKPOINT) continue;
         if (now - e.readAt < HUD_DIRTY_MIN_INTERVAL_MS) continue;
         if (now - e.lastCheckpointAt < HUD_DIRTY_MIN_INTERVAL_MS) continue;
         e.lastCheckpointAt = now;
@@ -2481,9 +2481,9 @@ export class OpponentHudStore {
                   if (item.e.seq === sent[j].seq) {
                     item.e.dirty = false;
                     item.e.dirtyFrom = null;
-                    item.e.dirtyHands = 0;
+                    item.e.dirtyDeals = 0;
                   } else {
-                    item.e.dirtyHands = Math.max(1, item.e.seq - sent[j].seq);
+                    item.e.dirtyDeals = Math.max(1, item.e.seq - sent[j].seq);
                   }
                 });
                 savedInBatch += chunk.length - refusedSet.size;

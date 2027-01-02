@@ -29,6 +29,7 @@
  */
 import type { ActionRecord, Card, HorseDecision, SeatPlayer } from '../types.js';
 import { tokenCallIsATokenOfPotAndStack } from './HorseTokenCallPrice.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import {
   omahaDrawQuality,
   omahaNutStatus,
@@ -614,14 +615,14 @@ export function ploPairedBoardIpMonsterThinValueBet(i: {
 
   // Hero must act LAST (`inPosition === true`) and every live non-all-in opponent must have checked this river
   if (typeof i.dealerSeat !== 'number' || !Number.isFinite(i.dealerSeat)) return null;
-  const dealer = i.dealerSeat;
   const liveOpps = (i.players ?? []).filter(
     (p) => p && p.seat !== i.hero.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
   );
   if (liveOpps.length === 0) return null;
-  const span = Math.max(i.hero.seat, dealer, ...liveOpps.map((p) => p.seat)) + 1;
-  const order = (s: number) => (s - dealer - 1 + 2 * span) % span;
-  const heroOrd = order(i.hero.seat);
+  const seatView = {
+    dealerSeat: i.dealerSeat,
+    players: [i.hero, ...liveOpps],
+  };
   const riverCheckedSeats = new Set<number>();
   const riverCheckedUserIds = new Set<string>();
   for (const a of i.actionHistory ?? []) {
@@ -636,7 +637,7 @@ export function ploPairedBoardIpMonsterThinValueBet(i: {
   for (const opp of liveOpps) {
     const active = !opp.is_all_in && (opp.stack ?? 0) > 0.005;
     if (!active) continue;
-    if (order(opp.seat) > heroOrd) return null;
+    if (!actsAfterOnLaterStreets(seatView, i.hero.seat, opp.seat)) return null;
     if (!riverCheckedSeats.has(opp.seat) && !riverCheckedUserIds.has(opp.user_id)) return null;
     anyActiveChecker = true;
   }

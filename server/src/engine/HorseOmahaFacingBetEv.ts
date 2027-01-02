@@ -1932,13 +1932,16 @@ export function omahaFacingBetStructuralFoldStands(
   const cat = ns.category;
   const danger = isFourFlushOrFourStraightBoard(board, false);
   // (1a) 4-flush completed river lacking any flush (cat < 6): loses to every single suit card
-  //      (fixes #64170800 ord 18 0-club AA at price 0.2105 and ord 19 0-club AKQJT straight on 4-club PLO5 river).
+  //      (fixes #64170800 ord 18 0-club AA at price 0.2105 and ord 19 0-club AKQJT straight on 4-club PLO5 river;
+  //       in 4-card PLO4, min-raises like plo4-raise-l2f (price 0.20) remain priced by people/OWF unless price > 0.25 or !isRaise).
   if (
     spot.street === 'river' &&
     danger.fourFlush &&
     cat < 6 &&
     price > 0.12 &&
-    (spot.isRaise || spot.potFrac >= 0.15)
+    (hole.length >= 5
+      ? spot.isRaise || spot.potFrac >= 0.15
+      : (!spot.isRaise && spot.potFrac >= 0.2) || (spot.isRaise && price > 0.25))
   ) {
     return true;
   }
@@ -1950,7 +1953,9 @@ export function omahaFacingBetStructuralFoldStands(
     spot.street === 'river' &&
     danger.fourStraight &&
     cat <= 4 &&
-    (spot.isRaise || spot.potFrac >= 0.18)
+    (hole.length >= 5
+      ? spot.isRaise || spot.potFrac >= 0.18
+      : (!spot.isRaise && spot.potFrac >= 0.18) || (spot.isRaise && price > 0.25))
   ) {
     return true;
   }
@@ -1960,18 +1965,19 @@ export function omahaFacingBetStructuralFoldStands(
   ) {
     return false;
   }
-  // (2a) 4-card PLO4 bare 1-pair / underpair (cat <= 2) facing a turn/river raise or >= 0.75x pot multi-street barrel
-  //      without nut flush draw or >= 6 nut straight outs (fixes #64167841 -160.50bb QQ65 call-off vs turn check-jam on 9c-As-2d-3c)
+  // (2a) 4-card PLO4 bare 1-pair / underpair (cat <= 2) facing a large (price > 0.22) turn/river raise or >= 0.75x pot multi-street barrel
+  //      without nut flush draw or >= 6 nut straight outs (fixes #64167841 -160.50bb QQ65 call-off vs turn check-jam at price 0.2419,
+  //      while leaving cheap river min-raises like plo4-raise-l2f top-pair AK at price 0.20 to people/OWF frequency pricing).
   if (hole.length === 4 && cat <= 2) {
     if (
       spot.street === 'river' &&
-      (spot.isRaise || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
+      ((spot.isRaise && price > 0.22) || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
     ) {
       return true;
     }
     if (
       spot.street === 'turn' &&
-      (spot.isRaise || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
+      ((spot.isRaise && price > 0.22) || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
     ) {
       const draw4 = omahaDrawQuality([...hole], [...board], false);
       if (!draw4.nutFlushDraw && !draw4.bigWrap && draw4.nutStraightOuts < 6) {
