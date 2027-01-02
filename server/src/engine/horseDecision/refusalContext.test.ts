@@ -112,4 +112,49 @@ describe('refusal context', () => {
       expect(json).not.toContain(JSON.stringify(card).slice(1, -1));
     for (const p of r.gameState.players) expect(json).not.toContain(p.user_id);
   });
+
+  it('names the refused answer and the policy steps that changed it (alert 466781)', () => {
+    const r = request();
+    const step = (node: string, before: unknown, after: unknown) => ({
+      node,
+      before,
+      after,
+      changed: before !== null,
+      elapsedMs: 0,
+    });
+    const bet = { action: 'bet', amount: 4.27 };
+    const check = { action: 'check', amount: null };
+    const decision = {
+      action: 'check',
+      thinkTime: 0,
+      policyGraph: {
+        transitions: [
+          step('reference', null, bet),
+          step('variant_policy', bet, bet),
+          step('wager_rules', bet, check),
+          step('timing', check, check),
+        ],
+      },
+    } as unknown as HorseDecision;
+    expect(horseDecisionRefusalContext('policy_graph', r, decision)).toMatchObject({
+      reason: 'policy_graph',
+      returned: 'check',
+      policySteps: 'wager_rules:bet 4.27>check',
+    });
+  });
+
+  it('a malformed refused answer is reported as unreadable, never thrown', () => {
+    const r = request();
+    const context = (policyGraph: unknown) =>
+      horseDecisionRefusalContext('policy_graph', r, {
+        action: { rank: 'A' },
+        policyGraph,
+      } as unknown as HorseDecision);
+    expect(context(undefined)).toMatchObject({ returned: 'unreadable' });
+    expect(context({ transitions: 'x' })).toMatchObject({ returned: 'unreadable' });
+    expect(context({ transitions: [null, 7, { before: 1, after: null }] })).toMatchObject({
+      returned: 'unreadable',
+      policySteps: '',
+    });
+  });
 });
