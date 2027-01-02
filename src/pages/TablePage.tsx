@@ -24459,10 +24459,6 @@ function LiveTablePage({
                 won: outcome.won,
                 potSize: outcome.potWon,
                 showdown: outcome.showdown,
-                /* player_stats is keyed (user_id, club_id). Without the club
-                   the counter cannot be incremented truthfully - see the note
-                   in AchievementTriggerService.updateUserStats. */
-                clubId: actualClubIdRef.current || undefined,
               })
               .catch((e) => reportError(e, 'TablePage.achievementOnHandComplete'));
           }

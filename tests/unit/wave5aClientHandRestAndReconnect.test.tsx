@@ -248,8 +248,7 @@ describe('Wave 5A behavioral hardening', () => {
                   {
                     club_id: 'club-1',
                     hands_played: 150,
-                    tournaments_played: 2,
-                    tournaments_won: 1,
+                    hands_dealt: 149,
                   },
                 ],
                 error: null,
@@ -268,7 +267,6 @@ describe('Wave 5A behavioral hardening', () => {
           won: false,
           potSize: 50,
           showdown: false,
-          clubId: 'club-1',
         })
         .then(() => {
           completed = true;
@@ -281,18 +279,9 @@ describe('Wave 5A behavioral hardening', () => {
       setOwnTurnActive('table-active', false);
       await done;
       expect(completed).toBe(true);
-      expect(playerStatsSelects).toEqual([
-        'club_id, hands_played, tournaments_played, tournaments_won',
-      ]);
-      expect(playerStatsUpserts).toEqual([
-        {
-          user_id: 'user-lane',
-          club_id: 'club-1',
-          hands_played: 151,
-          tournaments_played: 2,
-          tournaments_won: 1,
-        },
-      ]);
+      // One read of the server's own count, and no write (2027-01-02).
+      expect(playerStatsSelects).toEqual(['hands_played, hands_dealt']);
+      expect(playerStatsUpserts).toEqual([]);
     });
   });
 

@@ -44,7 +44,7 @@ interface TriggerResult {
 const MAX_WINS_CACHE_USERS = 256;
 
 class AchievementTriggerServiceClass {
-  /** Per-user promise queue so concurrent multi-table hands never clobber player_stats RMW. */
+  /** Per-user promise queue, so hands that end together on two tables count each win once. */
   private handCompleteQueueByUser = new Map<string, Promise<void>>();
   /** Bounded per-user win count seeded from training_user_achievements (wins_10/100/1000). */
   private winsCountByUser = new Map<string, number>();
@@ -102,8 +102,6 @@ class AchievementTriggerServiceClass {
       won: boolean;
       potSize: number;
       showdown: boolean;
-      /** The club that dealt the hand. `player_stats` is keyed per club. */
-      clubId?: string;
     }
   ): Promise<TriggerResult> {
     const prev = this.handCompleteQueueByUser.get(userId) ?? Promise.resolve();
@@ -129,7 +127,6 @@ class AchievementTriggerServiceClass {
       won: boolean;
       potSize: number;
       showdown: boolean;
-      clubId?: string;
     }
   ): Promise<TriggerResult> {
     const result: TriggerResult = {
@@ -147,10 +144,9 @@ class AchievementTriggerServiceClass {
     }
 
     // Also check higher tier hand achievements
-    const userProgress = await this.getUserStats(userId);
     const handsPlayedAchievements = await achievementService.checkHandsPlayed(
       userId,
-      userProgress.handsPlayed
+      await this.getHandsPlayed(userId)
     );
     for (const ach of handsPlayedAchievements) {
       result.triggeredAchievements.push(ach);
@@ -172,21 +168,8 @@ class AchievementTriggerServiceClass {
     //    record of the hand that won each player a pot, horses alike
     //    (trg_hand_history_royal_flush_achievement, trg_hand_history_straight_flush_quads_achievements).
 
-    // 4. Update user stats, against the club whose table dealt the hand.
-    // Reuse the per-club row already read by getUserStats() to avoid a duplicate SELECT.
-    const prefetchedClubStats =
-      handData.clubId && !userProgress.readFailed
-        ? (userProgress.clubRows.get(handData.clubId) ?? null)
-        : undefined;
-    await this.updateUserStats(
-      userId,
-      {
-        handsPlayed: 1,
-        wins: handData.won ? 1 : 0,
-      },
-      handData.clubId,
-      prefetchedClubStats
-    );
+    // 4. Nothing is written here (2027-01-02). The server counts each hand it deals,
+    //    and a browser role holds no write on player_stats.
 
     // 5. Announce unlocked achievements.
     //
@@ -299,182 +282,24 @@ class AchievementTriggerServiceClass {
   }
 
   /**
-   * Get user's current stats for achievement checking
+   * The player's hands across every club, as the server counts them.
+   *
+   * `player_stats` is one row per (user_id, club_id), so this is a sum, never one row: asking for a
+   * single row answered zero for the 963 of 1,310 players who had more than one (2026-09-05).
+   * `hands_dealt` moves with each cash hand; `hands_played` also covers tournament hands and is
+   * brought up to date hourly. Neither includes the other, so a club counts as its larger one.
    */
-  private async getUserStats(userId: string): Promise<{
-    handsPlayed: number;
-    totalWins: number;
-    tournamentsPlayed: number;
-    tournamentWins: number;
-    friendsCount: number;
-    clubRows: Map<
-      string,
-      { hands_played: number; tournaments_played: number; tournaments_won: number }
-    >;
-    readFailed: boolean;
-  }> {
-    // NOTE: player_stats has no total_wins column (win count is not tracked) and
-    // friends_count lives on `profiles`, not here. tournament_wins is aliased from
-    // the real column tournaments_won. Absent stats default to 0.
-    /**
-     * `player_stats` IS PER (user_id, club_id), NOT PER PLAYER (2026-09-05).
-     *
-     * This asked for `.eq('user_id', userId).maybeSingle()`. The table's unique
-     * key is `(user_id, club_id)`, so ANY player who belongs to two or more
-     * clubs returns two or more rows, and PostgREST answers `maybeSingle()`
-     * with PGRST116 - an ERROR, not a row. `data` was then null and every
-     * field below coalesced to 0.
-     *
-     * Measured on production 2026-09-05: 963 of 1,310 players hold more than
-     * one `player_stats` row, so for 73% of the platform this function
-     * reported ZERO HANDS, ZERO TOURNAMENTS, FOREVER. That is why only 12
-     * achievements have ever unlocked platform-wide across 23 definitions,
-     * and why `profiles.total_hands_played >= 100` matched nobody at all.
-     * Achievements are platform-wide, so the honest answer is the SUM of the
-     * player's club rows, not one of them.
-     *
-     * Same PGRST116 shape as the reciprocal-friendship read fixed on
-     * PublicProfilePage: a bounded multi-row read asked for a single row.
-     */
+  private async getHandsPlayed(userId: string): Promise<number> {
     const { data: rows, error } = await supabase
       .from('player_stats')
-      .select('club_id, hands_played, tournaments_played, tournaments_won')
+      .select('hands_played, hands_dealt')
       .eq('user_id', userId);
-    const clubRows = new Map<
-      string,
-      { hands_played: number; tournaments_played: number; tournaments_won: number }
-    >();
-    const data = (rows || []).reduce(
-      (acc, row) => {
-        const hands = Number(row.hands_played) || 0;
-        const tPlayed = Number(row.tournaments_played) || 0;
-        const tWon = Number(row.tournaments_won) || 0;
-        if (typeof row.club_id === 'string' && row.club_id) {
-          clubRows.set(row.club_id, {
-            hands_played: hands,
-            tournaments_played: tPlayed,
-            tournaments_won: tWon,
-          });
-        }
-        return {
-          hands_played: acc.hands_played + hands,
-          tournaments_played: acc.tournaments_played + tPlayed,
-          tournament_wins: acc.tournament_wins + tWon,
-        };
-      },
-      { hands_played: 0, tournaments_played: 0, tournament_wins: 0 }
-    );
-
-    /**
-     * A FAILED READ IS NOT A PLAYER WITH NO HISTORY (2026-08-29).
-     *
-     * Only `data` was destructured, and every field below coalesces to 0. So a
-     * refused or failed read returned the profile of somebody who has never
-     * played a hand — which is the input the achievement checks then reason
-     * from. "First hand" and "first tournament" milestones are exactly the ones
-     * that go off on that reading, and some of them pay chips.
-     *
-     * The reads stay non-fatal — a stats hiccup must not break a hand — but the
-     * failure is now visible instead of being laundered into a zero.
-     */
+    // A stats hiccup must not break a hand, but it is reported, not passed off as a zero.
     if (error) reportError(error, 'AchievementTriggerService.getUserStats');
-
-    return {
-      handsPlayed: data?.hands_played || 0,
-      totalWins: 0,
-      tournamentsPlayed: data?.tournaments_played || 0,
-      tournamentWins: data?.tournament_wins || 0,
-      friendsCount: 0,
-      clubRows,
-      readFailed: Boolean(error),
-    };
-  }
-
-  /**
-   * Update user stats after game events
-   */
-  private async updateUserStats(
-    userId: string,
-    increments: {
-      handsPlayed?: number;
-      wins?: number;
-      tournaments?: number;
-      tournamentWins?: number;
-    },
-    /** The club whose table produced these hands. `player_stats` is per club. */
-    clubId?: string,
-    /** Pre-fetched club stats row from getUserStats() (`null` = verified absent). */
-    prefetchedExisting?: {
-      hands_played?: number | null;
-      tournaments_played?: number | null;
-      tournaments_won?: number | null;
-    } | null
-  ): Promise<void> {
-    // FIX: Previous check-then-act pattern had a race condition — two concurrent
-    // hands could both read the same stats, compute incremented values locally,
-    // and write back, losing one increment. Now uses upsert with DB-side defaults
-    // and a server-side increment approach: upsert first, then UPDATE with addition.
-    try {
-      // NOTE: player_stats has no total_wins column (win count is not tracked), and
-      // the real tournament-wins column is `tournaments_won`. Writing phantom columns
-      // would 42703-error the whole request, so we only touch real columns here.
-      // Step 1: Ensure row exists (idempotent upsert with zero defaults)
-      /**
-       * THE KEY IS (user_id, club_id), AND BOTH HALVES OF THIS WERE WRONG.
-       *
-       * 2026-09-05. `onConflict: 'user_id'` names a constraint that does not
-       * exist - the unique index is `player_stats_user_id_club_id_key` - and
-       * the row was inserted with NO club_id at all. Then step 2 read the row
-       * back with `.maybeSingle()`, which PGRST116s for any multi-club player
-       * (963 of 1,310), so `existing` was null and THE INCREMENT NEVER RAN.
-       * A player's counters simply stopped the day they joined a second club.
-       *
-       * Worse, had that read succeeded it would have written one club's total
-       * across EVERY club row for the player: the update was scoped
-       * `.eq('user_id', userId)` with no club filter.
-       *
-       * A per-club table needs a club. `clubId` is passed from the table that
-       * dealt the hand; without one there is nothing truthful to write, so
-       * this reports and returns rather than guessing a row.
-       */
-      if (!clubId) {
-        reportError(
-          new Error('player_stats increment attempted with no clubId'),
-          'AchievementTriggerService.Stats_update_missing_club',
-          { userId }
-        );
-        return;
-      }
-
-      let existing = prefetchedExisting;
-      if (existing === undefined) {
-        const { data: queried, error: readErr } = await supabase
-          .from('player_stats')
-          .select('hands_played, tournaments_played, tournaments_won')
-          .eq('user_id', userId)
-          .eq('club_id', clubId)
-          .maybeSingle();
-        if (readErr) {
-          reportError(readErr, 'AchievementTriggerService.Stats_read_failed');
-          return;
-        }
-        existing = queried;
-      }
-
-      const { error: writeErr } = await supabase.from('player_stats').upsert(
-        {
-          user_id: userId,
-          club_id: clubId,
-          hands_played: (existing?.hands_played || 0) + (increments.handsPlayed || 0),
-          tournaments_played: (existing?.tournaments_played || 0) + (increments.tournaments || 0),
-          tournaments_won: (existing?.tournaments_won || 0) + (increments.tournamentWins || 0),
-        },
-        { onConflict: 'user_id,club_id' }
-      );
-      if (writeErr) reportError(writeErr, 'AchievementTriggerService.Stats_update_failed');
-    } catch (err) {
-      console.debug('[AchievementTrigger] Stats update unexpected error:', err);
-    }
+    return (rows || []).reduce(
+      (sum, row) => sum + Math.max(Number(row.hands_played) || 0, Number(row.hands_dealt) || 0),
+      0
+    );
   }
 }
 
