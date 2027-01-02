@@ -1,4 +1,8 @@
 -- @standalone-clubs: Midway Union / KINGS CLUB house signup and Meta ad-offer payouts are funded exclusively from the Midway Union promo wallet; standalone clubs run their own club-funded promo campaigns and promo wallet sends via fn_club_promo_claim and fn_club_promo_wallet_send.
+-- @replaces-md5: public.fn_ca_signup_bonus(uuid)=fe5e379cde1b1706c095d8bb82a9321d
+-- @replaces-md5: public.fn_claim_kings_club_ad_offer(uuid,text,text,text,text,text,text,text,boolean)=28dc70b4d0cb6b236003455cbe9c5121
+-- @replaces-md5: public.fn_sp_vip_signup_promo_claim_chips(uuid)=6a83f8d981022c71a7635b57e14fb449
+-- @replaces-md5: smarter_private.hold_signup_chips_for_break(uuid)=c6b86a9ca3ce63b622c13cfb034bffe2
 -- Root-cause fix for KINGS CLUB auto-payout queue stall alerts & cross-table offer/queue drift:
 -- 1. fn_ca_signup_bonus immediately syncs club_invite_promo_offers and club_invite_ticket_queue
 --    in the same transaction on award or permanent denial (no 22-minute drift window).
