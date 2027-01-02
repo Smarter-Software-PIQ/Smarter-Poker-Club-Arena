@@ -39,9 +39,7 @@ import {
   noteAllInCallHeroClass,
   type HoldemClassRange,
 } from './HorseHoldemTournamentAllInCall.js';
-import { decisionHudOpponent } from './opponentHud/OpponentHud.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
-import { decisionRecordOf, decisionRecordPfOf } from './opponentRecord/OpponentRecordDecision.js';
 import {
   dueHeadKind,
   type DueHeadContext,
@@ -292,18 +290,8 @@ export interface JamByRoleRead {
   readonly lower: number;
 }
 
-function hasInstalledSharedOpponentData(userId: string): boolean {
-  try {
-    return Boolean(
-      decisionHudOpponent(userId, 'nlh') || decisionRecordOf(userId) || decisionRecordPfOf(userId)
-    );
-  } catch {
-    return false;
-  }
-}
-
 function readJammerSharedMemoryScale(userId: string | null, role: JamRole): number {
-  if (!userId || !hasInstalledSharedOpponentData(userId)) return 1;
+  if (!userId) return 1;
   try {
     const vpipPrior = 0.26;
     const pfrPrior = 0.17;
