@@ -102,6 +102,50 @@ Every production function that lowers a Diamond wallet was read. Two failed: the
 
 **The freeze rehearsal** (#15754) runs its five cases on GitHub. Not covered: a `pg_cron` job or a superuser session that holds a row through the end of a break. The sentinel of December 23 ends every other holder that the game waits for, after about 15 s.
 
+## Late hands, 8:30 to 9:30 PM
+
+Read from `ca_hand_gap_watch_history` (graded hands, 250 ms budget) and the engine's Prometheus. The serving engine was 35d2bc2e7b, which holds #15690 and #15691.
+
+| Hour                | December 30 | December 31 | January 1 |
+| ------------------- | ----------- | ----------- | --------- |
+| Tournament hands    | 6,529       | 7,430       | 5,858     |
+| Late                | 12.0%       | 16.8%       | 2.1%      |
+| Cash hands          | 696         | 921         | 933       |
+| Late                | 18.4%       | 20.5%       | 2.1%      |
+| Longest delay       | not kept    | 13.3 s      | 4.1 s     |
+| Active tables, mean | not read    | 127         | 94        |
+| Loop delay p95      | not read    | 121 ms      | 43 ms     |
+
+January 1 had about a quarter fewer tables, so the same load is compared too, by hands in a five minute window:
+
+| Hands in 5 minutes | December 30 and 31 late | January 1 after 7:05 PM late |
+| ------------------ | ----------------------- | ---------------------------- |
+| 450 to 549         | 2.3% (37 windows)       | 0.7% (7 windows)             |
+| 550 to 649         | 6.8% (13 windows)       | 2.4% (7 windows)             |
+| 650 and more       | 11.7% (23 windows)      | 1.9% (3 windows)             |
+
+- The dealing thread was 54% busy over 20 seconds at 9:37 PM with about 80 tables. That is one short reading, not the hour. On December 31 it was 98 to 99%.
+- One cash hand was 46 s late at 7:28 PM, hand 64130586 on the NLH 0.25/0.50 Lightning Games Feeder. Not traced. No other delay since 7:05 PM was over 4.2 s.
+- Not shown: an evening with 127 or more tables on this engine. Three busy windows are few.
+
+## Splitting cash and tournament tables: designed, not built
+
+**Decision: not now.** The split was for an engine with no room left. Tonight it had room, and late hands fell by about eight times. A second process brings a second way for tables to stop.
+
+**Build it when** either holds on two evenings in one week, 8:30 to 9:30 PM: more than 5% of hands late, or the dealing thread over 85% busy for ten minutes.
+
+**The design**
+
+1. Two processes of the same certified image on engine-01, `cash` and `tournament`. The host has 8 cores and each process has one dealing thread.
+2. Ownership is by the lease rows that already decide who may deal. `docs/ENGINE-ROLLING-HANDOFF.md` built that protocol, its second boot role and the client relay, behind a flag that is off. The split is that protocol with a fixed rule, a table with a `tournament_id` belongs to `tournament`, instead of old to new.
+3. Leadership is one row today (`claim_engine_leadership`). It becomes one row for each role. Work that is nobody's table (schedules, Horse fleet, payouts, sweeps) stays with one named role, so nothing runs twice.
+4. The client keeps one address. The relay sends each table to its owner.
+5. The equity and Horse decision workers are divided, not doubled: they use most of the other cores.
+6. The database lanes are divided the same way, so the two together ask for no more than one does now.
+7. Breaks, drain, freeze, certificate, cutover and rollback cover both processes as one release. Either both are replaced or neither is.
+
+**Before it may ship:** the five freeze rehearsals pass with both processes, each process is killed while the other deals, and a 1,242 player load check is no slower than the single engine.
+
 ## Open
 
 - No real player has yet used the private close. Five matches closed and refunded on January 1, all by test accounts.
