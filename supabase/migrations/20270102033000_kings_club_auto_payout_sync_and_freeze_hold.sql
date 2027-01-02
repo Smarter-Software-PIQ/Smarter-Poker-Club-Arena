@@ -1,3 +1,4 @@
+-- @standalone-clubs: Midway Union / KINGS CLUB house signup and Meta ad-offer payouts are funded exclusively from the Midway Union promo wallet; standalone clubs run their own club-funded promo campaigns and promo wallet sends via fn_club_promo_claim and fn_club_promo_wallet_send.
 -- Root-cause fix for KINGS CLUB auto-payout queue stall alerts & cross-table offer/queue drift:
 -- 1. fn_ca_signup_bonus immediately syncs club_invite_promo_offers and club_invite_ticket_queue
 --    in the same transaction on award or permanent denial (no 22-minute drift window).
