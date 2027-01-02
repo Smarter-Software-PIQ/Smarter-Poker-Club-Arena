@@ -4,6 +4,7 @@ import path from 'path';
 import {
   DAILY_WINDOW,
   chicagoClock,
+  LATE_PLO5_CARVE_OUT,
   NIGHTLY_35K_SATELLITE_CARVE_OUT,
   dailyWindowCarveOut,
   spinSngBoardsOpen,
@@ -84,6 +85,33 @@ describe('the engine daily window', () => {
         at
       )
     ).toBe(false);
+  });
+  it('lets the Midway 10 chip PLO5 rebuy start at 11:30 PM and no other time (owner 2027-01-02)', () => {
+    const c = LATE_PLO5_CARVE_OUT;
+    const event = { clubId: c.unionId, unionId: c.unionId, name: c.name };
+    for (const iso of ['2027-01-02T23:30:00-06:00', '2027-07-02T23:30:00-05:00']) {
+      expect(tournamentStartAllowed(chicago(iso)), iso).toBe(false);
+      expect(dailyWindowCarveOut(event, chicago(iso)), iso).toBe(true);
+    }
+    const at = chicago('2027-01-02T23:30:00-06:00');
+    expect(dailyWindowCarveOut(event, chicago('2027-01-02T23:45:00-06:00'))).toBe(false);
+    expect(dailyWindowCarveOut(event, chicago('2027-01-03T04:30:00-06:00'))).toBe(false);
+    expect(dailyWindowCarveOut({ ...event, name: 'Five-Card Last Chance' }, at)).toBe(false);
+    expect(
+      dailyWindowCarveOut(
+        { clubId: '002c2d27-9584-4e52-835a-bb2be148fc81', unionId: null, name: c.name },
+        at
+      )
+    ).toBe(false);
+    // The database exception names the same event and start.
+    const sql = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        '../../../supabase/migrations/20270102172737_midway_runs_a_10_chip_plo5_rebuy_at_1130_pm.sql'
+      ),
+      'utf8'
+    );
+    expect(sql).toContain(`p_name='${c.name}' AND p_local_start='${c.start}'::time`);
   });
   it('lets the Midway Nightly 35K Satellite 5 start after 11:00 PM up to 1:30 AM, and never in the close (owner 2026-12-17)', () => {
     const midway = 'fade0000-0000-0000-0000-000000000001';

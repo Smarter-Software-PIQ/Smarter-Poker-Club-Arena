@@ -1,8 +1,8 @@
 {
   "path": "server/src/maintenance/dailyWindow.ts",
-  "why": "Two named Midway events may start after 11 PM (owner, 2026-11-04 and 2026-12-17).",
+  "why": "Three named Midway events may start after 11 PM (owner, 2026-11-04, 2026-12-17 and 2027-01-02).",
   "standaloneGets": "The daily hours every other event keeps, including all other Midway events: 6 AM to 11 PM.",
   "asks": {
-    "id: Midway Union": 2
+    "id: Midway Union": 3
   }
 }

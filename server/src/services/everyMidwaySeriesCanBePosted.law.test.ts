@@ -6,8 +6,8 @@
  * The engine half (buildInsertRow) rounded the authored 2 chip bounty up to 5,
  * more than the 4.50 a 5 chip entry funds, and threw on every poll.
  *
- * This runs the real row builder over the live board (28 active series: read
- * from production on 2027-01-01, with the changes of 20270101165646 and 20270102171755). A new small bounty goes in the fixture with
+ * This runs the real row builder over the live board (29 active series: read
+ * from production on 2027-01-01, with the changes of 20270101165646, 20270102171755 and 20270102172737). A new small bounty goes in the fixture with
  * the migration that adds it.
  */
 import { readFileSync } from 'node:fs';
@@ -42,9 +42,10 @@ const build = async (s: Series) => {
 
 describe('every active Midway series can be posted', () => {
   it('covers the whole board', () => {
-    expect(BOARD).toHaveLength(28);
+    expect(BOARD).toHaveLength(29);
     expect(DIRECT.map((s) => s.name)).toContain('5 Chip Bounty (NLH)');
     expect(DIRECT.map((s) => s.name)).toContain('5 Chip Deep Stack (NLH)');
+    expect(DIRECT.map((s) => s.name)).toContain('10 Chip Rebuy + Add-On (PLO5)');
   });
 
   it('posts the nightly mystery bounty at 25 chips with 10,000 guaranteed', async () => {
