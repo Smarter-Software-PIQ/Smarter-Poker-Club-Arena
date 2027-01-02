@@ -701,7 +701,7 @@ export interface HoldemHandClassification {
   readonly isLowMidWetFlop: boolean;
   readonly isWetOrOvercardTurnForPair: boolean;
   readonly isCompletedDrawRiverBoard: boolean;
-  readonly riverCardCompletedThreeFlush: boolean;
+  readonly postflopDrawCompletedThreeFlush: boolean;
   readonly isBareOnePairOrBoardPairedOnePair: boolean;
   readonly isDoublePairedBoardOnlyQueenOrWorse: boolean;
   readonly isTurnWeakPairBelowMiddle: boolean;
@@ -986,9 +986,19 @@ export function classifyHoldemPostflopHand(
     (boardRankCounts.get(topBoardRank) ?? 0) === 1;
   const isCompletedDrawRiverBoard =
     board.length === 5 && isCompletedFlushOrFourStraightBoard(board);
-  const riverCardCompletedThreeFlush =
-    board.length === 5 && (boardSuitCounts.get(board[4]!.suit) ?? 0) === 3;
   const isThreeFlushBoard = maxBoardSuitCount >= 3;
+  let flopMaxSuitCount = 0;
+  if (board.length >= 3) {
+    const flopSuits = new Map<string, number>();
+    for (let i = 0; i < 3; i++) {
+      const s = board[i]!.suit;
+      const next = (flopSuits.get(s) ?? 0) + 1;
+      flopSuits.set(s, next);
+      if (next > flopMaxSuitCount) flopMaxSuitCount = next;
+    }
+  }
+  const postflopDrawCompletedThreeFlush =
+    board.length === 5 && isThreeFlushBoard && flopMaxSuitCount < 3;
 
   // Weak-kicker board-paired trips (`kicker < T`, e.g. `5d 6c` on `2-5-7-J-5` #63933996)
   const isOneCardBoardTrips =
@@ -1125,7 +1135,7 @@ export function classifyHoldemPostflopHand(
     isLowMidWetFlop,
     isWetOrOvercardTurnForPair,
     isCompletedDrawRiverBoard,
-    riverCardCompletedThreeFlush,
+    postflopDrawCompletedThreeFlush,
     isBareOnePairOrBoardPairedOnePair,
     isDoublePairedBoardOnlyQueenOrWorse,
     isTurnWeakPairBelowMiddle,
@@ -1873,9 +1883,7 @@ function shouldFoldHoldemCashPolarizedWagerCall(
   const effOverbetPotFrac = Math.max(spot.potFrac, spot.uncappedPotFrac);
   const qualifiesOverbetSize =
     effOverbetPotFrac >= NLH_OVERBET_MIN_POT_FRAC ||
-    (spot.street === 'river' &&
-      spot.potFrac >= 1.0 &&
-      (cls.isNonNutTwoPairOnThreeFlush || cls.hasFourCardBoardBeatHazard));
+    (spot.street === 'river' && spot.potFrac >= 1.0 && cls.isNonNutTwoPairOnThreeFlush);
   const vulnerableToOverbet =
     (!cls.isGenuineTwoPairPlus && cls.weakPairRedrawOuts < NLH_OVERBET_REDRAW_OUTS_MIN) ||
     (spot.street === 'river' && cls.hasFourCardBoardBeatHazard) ||
@@ -2370,7 +2378,12 @@ export function applyHoldemPostflopDiscipline(
       // W8D Fix 6a + NLH-B3: Never let holdem_river_facing_bet_on_people un-fold a 4-card board-beat river hazard
       // (#63896759, #63843127, #63742571, #64005115), a 3-flush non-nut Two-Pair river overbet (#64153782),
       // or a verified low-bigBetShare value-heavy river big bet (W6A 1a).
+      const ownedByCheckedFlopTurnRiverPlan =
+        opts.holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced === true &&
+        spot.liveOpps.length === 1 &&
+        spot.priorStreetsWithWagers <= 1;
       if (
+        !ownedByCheckedFlopTurnRiverPlan &&
         (postIsCalling || postIsRaising) &&
         (cls.hasFourCardBoardBeatHazard ||
           cls.isNonNutTwoPairOnThreeFlush ||
@@ -3049,7 +3062,7 @@ export function applyHoldemPostflopDiscipline(
           !cls.isGenuineTwoPairPlus &&
           !cls.doublePairedBoard &&
           cls.maxBoardRankCount < 3 &&
-          !cls.riverCardCompletedThreeFlush &&
+          !cls.postflopDrawCompletedThreeFlush &&
           !cls.hasFourCardBoardBeatHazard &&
           (cls.isOverpair || cls.isTopPairGoodKickerPlus || cls.isTopCardPairedValueEquiv) &&
           !isVerifiedPostflopCheckRaiseTrapper(spot.liveOpps[0]?.user_id, spot.atMs, mindOn) &&
