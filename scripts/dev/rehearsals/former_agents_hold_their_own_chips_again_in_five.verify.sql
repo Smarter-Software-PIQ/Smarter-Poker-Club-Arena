@@ -461,7 +461,7 @@ BEGIN
 END
 $settle$;$mig5$];
   c_totals constant text[] := ARRAY['9171.54', '19370.15', '3858.06', '6971.24', '6808.33'];
-  c_cases jsonb; c_block text; k integer; v_slowest integer := 0;
+  c_cases jsonb; c_block text; v_file integer; v_slowest integer := 0;
   m text; n integer; x record; v_from timestamptz; v_ms integer;
 BEGIN
   SELECT jsonb_agg(c) INTO c_cases FROM unnest(c_blocks) b, jsonb_array_elements((regexp_match(b, $re$c_cases constant jsonb := '(.*?)'::jsonb$re$))[1]::jsonb) c;
@@ -511,13 +511,13 @@ BEGIN
 
   -- 1. The probe: the whole block, every deferred check forced, then undone by its own error.
   PERFORM set_config('ca.former_agent_wallet_probe', 'on', true);
-  FOR k IN 1..5 LOOP
+  FOR v_file IN 1..5 LOOP
     BEGIN
-      EXECUTE c_blocks[k];
+      EXECUTE c_blocks[v_file];
       RAISE EXCEPTION 'the probe did not stop itself';
     EXCEPTION WHEN raise_exception THEN m := SQLERRM; END;
-    IF m IS DISTINCT FROM 'PROBE OK (rolled back): 13 people, ' || c_totals[k] || ' chips' THEN RAISE EXCEPTION 'VERIFY FAILED the probe of file % said: %', k, m; END IF;
-    RAISE NOTICE 'file %: %', k, m;
+    IF m IS DISTINCT FROM 'PROBE OK (rolled back): 13 people, ' || c_totals[v_file] || ' chips' THEN RAISE EXCEPTION 'VERIFY FAILED the probe of file % said: %', v_file, m; END IF;
+    RAISE NOTICE 'file %: %', v_file, m;
   END LOOP;
   PERFORM set_config('ca.former_agent_wallet_probe', '', true);
 
@@ -551,9 +551,9 @@ BEGIN
   END LOOP;
 
   -- 3. The install itself, then everything COMMIT would check, then a second run.
-  FOR k IN 1..5 LOOP
+  FOR v_file IN 1..5 LOOP
     v_from := clock_timestamp();
-    EXECUTE c_blocks[k];
+    EXECUTE c_blocks[v_file];
     SET CONSTRAINTS ALL IMMEDIATE;
     SET CONSTRAINTS ALL DEFERRED;
     v_ms := 1000 * extract(epoch FROM clock_timestamp() - v_from);
@@ -566,10 +566,10 @@ BEGIN
      OR (SELECT count(*) FROM public.chip_transactions WHERE metadata->>'former_agent' = 'true' AND reversible_until IS NULL) <> 65 THEN
     RAISE EXCEPTION 'VERIFY FAILED the journal or the receipts are not 65 for 46179.32';
   END IF;
-  FOR k IN 1..5 LOOP
+  FOR v_file IN 1..5 LOOP
     m := NULL;
-    BEGIN EXECUTE c_blocks[k]; EXCEPTION WHEN raise_exception THEN m := SQLERRM; END;
-    IF m IS NULL OR m NOT LIKE '%no longer holds%' THEN RAISE EXCEPTION 'VERIFY FAILED a second run of file %: %', k, m; END IF;
+    BEGIN EXECUTE c_blocks[v_file]; EXCEPTION WHEN raise_exception THEN m := SQLERRM; END;
+    IF m IS NULL OR m NOT LIKE '%no longer holds%' THEN RAISE EXCEPTION 'VERIFY FAILED a second run of file %: %', v_file, m; END IF;
   END LOOP;
 
   RAISE EXCEPTION 'VERIFY PASSED 65 people received 46179.32 once, 6 wrong states refused, a second run refused. The slowest of the five files took % ms (240,815 ledger rows)', v_slowest;
