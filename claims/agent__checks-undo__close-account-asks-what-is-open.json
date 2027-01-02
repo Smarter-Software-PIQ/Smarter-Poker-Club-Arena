@@ -1,0 +1,8 @@
+{
+  "branch": "agent/checks-undo/close-account-asks-what-is-open",
+  "feature": "fn_close_account refuses only for what is open",
+  "holder": "checks-undo",
+  "claimedAt": "2027-01-02T13:20:25.098Z",
+  "renewedAt": "2027-01-02T13:20:25.098Z",
+  "expiresAt": "2027-01-02T17:20:25.098Z"
+}
