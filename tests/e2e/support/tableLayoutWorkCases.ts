@@ -192,14 +192,11 @@ export function registerTableLayoutWorkCases(
             // own, in this same frame, before anything is painted.
             const painted = new ResizeObserver(() => {
               painted.disconnect();
-              // The entrances the tab restarts are still playing: none was cut.
-              const playing = document
+              // The entrances the tab restarts are still to play: none was cut.
+              (window as unknown as { __entrancesCut: number }).__entrancesCut = document
                 .querySelector('.table-scaler')!
                 .getAnimations({ subtree: true })
-                .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime));
-              (window as unknown as { __entrances: number }).__entrances = playing.filter(
-                (a) => a.playState === 'running'
-              ).length;
+                .filter((a) => a.playState !== 'running' || a.currentTime !== 0).length;
               resolve(look());
             });
             painted.observe(document.querySelector('.table-scaler')!);
@@ -208,9 +205,9 @@ export function registerTableLayoutWorkCases(
       standing.toString()
     );
     expect(
-      await page.evaluate(() => (window as unknown as { __entrances: number }).__entrances),
-      'the cards still play their entrance'
-    ).toBeGreaterThan(0);
+      await page.evaluate(() => (window as unknown as { __entrancesCut: number }).__entrancesCut),
+      'every entrance still plays from its start'
+    ).toBe(0);
     const bets = (boxes: string[]) => boxes.filter((box) => box.startsWith('seat__bet-chips'));
     const chairs = (boxes: string[]) => boxes.filter((box) => /^seat(?:__info)? /.test(box));
     const settled = await atRest(page);

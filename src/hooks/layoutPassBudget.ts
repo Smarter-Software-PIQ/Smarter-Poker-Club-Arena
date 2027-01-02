@@ -30,7 +30,7 @@
  * the next look may wait while something is still landing. It follows from
  * what the last pass cost, so a quick device waits about a frame and a slow
  * one keeps most of its time for the player. The landing itself ends it. A pass
- * that cost more than LAYOUT_PASS_COSTLY_MS (a phone, not a desktop) is
+ * that cost more than LAYOUT_PASS_COSTLY_MS (a budget phone, never a desktop) is
  * followed by the same pause while anything on the table is still moving, even
  * if it finished: the table is placed again as soon as it is still. The
  * passes that would change nothing do not run at all (tablePicture.ts).
@@ -43,11 +43,13 @@ export const LAYOUT_PASS_QUIET_MS = 250;
 export const LAYOUT_PASS_HOLD_MS = 1000;
 /** After an unfinished pass, the next look may wait this many times its cost. */
 export const LAYOUT_PASS_PAUSE_RATIO = 4;
-/** A pass this long (two frames) marks a device that cannot afford one per small
- *  event. It was 100 until 2027-01-02: once a pass cost a phone 60 to 90 ms, the
- *  phone stopped counting as slow and ran eight passes an action instead of three,
- *  so the time saved per pass was spent again. */
-export const LAYOUT_PASS_COSTLY_MS = 32;
+/** A pass this long marks a device that cannot afford one per small event. */
+export const LAYOUT_PASS_COSTLY_MS = 100;
+/** The same on a phone: two frames. At 100 a phone whose pass had come down to 60
+ *  to 90 ms stopped counting as slow and ran eight passes an action instead of
+ *  three, so the time saved per pass was spent again (2027-01-02). Only phones: a
+ *  busy desktop that waits lands a bet in its second-choice spot more often. */
+export const LAYOUT_PASS_COSTLY_PHONE_MS = 32;
 
 export interface LayoutPassBudget {
   /**
@@ -61,7 +63,7 @@ export interface LayoutPassBudget {
   finished(now: number): void;
   /** How much longer the look after an unfinished pass may wait at `now`. */
   pause(now: number): number;
-  /** The last pass cost more than LAYOUT_PASS_COSTLY_MS. */
+  /** The last pass cost more than this screen can pay for every small event. */
   readonly costly: boolean;
   /** Self-driven passes in the current unbroken run. */
   readonly streak: number;
@@ -70,7 +72,8 @@ export interface LayoutPassBudget {
 export function createLayoutPassBudget(
   limit = LAYOUT_PASS_STREAK_LIMIT,
   quietMs = LAYOUT_PASS_QUIET_MS,
-  holdMs = LAYOUT_PASS_HOLD_MS
+  holdMs = LAYOUT_PASS_HOLD_MS,
+  costlyMs: () => number = () => LAYOUT_PASS_COSTLY_MS
 ): LayoutPassBudget {
   let streak = 0;
   // The last request or pass. A run ends only when neither happened for
@@ -102,7 +105,7 @@ export function createLayoutPassBudget(
       pausedUntil = now + Math.min(holdMs, lastCost * LAYOUT_PASS_PAUSE_RATIO);
     },
     get costly() {
-      return lastCost > LAYOUT_PASS_COSTLY_MS;
+      return lastCost > costlyMs();
     },
     get streak() {
       return streak;

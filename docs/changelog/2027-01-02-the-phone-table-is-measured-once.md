@@ -35,7 +35,7 @@ The badge is reached as the portrait's sibling. A portrait's style and box are
 read once and every row projected from them. All portraits are read, then all
 written, then all measured. The table's own scale is read once a pass. A hidden
 table reads nothing, and is placed in the very frame that shows it, as if its
-cards had landed; their entrances still play in full. A pass over two frames long (it was 100 ms) marks a phone
+cards had landed; their entrances still play in full. On a phone, a pass over two frames long (it was 100 ms) marks it
 as too slow for one pass per small event; otherwise phones spent the time saved
 on more passes.
 
@@ -60,9 +60,10 @@ Nothing moved on a phone or tablet: 12 scenes (six and nine seats, two to six
 cards, cash, tournament, watching) and 3 of them slowed six times, 12 moments of
 a hand each, every element measured in both versions. The only difference, a bet
 on the hero's call in one scene, is one the old code also has with itself from
-run to run. On a 1280 by 800 desktop, six seats are identical; nine seats differ
-between two runs of the old code too (an unplaced ring the live page does not
-draw), and two of the new code's runs equal the old code's exactly.
+run to run. On the
+desktop stage every chair, card and plate is identical too. A desktop bet on a
+busy computer can land in one of two or three allowed spots, in the old code as
+in the new.
 
 ## What is left
 

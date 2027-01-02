@@ -11,6 +11,7 @@ import { clearSeatWagers, resetSeatWagers } from '../components/table/wagerClear
 import { dealerSettledBox } from '../components/table/dealerButtonClearance';
 import { settleTable } from '../components/table/wagerSettlement';
 import { createLayoutPassBudget } from './layoutPassBudget';
+import { LAYOUT_PASS_COSTLY_MS, LAYOUT_PASS_COSTLY_PHONE_MS } from './layoutPassBudget';
 import { createFixedPoint, tablePicture } from './tablePicture';
 import {
   enlargeMobileAvatars,
@@ -3583,7 +3584,9 @@ export function useProtectedCardLayout(
     // A pass driven only by the table's own reactions runs at most
     // LAYOUT_PASS_STREAK_LIMIT times in a row before it is held
     // (layoutPassBudget.ts); outside events clear the hold at once.
-    const budget = createLayoutPassBudget();
+    const budget = createLayoutPassBudget(undefined, undefined, undefined, () =>
+      !isDesktopStage() && phonePortrait() ? LAYOUT_PASS_COSTLY_PHONE_MS : LAYOUT_PASS_COSTLY_MS
+    );
     let heldTimer: ReturnType<typeof setTimeout> | null = null;
     const runPass = () => {
       // A table behind another tab reads nothing at all. It is owed a pass, and
