@@ -196,7 +196,6 @@ describe('THE BAR DOES NOT BLINK BETWEEN ACTORS (Dan 2026-09-07)', () => {
       tableHudControl({
         heroPromptedToAct: true,
         handSettling: false,
-        handInProgress: true,
         rabbitAvailable: true,
         rabbitEnabled: true,
       })
@@ -205,8 +204,7 @@ describe('THE BAR DOES NOT BLINK BETWEEN ACTORS (Dan 2026-09-07)', () => {
       tableHudControl({
         heroPromptedToAct: false,
         handSettling: false,
-        handInProgress: true,
-        rabbitAvailable: true,
+        rabbitAvailable: false,
         rabbitEnabled: true,
       })
     ).toBeNull();

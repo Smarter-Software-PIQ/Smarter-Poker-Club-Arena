@@ -153,8 +153,7 @@ def backup(repo, sha, limit, status, refused=None, serving=None):
               'certifiedAt': cert['certifiedAt'], 'database': db, 'seed': seed, 'compatibility': compat,
               'schemaEvidence': schema_evidence}
     # The set the cutover will hold this certificate to (the status names it).
-    named = installed().CERTIFIED.search(status.get('description') or '')
-    result['certifiedInstalled'] = named[1] if named else None
+    result['certifiedInstalled'] = installed().named_set(status.get('description'))
     if 'memoryGrowthCheck' in cert:
         result['memoryGrowthCheck'] = cert['memoryGrowthCheck']
     return result

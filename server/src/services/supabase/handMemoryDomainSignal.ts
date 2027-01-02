@@ -36,6 +36,8 @@
  *      `resumeRetainedHandSubmission` reads the four stored columns back
  *      (handMemoryDomainReadback.ts) and calls
  *      `countStoredHandMemoryDomain(row)`, mode cash | tournament.
+ *      A Lightning hand whose settlement never answered its host is read back the
+ *      same way, mode lightning (2026-12-31, alert 466539).
  * No hand passes two of them: a Lightning hand is never retained, and a
  * resume that finds the hand already committed answers
  * `financial_handoff: false` and is not counted again.

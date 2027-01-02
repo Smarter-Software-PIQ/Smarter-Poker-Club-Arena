@@ -233,13 +233,17 @@ describe('an engine-inert migration does not stale a certificate', () => {
     );
     // The certificate still names the copy's own set; the cutover recognises it plus inert versions only.
     expect(helper).toMatch(
-      /tree = tree_versions\(repo, sha, control\) if control else None\n {4}return digest\(comparable\(rows, window_versions\(repo, sha\), tree\)\), len\(rows\)/
+      /tree = tree_versions\(repo, sha, control\) if control else None\n {4}windows = window_versions\(repo, sha\)\n/
     );
     expect(helper).toMatch(
       /inert = inert_versions\(repo, control, sha\) if control else frozenset\(\)/
     );
+    // And, beside it, that set less its inert versions, which the cutover compares directly.
     expect(helper).toMatch(
-      /left = inert_left_out\(compared, inert, certified\) if now != certified else None/
+      /return digest\(comparable\(rows, windows, tree\)\), engine_set\(rows, windows, tree, inert\), len\(rows\)/
+    );
+    expect(helper).toMatch(
+      /if not engine:\n {12}left = inert_left_out\(compared, inert, certified\)\n {8}elif engine_set\(rows, windows, tree, inert\) == engine:/
     );
     // One function answers for the cutover and for the selector.
     expect(helper).toMatch(/answer = cutover_answer\(rows, certified, windows, tree, inert\)/);

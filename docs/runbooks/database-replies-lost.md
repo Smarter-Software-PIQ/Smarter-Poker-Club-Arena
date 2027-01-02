@@ -65,7 +65,8 @@ Play goes on through the gateway. `/health` shows `disabled` for the lane:
 
 ## What to look at
 
-1. Which kind: in Prometheus,
+1. Which kind: the alert's description ends with the count of each, for example
+   `deadline 8;`. For another window, in Prometheus,
    `sum by (kind) (increase(poker_db_lost_replies_total[5m]))`.
    `deadline` says only that no answer came in time: the database can be slow,
    or the gateway in front of it can hold the request. Step 2 tells which.

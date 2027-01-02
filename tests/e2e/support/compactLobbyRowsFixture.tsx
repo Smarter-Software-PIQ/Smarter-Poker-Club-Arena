@@ -127,6 +127,7 @@ const tournamentEntries = tournamentSpecs.map((spec) =>
       format_contract: 'mtt-v1',
       tournament_type: 'MTT',
       starting_chips: 10000,
+      // An hour ahead, on whichever day that is: a case that draws these rows fixes its own clock.
       start_time: new Date(Date.now() + 3_600_000).toISOString(),
       blind_structure: [{ level: 1, small_blind: 25, big_blind: 50, duration_minutes: 10 }],
       ...spec,
