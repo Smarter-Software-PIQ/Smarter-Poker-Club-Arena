@@ -246,7 +246,7 @@ beforeAll(async () => {
   await pool.ready();
   sharedPool = pool;
   activeLaneRef.current = pool;
-}, 60_000);
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -702,7 +702,7 @@ describe('LAW 1: ServerTableEngineTurns Commit-Door & WTA nearBubble Option-Swit
     expect(bothOff64032094.committedAction).toBe('bet');
     expect(bothOff64032094.committedAmount).toBeCloseTo(60, 2);
     activeLaneRef.current = sharedPool;
-  }, 60_000);
+  });
 
   it('synchronizes WTA nearBubble sanitization on the main thread when live switches are ON', () => {
     const tid = '94000000-0000-4000-8000-000000000099';
