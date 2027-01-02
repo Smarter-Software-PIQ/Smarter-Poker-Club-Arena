@@ -10,6 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  bufferMemoryDetail,
   describeLoopHold,
   LOOP_HOLD_SAMPLE_MS,
   LoopHoldMonitor,
@@ -115,6 +116,22 @@ describe('the hold monitor', () => {
     r.turn(45_000);
     r.settle();
     expect(r.counted).toEqual([]);
+  });
+});
+
+describe('the buffer memory on a written hold', () => {
+  it('is its size and its growth since the last one, unknown on the first', () => {
+    const mb = 1_048_576;
+    const first = { external: 500 * mb, arrayBuffers: 480 * mb };
+    expect(bufferMemoryDetail(first, null)).toEqual({
+      externalMb: 500,
+      arrayBuffersMb: 480,
+      externalGrewMb: null,
+      arrayBuffersGrewMb: null,
+    });
+    expect(bufferMemoryDetail({ external: 560 * mb, arrayBuffers: 470 * mb }, first)).toMatchObject(
+      { externalGrewMb: 60, arrayBuffersGrewMb: -10 }
+    );
   });
 });
 

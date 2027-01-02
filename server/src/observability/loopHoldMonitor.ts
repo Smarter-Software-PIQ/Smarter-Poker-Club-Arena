@@ -180,6 +180,24 @@ export class LoopHoldMonitor {
   }
 }
 
+/**
+ * Buffer memory at a written hold, and its growth since the one before. V8
+ * starts a full collection when memory held outside its heap grows, so the row
+ * says whether that is what was happening.
+ */
+export function bufferMemoryDetail(
+  memory: { external: number; arrayBuffers: number },
+  before: { external: number; arrayBuffers: number } | null
+): Record<string, number | null> {
+  const mb = (bytes: number) => round(bytes / 1_048_576);
+  return {
+    externalMb: mb(memory.external),
+    arrayBuffersMb: mb(memory.arrayBuffers),
+    externalGrewMb: before ? mb(memory.external - before.external) : null,
+    arrayBuffersGrewMb: before ? mb(memory.arrayBuffers - before.arrayBuffers) : null,
+  };
+}
+
 export function describeLoopHold(report: LoopHoldReport): string {
   const named = report.sections.map((s) => `${s.section} ${Math.round(s.ms)} ms in ${s.runs}`);
   return (
@@ -215,6 +233,7 @@ longestHoldMs.set(0);
 let monitor: LoopHoldMonitor | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let longestSeenMs = 0;
+let memoryAtLastReport: NodeJS.MemoryUsage | null = null;
 
 /** Watch the loop for the life of the process. Idempotent. */
 export function startLoopHoldMonitor(): void {
@@ -234,11 +253,14 @@ export function startLoopHoldMonitor(): void {
     report: (report) => {
       const message = describeLoopHold(report);
       console.warn(`[LoopHoldMonitor] ${message}`);
+      const memory = process.memoryUsage();
+      const buffers = bufferMemoryDetail(memory, memoryAtLastReport);
+      memoryAtLastReport = memory;
       void recordEngineLifecycleLog({
         level: 'warn',
         event: 'event_loop_hold',
         message,
-        detail: { ...report },
+        detail: { ...report, ...buffers },
       });
     },
   });
@@ -258,4 +280,5 @@ export function _stopLoopHoldMonitorForTests(): void {
   timer = null;
   monitor = null;
   longestSeenMs = 0;
+  memoryAtLastReport = null;
 }

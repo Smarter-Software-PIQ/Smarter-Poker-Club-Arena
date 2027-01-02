@@ -15,6 +15,7 @@ export const LOOP_SECTIONS = [
   'horse_answer',
   'hand_save_encode',
   'table_broadcast',
+  'database_request',
   'health',
   'metrics',
 ] as const;
