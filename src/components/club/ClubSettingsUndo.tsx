@@ -1,5 +1,6 @@
 import type { SettingsSave } from '../../hooks/useClubSettingsUndo';
 import { formatDateTime } from '../../utils/format';
+import './ClubSettingsUndo.css';
 
 /** How many saves are offered. An older one is in Activity, at the foot of the page. */
 const SHOWN = 3;
