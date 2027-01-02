@@ -33,7 +33,7 @@ SELECT ev.books();
 -- Somebody else holds the club's bank at the moment of the next bounty. The payment is neither refused nor made to wait: the
 -- chips stay in the Horse's wallet, and the first look that finds the bank free takes them home.
 CREATE EXTENSION IF NOT EXISTS dblink SCHEMA public;
-SELECT public.dblink_connect('other', 'dbname=' || current_database() || ' host=' || split_part(current_setting('unix_socket_directories'), ',', 1) || ' port=' || current_setting('port')) \g /dev/null
+SELECT public.dblink_connect('other', 'user=' || current_user || ' dbname=' || current_database() || ' host=' || split_part(current_setting('unix_socket_directories'), ',', 1) || ' port=' || current_setting('port')) \g /dev/null
 SELECT public.dblink_exec('other', 'BEGIN') \g /dev/null
 SELECT * FROM public.dblink('other', format('SELECT id FROM public.clubs WHERE id = %L FOR NO KEY UPDATE', ev.club())) x(id uuid) \g /dev/null
 SELECT clock_timestamp() AS began \gset

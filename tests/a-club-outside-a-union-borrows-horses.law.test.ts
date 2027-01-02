@@ -202,7 +202,7 @@ describe('a Horse in an event', () => {
   it('is a member on the accounting record before its entry is charged, or the event could never be finished', () => {
     const body = arrive();
     const known = body.indexOf('public.accounting_agreement_history');
-    expect(body.slice(known, known + 400)).toContain('a.observed_at <= now()');
+    expect(body.slice(known, body.indexOf('LOOP', known))).toContain('a.observed_at <= now()');
     expect(known).toBeLessThan(body.indexOf('club_horse_lend('));
     // Named in one look with nothing lent, so the entry can only be paid in a later one.
     expect(
