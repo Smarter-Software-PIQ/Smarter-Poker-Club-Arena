@@ -13,6 +13,12 @@ import { referralIdFor } from '../lib/referralId';
 import { retryFetch } from '../utils/retryFetch';
 import { masterBus } from '../core/MasterBus';
 import { ClubsService } from '../services/ClubsService';
+import ClubSettingsUndo from '../components/club/ClubSettingsUndo';
+import {
+  putSettingsBack,
+  useClubSettingsUndo,
+  type SettingsSave,
+} from '../hooks/useClubSettingsUndo';
 import { MembershipService } from '../services/MembershipService';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
@@ -182,7 +188,6 @@ import {
   CLUB_NAME_MAX,
   type ClubRetirementImpact,
   blockingRetirementReason,
-  clubAssetPathFromPublicUrl,
   clampBuyin,
   privateClubNeedsApproval,
   sanitizationWouldAlter,
@@ -328,6 +333,14 @@ export default function ClubSettingsPage() {
     return changes;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, baselineVersion]);
+  /** Set by a save made here, with the newest save before it: what is newer than that is this one. */
+  const [justSaved, setJustSaved] = useState<{ before: string | undefined } | null>(null);
+  const savesToUndo = useClubSettingsUndo(
+    clubUUID,
+    isOwner,
+    { ...originalSettings.current, logo_url: currentLogoUrl },
+    baselineVersion
+  );
   const changedFieldsDisplay = pendingLogo ? [...changedFields, 'Logo'] : changedFields;
   // The retirement confirmation must quote the club's SAVED name. It read the
   // live form value, so typing a new name without saving made the modal
@@ -463,6 +476,7 @@ export default function ClubSettingsPage() {
     setConfirmText('');
     setLoadError(false);
     setNotFound(false);
+    setJustSaved(null);
     setServerChanged(false);
     setClubCode(null);
     setCurrentLogoUrl(null);
@@ -1019,7 +1033,6 @@ export default function ClubSettingsPage() {
     const ownerClubUUID = clubUUID;
     const isCurrent = () => isMountedRef.current && activeSettingsScopeRef.current === ownerScope;
     const logoToUpload = pendingLogo;
-    const replacedLogoUrl = currentLogoUrl;
     const rollbackSettings = { ...(originalSettings.current ?? settings) };
     let uploadedPath: string | null = null;
     let persisted = false;
@@ -1156,17 +1169,8 @@ export default function ClubSettingsPage() {
         details: { changedFields: changedFieldsDisplay },
         userId: user?.id,
       });
-      if (newLogoUrl) {
-        // Cleanup belongs to the operation's captured predecessor, never the
-        // currently displayed club after navigation.
-        const stale = clubAssetPathFromPublicUrl(replacedLogoUrl);
-        if (stale) {
-          await supabase.storage
-            .from('club-assets')
-            .remove([stale])
-            .catch(() => undefined);
-        }
-      }
+      // The replaced logo stays on file, so Put Back has a picture to put back. It used to be
+      // deleted here, and a club that changed its logo by mistake had lost it.
       if (!isCurrent()) return;
       // Saving strips HTML. Silently changing what the owner typed and
       // showing a plain success toast made the edit look corrupted.
@@ -1192,6 +1196,7 @@ export default function ClubSettingsPage() {
       originalSettings.current = { ...toSave };
       setBaselineVersion((v) => v + 1);
       setServerChanged(false);
+      setJustSaved({ before: savesToUndo[0]?.id });
     } catch (error) {
       // The logo lands in storage before the row update. If the update then
       // fails, drop the object rather than leaving it orphaned in the bucket.
@@ -1247,7 +1252,6 @@ export default function ClubSettingsPage() {
     if (!isOwner || !clubId || !clubUUID || !currentLogoUrl || savingRef.current) return;
     const ownerScope = settingsScope;
     const ownerClubUUID = clubUUID;
-    const replacedLogoUrl = currentLogoUrl;
     const isCurrent = () => isMountedRef.current && activeSettingsScopeRef.current === ownerScope;
     savingRef.current = true;
     setSaving(true);
@@ -1261,20 +1265,36 @@ export default function ClubSettingsPage() {
       if (!updated || updated.length === 0) {
         throw new Error('Logo was not removed - you may no longer own this club.');
       }
-      const stale = clubAssetPathFromPublicUrl(replacedLogoUrl);
-      if (stale) {
-        await supabase.storage
-          .from('club-assets')
-          .remove([stale])
-          .catch(() => undefined);
-      }
       masterBus.emit('CLUB_UPDATED', { clubId: ownerClubUUID });
       if (!isCurrent()) return;
       setCurrentLogoUrl(null);
+      setBaselineVersion((v) => v + 1);
       toast.success('Logo removed');
     } catch (e) {
       reportError(e, 'ClubSettingsPage.Failed_to_remove_logo');
       if (isCurrent()) toast.error(e instanceof Error ? e.message : 'Failed to remove logo');
+    } finally {
+      savingRef.current = false;
+      if (isCurrent()) setSaving(false);
+    }
+  };
+
+  /** One tap, no question: it is itself a save, so it can be put back too. */
+  const putBack = async (save: SettingsSave) => {
+    if (!isOwner || !clubUUID || savingRef.current) return;
+    const ownerScope = settingsScope;
+    const isCurrent = () => isMountedRef.current && activeSettingsScopeRef.current === ownerScope;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await putSettingsBack(clubUUID, save);
+      if (!isCurrent()) return;
+      setJustSaved(null);
+      toast.success(`${save.changes.map((c) => c.label).join(', ')} Put Back As Before`);
+      await loadClubSettings(undefined, { silent: true });
+    } catch (e) {
+      reportError(e, 'ClubSettingsPage.Failed_to_put_back');
+      if (isCurrent()) toast.error(safeErrorMessage(e, 'That Change Could Not Be Put Back'));
     } finally {
       savingRef.current = false;
       if (isCurrent()) setSaving(false);
@@ -1568,6 +1588,7 @@ export default function ClubSettingsPage() {
         </section>
         <div className="arena-switch arena-ops-keys">
           {canSeeAuditLog && <a href="#settings-history">Activity</a>}
+          {savesToUndo.length > 0 && <a href="#settings-undo">Last Changes</a>}
           {isOwner && <a href="#settings-ownership">Ownership</a>}
           {canManageClubHud && <a href="#settings-two-factor">Two-Factor</a>}
           {isOwner && <a href="#settings-staff-two-factor">Staff Two-Factor</a>}
@@ -1581,6 +1602,7 @@ export default function ClubSettingsPage() {
             Read-Only View. Only The Club Owner Can Change These Settings.
           </p>
         )}
+        <ClubSettingsUndo saves={savesToUndo} busy={saving} onPutBack={putBack} />
         {/* Two-factor for club staff (2026-12-11): owners, co-owners and
             admins turn on an authenticator code here; the staff doors in
             migration 20261211030036 ask for it once their policy row is ON. */}
@@ -2510,6 +2532,36 @@ export default function ClubSettingsPage() {
           </button>
         </div>
       )}
+
+      {/* Just saved: the way back stands where Save stood, until something else is edited. */}
+      {justSaved &&
+        !hasUnsavedChanges &&
+        savesToUndo[0] &&
+        savesToUndo[0].id !== justSaved.before && (
+          <div className="unsaved-bar" role="status">
+            <span className="unsaved-bar__count">Saved</span>
+            <span className="unsaved-bar__fields">
+              {savesToUndo[0].changes.map((c) => c.label).join(', ')}
+            </span>
+            <div className="unsaved-bar__keys arena-switch">
+              <button
+                type="button"
+                className="unsaved-bar__discard"
+                disabled={saving}
+                onClick={() => putBack(savesToUndo[0])}
+              >
+                Put Back
+              </button>
+              <button
+                type="button"
+                className="unsaved-bar__save"
+                onClick={() => setJustSaved(null)}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Live Preview: Unsaved Changes Bar */}
       {hasUnsavedChanges && isOwner && (
