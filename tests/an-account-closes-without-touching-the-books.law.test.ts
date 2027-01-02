@@ -87,8 +87,12 @@ const SETTLEMENT_CHECKS: Array<[string, RegExp]> = [
   ['a pending chip request', /FROM public\.chip_requests r/],
   ['a wallet balance', /FROM public\.wallets w/],
   ['an issued ticket', /FROM public\.tournament_tickets t/],
-  ['an agent row', /FROM public\.agents a WHERE a\.user_id = p_user_id/],
-  ['a downline', /cm\.agent_id = p_user_id OR cm\.parent_agent_id = p_user_id/],
+  // 20270102132029: the record of a former agent refuses nothing; what is open on it does.
+  [
+    'what is open on an agent record',
+    /FROM public\.agents a WHERE a\.user_id = p_user_id ORDER BY 1 LOOP\s+v_open := smarter_private\.agent_record_open\(v_club, p_user_id, true\);/,
+  ],
+  ['a downline in force', /smarter_private\.members_in_force_under\(c\.club_id, p_user_id\) > 0/],
   ['an owned club', /FROM public\.clubs c\s+WHERE c\.owner_id = p_user_id/],
   ['an owned union', /FROM public\.unions u WHERE u\.owner_id = p_user_id/],
   ['the platform financial precheck', /public\.fn_ca_gdpr_financial_precheck\(p_user_id\)/],
