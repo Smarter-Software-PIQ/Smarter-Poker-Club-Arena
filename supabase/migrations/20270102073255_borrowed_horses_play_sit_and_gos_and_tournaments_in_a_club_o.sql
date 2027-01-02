@@ -86,9 +86,11 @@ ALTER TABLE smarter_private.club_horse_settings
 ALTER TABLE smarter_private.club_horse_visits
   ALTER COLUMN table_id DROP NOT NULL,
   ADD COLUMN tournament_id uuid,
-  ADD CONSTRAINT club_horse_visits_one_place CHECK ((table_id IS NULL) <> (tournament_id IS NULL)),
+  ADD CONSTRAINT club_horse_visits_one_place CHECK ((table_id IS NULL) <> (tournament_id IS NULL)) NOT VALID,
   DROP CONSTRAINT club_horse_visits_lent_check,
-  ADD CONSTRAINT club_horse_visits_lent_check CHECK (lent > 0 OR (lent = 0 AND tournament_id IS NOT NULL));
+  ADD CONSTRAINT club_horse_visits_lent_check CHECK (lent > 0 OR (lent = 0 AND tournament_id IS NOT NULL)) NOT VALID;
+ALTER TABLE smarter_private.club_horse_visits VALIDATE CONSTRAINT club_horse_visits_one_place;
+ALTER TABLE smarter_private.club_horse_visits VALIDATE CONSTRAINT club_horse_visits_lent_check;
 
 INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
   ('fn_club_horses_arrive_at_events', 'approved', 'Service-only: lends one Horse the whole entry and registers it through fn_register_horse_for_tournament or fn_seat_horse_in_seat_first_game in one transaction (owner 2027-01-02).'),

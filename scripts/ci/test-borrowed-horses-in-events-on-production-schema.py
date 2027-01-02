@@ -34,6 +34,7 @@ MIGRATIONS = ROOT / "supabase/migrations"
 # What the capture may not hold yet, in order, and how to tell.
 NEEDED = [
     ("20270102062114", "to_regprocedure('smarter_private.club_horses_word_broken(uuid)')"),
+    ("20270102063633", "to_regprocedure('public.fn_club_horse_record(uuid,integer)')"),
     ("20270102073255", "to_regprocedure('public.fn_club_horses_arrive_at_events(uuid[])')"),
 ]
 spec = importlib.util.spec_from_file_location("production_schema", HERE / "test-cancel-chain-on-production-schema.py")
