@@ -51,7 +51,6 @@ const soon = startingSoonItem({
   buyIn: 9,
   buyInFee: 2,
   registered: 24,
-  isRegistered: false,
 });
 
 const overlay = overlayItem({
@@ -230,7 +229,6 @@ describe('the separator cannot be typed by an operator', () => {
       buyIn: 4,
       buyInFee: 1,
       registered: 8,
-      isRegistered: false,
     });
     const { rail } = mount([soon, second]);
     const copy = rail.querySelector('.mtt-ticker__msg') as HTMLElement;
@@ -255,7 +253,6 @@ describe('the clock is its own element', () => {
       buyIn: 4,
       buyInFee: 1,
       registered: 8,
-      isRegistered: false,
     });
     const { rail } = mount([closing]);
     expect(rail.querySelector('.mtt-ticker__clock--urgent')).toBeTruthy();

@@ -71,7 +71,6 @@ const NOT_A_TOURNAMENT_LIST: Record<string, string> = {
   'src/utils/scheduleTimeZone.ts': 'sorts clock strings of one recurring schedule',
   'src/components/tournament/RecurringSchedules.tsx':
     'sorts the weekday numbers of one recurring schedule',
-  'src/lib/startingSoonNudge.ts': 'picks the single soonest event for one nudge; not a list',
   'src/utils/overlayAnnouncements.ts':
     'ranks overlay announcements by the size of the overlay, which is what that strip announces',
 };
