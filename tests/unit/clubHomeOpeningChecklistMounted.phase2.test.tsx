@@ -51,6 +51,8 @@ const h = vi.hoisted(() => ({
   horses: null as unknown,
   horsesCalls: 0,
   stepsCalls: 0,
+  players: null as unknown,
+  playersCalls: 0,
 }));
 
 vi.mock('../../src/lib/supabase', () => ({
@@ -185,6 +187,8 @@ beforeEach(() => {
   h.marked = true;
   h.steps = null;
   h.stepsCalls = 0;
+  h.players = null;
+  h.playersCalls = 0;
   h.horses = null;
   h.horsesCalls = 0;
   h.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
@@ -193,6 +197,10 @@ beforeEach(() => {
     if (name === 'fn_club_first_steps') {
       h.stepsCalls += 1;
       return Promise.resolve({ data: h.steps, error: null });
+    }
+    if (name === 'fn_club_first_players') {
+      h.playersCalls += 1;
+      return Promise.resolve({ data: h.players, error: null });
     }
     if (name === 'fn_club_horses_state') {
       h.horsesCalls += 1;
@@ -547,6 +555,18 @@ describe('the owner strips on the lobby', () => {
     await mountLobby();
     expect(h.stepsCalls).toBe(0);
     expect(screen.queryByText('Get Your Club Playing')).toBeNull();
+  });
+
+  it('asks how the invites are going only while a step is left, and prints the answer', async () => {
+    h.steps = { ...NONE_DONE, invited: true };
+    h.players = { clubId: 'club-a', opened: 9, joined: 2, played: 1 };
+    await mountLobby();
+    expect(screen.getByText('Invite Links Opened 9 Times. 2 Joined. 1 Has Played.')).toBeTruthy();
+    cleanup();
+    h.playersCalls = 0;
+    h.steps = { clubId: 'club-a', invited: true, chipsSent: true, gamePlayed: true };
+    await mountLobby();
+    expect(h.playersCalls).toBe(0);
   });
 
   const MAY_HAVE_HORSES = {

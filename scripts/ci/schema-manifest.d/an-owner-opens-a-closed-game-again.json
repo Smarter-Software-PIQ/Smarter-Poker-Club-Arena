@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270102064222: an owner opens a game he closed again, with the settings it had.",
+  "tables": [],
+  "functions": ["fn_open_game_again"]
+}

@@ -374,6 +374,24 @@ export const MembershipService = {
   },
 
   /**
+   * Bring back a player club staff removed: the same membership row, with the role, agent,
+   * nickname, notes and status he had. The server refuses a player who left by himself.
+   */
+  async bringBackMember(clubId: string, userId: string): Promise<void> {
+    const resolvedId = await resolveClubUUID(clubId);
+    const { data, error } = await supabase.rpc('fn_bring_back_club_member', {
+      p_club_id: resolvedId,
+      p_user_id: userId,
+    });
+    if (error) throw error;
+    const result = data as { success?: boolean; error?: string } | null;
+    if (result?.success !== true) {
+      throw new Error(result?.error || 'This Player Could Not Be Brought Back');
+    }
+    masterBus.emit('CLUB_UPDATED', { clubId: resolvedId });
+  },
+
+  /**
    * Get members eligible for promotion to agent
    */
   async getEligibleForPromotion(clubId: string): Promise<ClubMembership[]> {

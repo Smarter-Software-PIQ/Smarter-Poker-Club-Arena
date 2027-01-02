@@ -99,7 +99,7 @@ import { nlhNutStatus, scoreHoldem } from './HorseEval.js';
 import { holdemDecisionTimestampOf } from './HorseHoldemSharedAggressorWidth.js';
 import { horseOptionActsInMode } from './HorseOptionModeEvidence.js';
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
-import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
+import { actsAfterOnLaterStreets, seatRing } from './HorseSeatRoles.js';
 import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 
@@ -122,6 +122,10 @@ const RANK_VALUE: Readonly<Record<CardRank, number>> = {
 export const HOLDEM_PREMIUM_VARIANTS: ReadonlySet<string> = new Set(['nlh']);
 /** A 3-bet is "huge" (Dan) once it at least 2.5x's the level it raised. */
 export const BIG_RERAISE_MULTIPLE = 2.5;
+/** Under shared discipline, OOP easily dominated offsuit broadways fold to >= 2.0x 3-bets. */
+export const OOP_DOMINATED_THREE_BET_MIN_MULTIPLE = 2.0;
+/** Multiway (>= 3 active non-folded players) 3-bet pot stack floor (>= 90 bb) suppressing non-AA/KK call -> 4-bet overrides. */
+export const PREMIUM_MULTIWAY_THREE_BET_FLAT_MIN_EFF_BB = 90;
 /** At or under this effective depth, preflop is push/fold: left to the brain. */
 export const PUSH_FOLD_EFFECTIVE_BB = 20;
 /** Rule 2's standard 4-bet: 2.3x the 3-bet plus one per caller. */
@@ -387,6 +391,51 @@ function isStrongBroadwayProtectedIpVsWide3Bet(h: HoleShape): boolean {
   return (h.hi === 14 && h.lo >= 11) || (h.hi === 13 && h.lo >= 12);
 }
 
+/**
+ * Easily dominated offsuit hands (`KJo`, `QJo`, `JTo`, `KTo`, `QTo`, `ATo`, and weaker offsuit
+ * unpaired holdings below `AJo`/`KQo`) that fold OOP against `2.0x-2.49x` 3-bets under shared
+ * discipline. Excludes `AKo`, `AQo`, `AJo`, and `KQo`.
+ */
+export function isEasilyDominatedOffsuitOopVsTwoXThreeBet(h: HoleShape): boolean {
+  if (h.pair || h.suited) return false;
+  if (h.hi === 14 && h.lo >= 11) return false; // AKo, AQo, AJo
+  if (h.hi === 13 && h.lo === 12) return false; // KQo
+  return true;
+}
+
+/**
+ * True when Hero holds at most one pair of their own (`made.cat <= 2`, or `made.cat === 3`
+ * on a paired board where the second pair comes strictly from the board pair: Hero holds a
+ * pocket overpair/underpair not matching any board rank, or hits at most one board rank
+ * without making trips/full house). Genuine two-pair using both distinct hole ranks
+ * (`AK` on `Ah Ks 6c` or `Ah Ks 6c 6d`) returns `false`.
+ */
+export function isBareOnePairOrBoardPairedOnePair(cards: Card[], board: Card[]): boolean {
+  if (!Array.isArray(cards) || cards.length < 2 || board.length < 3) return false;
+  const made = nlhNutStatus(cards, board, false);
+  if (made.cat <= 2) return true;
+  if (made.cat !== 3) return false;
+  const boardRankCounts = new Map<number, number>();
+  let pairedBoard = false;
+  for (const c of board) {
+    const r = rv(c);
+    if (r > 0) {
+      const next = (boardRankCounts.get(r) ?? 0) + 1;
+      boardRankCounts.set(r, next);
+      if (next >= 2) pairedBoard = true;
+    }
+  }
+  if (!pairedBoard) return false;
+  const c0 = rv(cards[0]);
+  const c1 = rv(cards[1]);
+  if (c0 === c1) {
+    return (boardRankCounts.get(c0) ?? 0) === 0;
+  }
+  const hits0 = (boardRankCounts.get(c0) ?? 0) === 1;
+  const hits1 = (boardRankCounts.get(c1) ?? 0) === 1;
+  return !(hits0 && hits1);
+}
+
 function isSharedPremiumDisciplineActive(i: HoldemPremiumInput): boolean {
   if (i.sharedDisciplineActive === true) return true;
   if (i.sharedDisciplineActive === false) return false;
@@ -423,6 +472,58 @@ function isHeroInPositionAgainstSeat(i: HoldemPremiumInput, opponentSeat: number
   if (oppPostedBlind && !heroPostedBlind) return true;
   if (heroPostedBlind && !oppPostedBlind) return false;
   if (heroFirstIdx >= 0 && oppFirstIdx >= 0) return heroFirstIdx > oppFirstIdx;
+  return false;
+}
+
+function isHeroOutOfPositionAgainstSeat(
+  i: HoldemPremiumInput,
+  opponentSeat: number | null
+): boolean {
+  if (opponentSeat === null || opponentSeat === i.hero.seat) return false;
+  if (typeof i.dealerSeat === 'number' && Number.isFinite(i.dealerSeat) && i.players.length >= 2) {
+    return actsAfterOnLaterStreets(
+      { dealerSeat: i.dealerSeat, players: i.players },
+      opponentSeat,
+      i.hero.seat
+    );
+  }
+  let oppPostedBlind = false;
+  let heroPostedBlind = false;
+  let heroFirstIdx = -1;
+  let oppFirstIdx = -1;
+  const hist = i.actionHistory ?? [];
+  for (let k = 0; k < hist.length; k++) {
+    const a = hist[k]!;
+    if (a.stage !== 'preflop') continue;
+    const act = String(a.action);
+    if (act === 'sb' || act === 'bb') {
+      if (a.seat === opponentSeat) oppPostedBlind = true;
+      if (a.seat === i.hero.seat) heroPostedBlind = true;
+      continue;
+    }
+    if (a.seat === i.hero.seat && heroFirstIdx < 0) heroFirstIdx = k;
+    if (a.seat === opponentSeat && oppFirstIdx < 0) oppFirstIdx = k;
+  }
+  if (heroPostedBlind && !oppPostedBlind) return true;
+  if (oppPostedBlind && !heroPostedBlind) return false;
+  if (heroFirstIdx >= 0 && oppFirstIdx >= 0) return heroFirstIdx < oppFirstIdx;
+  return false;
+}
+
+function isLatePositionThreeBettor(i: HoldemPremiumInput, raiserSeat: number | null): boolean {
+  if (raiserSeat === null || raiserSeat === i.hero.seat) return false;
+  const seatAnchor = i.dealerSeat;
+  if (typeof seatAnchor !== 'number' || !Number.isFinite(seatAnchor) || i.players.length < 2) {
+    return false;
+  }
+  const seats = [...new Set(i.players.map((p) => p.seat))].sort((a, b) => a - b);
+  if (seats.length < 2) return false;
+  const ring = seatRing(seatAnchor, seats);
+  const idx = ring.indexOf(raiserSeat);
+  if (idx < 0) return false;
+  if (idx === 0) return true; // SB (or 2-handed BTN/SB)
+  if (ring.length === 3) return idx === 2; // 3-handed BTN
+  if (ring.length >= 4) return idx >= ring.length - 2; // CO or BTN
   return false;
 }
 
@@ -596,14 +697,7 @@ function shouldSuppressPostflopPremiumDonk(
     const dangerTexture =
       maxBoardSuit >= 3 || fourStraight || ((stage === 'turn' || stage === 'river') && pairedBoard);
     if (dangerTexture) {
-      const made = nlhNutStatus(cards, board, false);
-      const c0 = rv(cards[0]);
-      const c1 = rv(cards[1]);
-      const hitsTwoDistinctBoardRanks =
-        c0 !== c1 && (rankCounts.get(c0) ?? 0) >= 1 && (rankCounts.get(c1) ?? 0) >= 1;
-      const isBareOnePairOnly =
-        made.cat <= 2 || (made.cat === 3 && pairedBoard && !hitsTwoDistinctBoardRanks);
-      if (isBareOnePairOnly) {
+      if (isBareOnePairOrBoardPairedOnePair(cards, board)) {
         let hasNutOrSecondNutFlushDraw = false;
         if (board.length < 5 && maxBoardSuit === 3 && flushSuit !== null) {
           let heroBestFlushRank = 0;
@@ -662,8 +756,10 @@ function shouldSuppressPostflopPremiumDonk(
     const handStartEffBB = Math.min(heroStart, maxOppStart) / bb;
     const effDepthBB = Math.max(streetEffBB, streetEffBB >= 110 ? handStartEffBB : streetEffBB);
     if (effDepthBB >= PREMIUM_DEEP_POSTFLOP_ONE_PAIR_OOP_MIN_EFF_BB - 1e-6) {
-      const made = nlhNutStatus(cards, i.board, false);
-      if (made.cat === 2 && isHeroOutOfPositionPostflop(i, liveOpponents)) {
+      if (
+        isBareOnePairOrBoardPairedOnePair(cards, i.board) &&
+        isHeroOutOfPositionPostflop(i, liveOpponents)
+      ) {
         return true;
       }
     }
@@ -1161,13 +1257,21 @@ function preflopVerdict(
     return raised ?? { rule: 'four_bettor_continues', decision: continued };
   }
 
-  // 1. Dominated hands fold to a big 3-bet (or a cash limp-reraise trap even under 2.5x, folding AQo as well).
+  // 1. Dominated hands fold to a big 3-bet (or a cash limp-reraise trap even under 2.5x, folding AQo as well;
+  //    under shared discipline, OOP easily dominated offsuit broadways also fold down to 2.0x 3-bets, while AQo
+  //    facing a late-position BTN/CO/SB 3-bet at reasonable pot odds <= 0.33 is exempted from blanket cold-folding).
   const dominatedVsThisThreeBet = isDominatedVersus3Bet(
     h,
     !read.heroVoluntary || isCashLimpReraiseTrap
   );
+  const effectiveReraiseMultiple =
+    sharedActive &&
+    isEasilyDominatedOffsuitOopVsTwoXThreeBet(h) &&
+    isHeroOutOfPositionAgainstSeat(i, read.lastRaiserSeat)
+      ? OOP_DOMINATED_THREE_BET_MIN_MULTIPLE
+      : BIG_RERAISE_MULTIPLE;
   const qualifiesAsBigOrLimpThreeBet =
-    read.level >= read.previousLevel * BIG_RERAISE_MULTIPLE - 0.005 || isCashLimpReraiseTrap;
+    read.level >= read.previousLevel * effectiveReraiseMultiple - 0.005 || isCashLimpReraiseTrap;
   if (
     i.dominatedFold !== false &&
     !raiserManiac &&
@@ -1182,6 +1286,13 @@ function preflopVerdict(
   ) {
     const pot = Math.max(0, finite(i.pot));
     const potOdds = toCall / (pot + toCall || 1);
+    const isAqoShape = !h.pair && !h.suited && h.hi === 14 && h.lo === 12;
+    const exemptAqoVsLatePosThreeBet =
+      sharedActive &&
+      !isCashLimpReraiseTrap &&
+      isAqoShape &&
+      isLatePositionThreeBettor(i, read.lastRaiserSeat) &&
+      potOdds <= PREMIUM_WIDE_THREE_BET_IP_MAX_POT_ODDS + 1e-9;
     const keepPricedIpCallVsWideThreeBettor =
       sharedActive &&
       !isCashLimpReraiseTrap &&
@@ -1191,7 +1302,11 @@ function preflopVerdict(
       isHeroInPositionAgainstSeat(i, read.lastRaiserSeat) &&
       potOdds <= PREMIUM_WIDE_THREE_BET_IP_MAX_POT_ODDS + 1e-9 &&
       raiserEffBB >= PREMIUM_WIDE_THREE_BET_IP_MIN_EFF_BB - 1e-6;
-    if (!keepPricedIpCallVsWideThreeBettor && potOdds >= TOKEN_CALL_REQUIRED_EQUITY) {
+    if (
+      !exemptAqoVsLatePosThreeBet &&
+      !keepPricedIpCallVsWideThreeBettor &&
+      potOdds >= TOKEN_CALL_REQUIRED_EQUITY
+    ) {
       return { rule: 'dominated_3bet_fold', decision: keepThink(decision, { action: 'fold' }) };
     }
   }
@@ -1345,6 +1460,16 @@ function premiumRaise(
   }
   if (decision.action === 'call' && read.raises >= 2 && isSharedPremiumDisciplineActive(i)) {
     const effBB = effectiveBB(i, read.lastRaiserSeat);
+    const activeNonFoldedPlayers =
+      1 + i.players.filter((p) => p.seat !== i.hero.seat && !p.is_folded).length;
+    const multiwayEffBB = Math.max(effBB, effectiveBB(i, null));
+    if (
+      !isTopPremium(h) &&
+      activeNonFoldedPlayers >= 3 &&
+      multiwayEffBB >= PREMIUM_MULTIWAY_THREE_BET_FLAT_MIN_EFF_BB - 1e-6
+    ) {
+      return null;
+    }
     if (
       isCashLimpReraiseTrap &&
       isQqOrAko(h) &&

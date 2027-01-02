@@ -39,6 +39,7 @@ DECLARE
   v_receipt_lookup_installed boolean;
   v_cashier_portrait_installed boolean;
   v_cashier_listed_installed boolean;
+  v_roster_asks_once_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
   c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
@@ -392,6 +393,12 @@ BEGIN
        AND name = 'remaining_player_lists_and_rankings_name_listed_players'
   ) INTO v_cashier_listed_installed;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20270102075828'
+       AND name = 'a_roster_asks_about_its_viewer_once'
+  ) INTO v_roster_asks_once_installed;
+
   -- 20261211015845: every money and role door asks fn_caller_session_is_live()
   -- first. Its rewritten bodies are accepted only once it is installed.
   SELECT EXISTS (
@@ -561,7 +568,9 @@ BEGIN
       -- Re-pinned 2026-11-15: 20261114163238 (#10832) replaced the body so the
       -- roster leaves out reserved certification identities
       -- (fn_ca_reserved_certification_identity); earlier pin 69233cd46670fbc2989173f6ba9f4328.
-      'hash', 'b072ac22fbf78aac0e13dc8160d17d31'
+      'hash', 'b072ac22fbf78aac0e13dc8160d17d31',
+      -- 20270102075828 asks the same question about the viewer once, not once a row.
+      'asks_once_successor_hash', 'd06563f5c065a7beebc48b12562dad35'
     ),
     jsonb_build_object(
       'signature', 'public.fn_issue_tournament_ticket(uuid,uuid,numeric,text,text)',
@@ -585,7 +594,9 @@ BEGIN
       'replacement_hash', '946866fcc1e0dc2e402acb514dfe86f6',
       'portrait_successor_hash', 'b98c7036c4c17a2d7d79b103eeddc7bf',
       -- 20261230213520 adds only the listed-player predicate.
-      'listed_successor_hash', '10482474e480bb8bed582117f53ae6f4'
+      'listed_successor_hash', '10482474e480bb8bed582117f53ae6f4',
+      -- 20270102075828 asks each question once; the rows and their order are the same.
+      'asks_once_successor_hash', '3c2dd382d946af198dc13f5f939acd20'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_trade_ledger(uuid,integer,integer)',
@@ -959,6 +970,10 @@ BEGIN
     END IF;
     IF v_cashier_listed_installed AND v_item ? 'listed_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'listed_successor_hash');
+      v_item := v_item - 'replacement_hash';
+    END IF;
+    IF v_roster_asks_once_installed AND v_item ? 'asks_once_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'asks_once_successor_hash');
       v_item := v_item - 'replacement_hash';
     END IF;
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN

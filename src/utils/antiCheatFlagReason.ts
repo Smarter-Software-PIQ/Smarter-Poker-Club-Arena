@@ -75,6 +75,8 @@ export function formatIntegrityTypeLabel(type: string | null | undefined): strin
       return 'Collusion Review';
     case 'multi_account_suspicion':
       return 'Multi-Account Review';
+    case 'manual':
+      return 'Manual Review';
     default:
       return type;
   }

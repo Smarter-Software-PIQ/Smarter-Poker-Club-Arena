@@ -40,6 +40,11 @@
       "buckets": ["month"],
       "relative": ["+20 days", "-1 day"],
       "why": "The month keys the counted allowance and the throws are written at the UTC month start itself. The two relative times are when a VIP membership ends; no month is read from them."
+    },
+    "tests/unit/anOwnerReadsHisHorseRecord.pg.test.ts": {
+      "buckets": ["week"],
+      "relative": ["-3 days"],
+      "why": "They are in two different tests with a database each. The week places three visits around Monday midnight. The relative time is a hand from before a Horse was borrowed, which must be left out of the total in whatever week it falls."
     }
   }
 }

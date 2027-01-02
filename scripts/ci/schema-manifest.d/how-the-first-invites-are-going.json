@@ -1,0 +1,6 @@
+{
+  "_owner": "owner-screens -- 20270102064336_an_owner_sees_how_the_first_invites_are_going.sql. Installed by apply-merged-migration.yml on merge.",
+  "tables": [],
+  "functions": ["fn_club_first_players"],
+  "columns": {}
+}

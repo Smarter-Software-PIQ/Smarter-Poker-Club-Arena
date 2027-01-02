@@ -290,9 +290,17 @@
       "kind": "money_past_the_door",
       "why": "Monday milestones, one of them that invoices differ from club data."
     },
+    "smarter_private.club_horse_setting_tells_owner": {
+      "kind": "business",
+      "why": "Tells an owner once that no Horse can sit down because of his own limit or bank, or that Horses were turned off. It claims no fault in any figure."
+    },
     "smarter_private.empty_club_nudge_tick": {
       "kind": "business",
       "why": "Tells an owner once that the club has no players yet, and him where new clubs stall. No money."
+    },
+    "smarter_private.union_membership_notice": {
+      "kind": "business",
+      "why": "Tells a club owner and a union's owner and managers about one application, answer, leave request or departure."
     },
     "smarter_private.weekly_close_receipt": {
       "kind": "report",

@@ -29,9 +29,17 @@
  */
 import {
   HOLDEM_CLASSES,
+  STRENGTH_ORDER,
   holdemClassComboCount,
+  holdemClassVsClassEquity,
+  holdemOpenJamRange,
+  holdemTopRange,
+  isHoldemAllInCallIsoFrameActive,
+  noteAllInCallExactHeadContext,
+  noteAllInCallHeroClass,
   type HoldemClassRange,
 } from './HorseHoldemTournamentAllInCall.js';
+import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import {
   dueHeadKind,
   type DueHeadContext,
@@ -190,12 +198,22 @@ export function exactHeadCentsPerChip(t: ExactHeadContext | null | undefined): n
  * The head the Horse wins by knocking `target` out, in chips. Null: no head (not a live-bounty event, the Horse does
  * not cover him, he carries no head, or a figure is unreadable).
  */
+let lastExactHeadTargetUserId: string | null = null;
+
 export function exactHeadChips(input: {
   readonly tournament: ExactHeadContext | null | undefined;
   readonly targetUserId: string | undefined;
   readonly heroTotalChips: number;
   readonly targetTotalChips: number;
 }): ExactHeadValue | null {
+  if (isHoldemAllInCallIsoFrameActive()) {
+    lastExactHeadTargetUserId = input.targetUserId ?? null;
+    noteAllInCallExactHeadContext({
+      heroTotalChips: input.heroTotalChips,
+      jammerEquityRatio: 1,
+      loneLower: null,
+    });
+  }
   const t = input.tournament;
   const kind = dueHeadKind(t);
   if (!t || kind === null) return null;
@@ -272,6 +290,127 @@ export interface JamByRoleRead {
   readonly lower: number;
 }
 
+function readJammerSharedMemoryScale(userId: string | null, role: JamRole): number {
+  if (!userId) return 1;
+  try {
+    const vpipPrior = 0.26;
+    const pfrPrior = 0.17;
+    const threeBetPrior = 0.075;
+    if (role === 'open') {
+      const pfr = decisionOpponentKnowledge(userId, 'holdem.tournament.preflopRaise', {
+        prior: pfrPrior,
+        atMs: 0,
+      });
+      const vpip = decisionOpponentKnowledge(userId, 'holdem.tournament.vpip', {
+        prior: vpipPrior,
+        atMs: 0,
+      });
+      const hasPfr = Boolean(pfr && pfr.tier !== 'prior' && fin(pfr.p) && pfr.n >= 3);
+      const hasVpip = Boolean(vpip && vpip.tier !== 'prior' && fin(vpip.p) && vpip.n >= 3);
+      if (!hasPfr && !hasVpip) return 1;
+      const pfrRatio = hasPfr ? pfr!.p / pfrPrior : 1;
+      const vpipRatio = hasVpip ? vpip!.p / vpipPrior : 1;
+      const raw =
+        hasPfr && hasVpip ? 0.65 * pfrRatio + 0.35 * vpipRatio : hasPfr ? pfrRatio : vpipRatio;
+      return Math.max(0.42, Math.min(1.8, raw));
+    }
+    const threeBet = decisionOpponentKnowledge(userId, 'holdem.tournament.threeBet', {
+      prior: threeBetPrior,
+      atMs: 0,
+    });
+    const pfr = decisionOpponentKnowledge(userId, 'holdem.tournament.preflopRaise', {
+      prior: pfrPrior,
+      atMs: 0,
+    });
+    const has3b = Boolean(
+      threeBet && threeBet.tier !== 'prior' && fin(threeBet.p) && threeBet.n >= 3
+    );
+    const hasPfr = Boolean(pfr && pfr.tier !== 'prior' && fin(pfr.p) && pfr.n >= 3);
+    if (!has3b && !hasPfr) return 1;
+    const r3 = has3b ? threeBet!.p / threeBetPrior : 1;
+    const rPfr = hasPfr ? pfr!.p / pfrPrior : 1;
+    const raw = has3b && hasPfr ? 0.7 * r3 + 0.3 * rPfr : has3b ? r3 : rPfr;
+    return Math.max(0.4, Math.min(1.8, raw));
+  } catch {
+    return 1;
+  }
+}
+
+function scaledCellEquity(
+  shares: readonly number[],
+  scale: number,
+  heroClass: number
+): number | null {
+  const adjusted = new Float64Array(169);
+  if (scale < 1) {
+    let remaining = Math.max(0.05, scale);
+    let keptMass = 0;
+    for (const idx of STRENGTH_ORDER) {
+      if (remaining <= 0) break;
+      const s = Math.max(0, shares[idx] ?? 0);
+      if (!(s > 0)) continue;
+      const take = Math.min(s, remaining);
+      adjusted[idx] = take;
+      keptMass += take;
+      remaining -= take;
+    }
+    if (!(keptMass > 0)) return null;
+    let eq = 0;
+    for (let v = 0; v < 169; v++) {
+      if (adjusted[v] > 0) {
+        eq += (adjusted[v] / keptMass) * holdemClassVsClassEquity(heroClass, v);
+      }
+    }
+    return eq;
+  }
+  // Loose/maniac jammer (`scale > 1`): estimate base effective combo width from peak per-combo density
+  // and widen into a broader `W_wide = min(0.85, W_base * scale)` prefix of STRENGTH_ORDER so weaker
+  // tail hands are added rather than re-weighting AA/KK/QQ at the top.
+  let peakPerCombo = 0;
+  for (let i = 0; i < 169; i++) {
+    const s = Math.max(0, shares[i] ?? 0);
+    if (!(s > 0)) continue;
+    const perCombo = (s * 1326) / holdemClassComboCount(HOLDEM_CLASSES[i]);
+    if (perCombo > peakPerCombo) peakPerCombo = perCombo;
+  }
+  const estBaseWidth = peakPerCombo > 0 ? Math.max(0.08, Math.min(0.65, 1 / peakPerCombo)) : 0.3;
+  const targetWideWidth = Math.min(0.88, Math.max(estBaseWidth + 0.08, estBaseWidth * scale));
+  const blendAlpha = Math.min(0.65, (scale - 1) * 0.85);
+  let wideCombosLeft = targetWideWidth * 1326;
+  const wideTotalCombos = wideCombosLeft;
+  let totalMass = 0;
+  for (const idx of STRENGTH_ORDER) {
+    const baseS = Math.max(0, shares[idx] ?? 0);
+    const combos = holdemClassComboCount(HOLDEM_CLASSES[idx]);
+    const takeCombos = wideCombosLeft > 0 ? Math.min(combos, wideCombosLeft) : 0;
+    wideCombosLeft -= takeCombos;
+    const wideShare = wideTotalCombos > 0 ? takeCombos / wideTotalCombos : 0;
+    const w = (1 - blendAlpha) * baseS + blendAlpha * wideShare;
+    adjusted[idx] = w;
+    totalMass += w;
+  }
+  if (!(totalMass > 0)) return null;
+  let eq = 0;
+  for (let v = 0; v < 169; v++) {
+    if (adjusted[v] > 0) {
+      eq += (adjusted[v] / totalMass) * holdemClassVsClassEquity(heroClass, v);
+    }
+  }
+  return eq;
+}
+
+function classEquityVsRangeTable(heroClass: number, range: HoldemClassRange): number | null {
+  let num = 0;
+  let den = 0;
+  for (let v = 0; v < 169; v++) {
+    const w = range[v] * holdemClassComboCount(HOLDEM_CLASSES[v]);
+    if (!(w > 0)) continue;
+    num += w * holdemClassVsClassEquity(heroClass, v);
+    den += w;
+  }
+  return den > 0 ? num / den : null;
+}
+
 /** The Horse's class (index in HOLDEM_CLASSES) against the measured jam of a role. Null: nothing measured. */
 export function jamByRoleRead(
   role: JamRole,
@@ -280,13 +419,59 @@ export function jamByRoleRead(
   heroClass: number
 ): JamByRoleRead | null {
   if (!Number.isInteger(heroClass) || heroClass < 0 || heroClass >= 169) return null;
+  if (isHoldemAllInCallIsoFrameActive()) {
+    noteAllInCallHeroClass(heroClass);
+  }
   const key = jamByRoleKey(role, depthBB, behind);
   if (key === null) return null;
   const cell = HOLDEM_TOURNAMENT_JAM_BY_ROLE_CELLS[key];
-  const equity = cell.eq[heroClass];
+  const rawCellEquity = cell.eq[heroClass];
   const se = cell.se[heroClass];
-  if (!fin(equity) || !fin(se) || se < 0 || !(equity > 0) || !(equity < 1)) return null;
-  return { cell: key, equity, se, lower: Math.max(0, equity - JAM_BY_ROLE_EQUITY_SE * se) };
+  if (!fin(rawCellEquity) || !fin(se) || se < 0 || !(rawCellEquity > 0) || !(rawCellEquity < 1))
+    return null;
+
+  if (isHoldemAllInCallIsoFrameActive()) {
+    let baseEquity = rawCellEquity;
+    // When the depth-specific cell had < 20 jams (`key === role`, e.g. deep > 15bb open-jams like Hand c25126dd 20.6bb),
+    // never let the pooled short-stack cell overstate caller equity above the depth-matched equilibrium jam range:
+    if (key === role && depthBB > 12) {
+      const clampedDepth = Math.max(12, Math.min(25, depthBB));
+      const depthEqRange =
+        role === 'open'
+          ? holdemOpenJamRange(Math.max(1, behind), depthBB, 0.125)
+          : role === 'rejam'
+            ? holdemTopRange(0.14 - ((clampedDepth - 12) / 13) * 0.08)
+            : holdemTopRange(0.05 - ((clampedDepth - 12) / 13) * 0.015);
+      const depthEq = classEquityVsRangeTable(heroClass, depthEqRange);
+      if (depthEq !== null && fin(depthEq) && depthEq > 0 && depthEq < baseEquity) {
+        baseEquity = depthEq;
+      }
+    }
+    let equity = baseEquity;
+    const scale = readJammerSharedMemoryScale(lastExactHeadTargetUserId, role);
+    if (Math.abs(scale - 1) > 0.03) {
+      const shifted = scaledCellEquity(cell.shares, scale, heroClass);
+      if (shifted !== null && fin(shifted) && shifted > 0 && shifted < 1) {
+        equity =
+          baseEquity < rawCellEquity
+            ? Math.max(0.01, Math.min(0.99, shifted * (baseEquity / rawCellEquity)))
+            : shifted;
+      }
+    }
+    const lowerVal = Math.max(0, equity - JAM_BY_ROLE_EQUITY_SE * se);
+    noteAllInCallExactHeadContext({
+      jammerEquityRatio: equity / Math.max(1e-6, rawCellEquity),
+      loneLower: lowerVal,
+    });
+    return { cell: key, equity, se, lower: lowerVal };
+  }
+
+  return {
+    cell: key,
+    equity: rawCellEquity,
+    se,
+    lower: Math.max(0, rawCellEquity - JAM_BY_ROLE_EQUITY_SE * se),
+  };
 }
 
 const rangeCache = new Map<string, HoldemClassRange>();

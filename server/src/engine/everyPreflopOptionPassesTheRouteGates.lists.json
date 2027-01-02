@@ -45,7 +45,6 @@
     "omahaFlopFacingBetEv": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaMathCore": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaOpponentAveragesComeFromPeople": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
-    "omahaOpponentLifetimeHud": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaRiverFacingBetPriorIsPeopleMeasured": "grouped by its name, not read: it acts in Omaha; the grid deals two cards",
     "omahaTournamentCommitZoneReraisePriceStandsAsideInPlo5": "built 2026-12-27: it closes the PLO5 side of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced in five-card Omaha tournaments; the grid deals two cards",
     "omahaTournamentCommitZoneReraisePriceStandsAsideInPlo6": "built 2026-12-27: it closes the PLO6 side of omahaTournamentOwnRaiseReraisedInTheCommitZoneIsPriced in six-card Omaha tournaments; the grid deals two cards",

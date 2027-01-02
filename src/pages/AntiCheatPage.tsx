@@ -740,7 +740,9 @@ export default function AntiCheatPage() {
         throw new Error(
           outcome.reason === 'flag_not_in_this_club'
             ? 'That flag does not belong to this club.'
-            : 'The review could not be recorded.'
+            : outcome.reason === 'your_own_flag'
+              ? 'This Flag Is About You. Another Reviewer Has To Decide It.'
+              : 'The review could not be recorded.'
         );
       }
 

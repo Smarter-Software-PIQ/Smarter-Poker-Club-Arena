@@ -125,7 +125,7 @@ January 1 had about a quarter fewer tables, so the same load is compared too, by
 | 650 and more       | 11.7% (23 windows)      | 1.9% (3 windows)             |
 
 - The dealing thread was 54% busy over 20 seconds at 9:37 PM with about 80 tables. That is one short reading, not the hour. On December 31 it was 98 to 99%.
-- One cash hand was 46 s late at 7:28 PM, hand 64130586 on the NLH 0.25/0.50 Lightning Games Feeder. Not traced. No other delay since 7:05 PM was over 4.2 s.
+- One cash hand was 46 s late at 7:28 PM, hand 64130586 on the NLH 0.25/0.50 Lightning Games Feeder. The player had disconnected (the turn and river were checked for him), so the heads-up table waited. No other delay since 7:05 PM was over 4.2 s.
 - Not shown: an evening with 127 or more tables on this engine. Three busy windows are few.
 
 ## Splitting cash and tournament tables: designed, not built
@@ -145,6 +145,14 @@ January 1 had about a quarter fewer tables, so the same load is compared too, by
 7. Breaks, drain, freeze, certificate, cutover and rollback cover both processes as one release. Either both are replaced or neither is.
 
 **Before it may ship:** the five freeze rehearsals pass with both processes, each process is killed while the other deals, and a 1,242 player load check is no slower than the single engine.
+
+## January 2, 4:20 AM
+
+- **The waiting Spins pool comes home:** 20270101101659 installed in the 4:00 AM window. `fn_spin_expire_unfilled` and the trigger read back as written. No pool was waiting, and no Spin has ended since, so the trigger has not yet run on a real one.
+- **Updates:** 10:00 PM (d961ffceb5) and 4:00 AM (a2db6293de) both sealed.
+- **Nightly 35K of January 1** finished at 12:52 AM. No table stopped and no operational message went to the owner after 7:05 PM.
+- **Late hands, 10:05 PM to 4:20 AM:** tournaments 11 of 7,218, cash 35 of 6,759. Every cash delay over 5 s was a heads-up table: an opponent left and the next one sat down 30 to 55 s later. The ruler counts that wait as delay.
+- **One player missed an add-on** (3 Chip Turbo, 11:08 PM). His request reached the database after the one minute break had closed. Not charged. Whether his phone's clock was behind or his request was slow is not known.
 
 ## Open
 
