@@ -10,6 +10,13 @@ November 2, 2026). `chip_ledger` explains every one of the 65 balances to the ce
 wallet of every payee who is a player to their own player wallet in the same club, in the same transaction, once per
 run. Chips reserved for another week stay. An agent's wallet is untouched. The notice says "your wallet".
 
+**One person's move never stops the payout.** It is the last step of everybody's Monday. Each move runs in its own
+subtransaction, with the ledger's commit-time checks asked inside it. One that fails is undone alone: those chips stay in
+the agent wallet, everybody else is paid, the run finishes, and one finding names each such person, the chips and the
+reason (`weekly-close:former_agent_wallet`, through `fn_ca_raise_drift_incident`). Nothing tries again by itself. The
+finding carries no club of its own, because that door files nothing about a club outside its own list, which would have
+kept a standalone club's finding from everybody.
+
 The only other door that could credit a former agent's wallet is fixed at its line: a ticket issued from the agent wallet
 and cancelled after the role change is refunded to the player wallet.
 
