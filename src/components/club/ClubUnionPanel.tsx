@@ -180,12 +180,7 @@ export default function ClubUnionPanel({ clubId }: { clubId: string }) {
             <button type="button" disabled={busy} onClick={() => setAsking(false)}>
               {inUnion ? 'Stay In The Union' : 'Not Now'}
             </button>
-            <button
-              type="button"
-              className="club-union__send"
-              disabled={busy}
-              onClick={() => void ask()}
-            >
+            <button type="button" className="active" disabled={busy} onClick={() => void ask()}>
               {busy ? 'Sending' : inUnion ? 'Yes, Ask To Leave' : 'Yes, Ask To Join'}
             </button>
           </>
