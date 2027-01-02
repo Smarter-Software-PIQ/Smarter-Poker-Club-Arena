@@ -5823,8 +5823,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         //     three chests in one hand hold for all three) plus holdDealingUntil()
         //     as the wall-clock failsafe. See ServerTableEngineBase's note on why
         //     a deadline alone is wrong here.
-      } catch {
-        /* the reveal broadcast is cosmetic — never block the payout path */
+      } catch (error) {
+        // Never blocks the payout path; the table did not see its knockout.
+        reportError(error, 'Tournament.bounty_reveal_broadcast_failed');
       }
 
       console.log(
@@ -6139,8 +6140,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         tableId,
         Math.max(this.bountyGateFailsafeHolds.get(tableId) ?? 0, deadlineMs)
       );
-    } catch {
-      /* the hold is presentation; never let it break the payout path */
+    } catch (error) {
+      reportError(error, 'Tournament.bounty_reveal_hold_failed');
     }
   }
 
@@ -6171,8 +6172,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         this.bountyGateFailsafeHolds.delete(tableId);
         engine.releaseDealingHold(failsafe);
       }
-    } catch {
-      /* nothing to release */
+    } catch (error) {
+      // The table now waits for the hold's own deadline instead of the reveal's end.
+      reportError(error, 'Tournament.bounty_reveal_release_failed');
     }
   }
 

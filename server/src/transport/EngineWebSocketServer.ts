@@ -1867,8 +1867,9 @@ export class EngineWebSocketServer {
             deviceFingerprint: conn.deviceFingerprint ?? null,
           });
         }
-      } catch {
-        /* engine wiring must never take down the transport */
+      } catch (error) {
+        // The transport stays up. What was lost is this player's own cards and presence.
+        reportError(error, 'EngineWS.resync_after_subscribe');
       }
     } catch (err) {
       if (!isCurrent()) return;
@@ -2211,8 +2212,9 @@ export class EngineWebSocketServer {
     if (!this.onDisconnect) return;
     try {
       this.onDisconnect(tableId, userId);
-    } catch {
-      /* presence wiring must never take down the transport */
+    } catch (error) {
+      // The transport stays up. A lost disconnect leaves the seat on the connected clock.
+      reportError(error, 'EngineWS.disconnect_presence');
     }
   }
 

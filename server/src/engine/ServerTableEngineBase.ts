@@ -6311,8 +6311,8 @@ export abstract class ServerTableEngineBase {
              client: someone opening it sees seats and stacks, not a spinner. */
           try {
             await this.broadcastCurrentState();
-          } catch {
-            /* an idle publish must never stall this loop */
+          } catch (error) {
+            reportError(error, 'ServerTableEngine.' + this.tableId + '.idle_broadcast_failed');
           }
           if (!this.lifecycleCanMutate()) return;
           /* A pass that re-read the row and the roster is as much progress as
@@ -6392,8 +6392,8 @@ export abstract class ServerTableEngineBase {
         // when nothing changed.
         try {
           await this.broadcastCurrentState();
-        } catch {
-          /* idle publish must never stall the wait loop */
+        } catch (error) {
+          reportError(error, 'ServerTableEngine.' + this.tableId + '.idle_broadcast_failed');
         }
         if (!this.lifecycleCanMutate()) return;
         if (this.seatedPlayers.length >= this.minPlayersToDeal()) break;
@@ -9924,7 +9924,9 @@ export abstract class ServerTableEngineBase {
       const stalled = this.handNotAdvancingSinceMs() !== null;
       if (stalled === this.handNotAdvancingPublished) return;
       this.handNotAdvancingPublished = stalled;
-      void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+      void Promise.resolve(this.broadcastCurrentState()).catch((error) =>
+        reportError(error, 'ServerTableEngine.' + this.tableId + '.pause_broadcast_failed')
+      );
     } catch {
       /* the next tick reads the verdict again */
     }
@@ -13073,7 +13075,9 @@ export abstract class ServerTableEngineBase {
       this.hub &&
       (typeof this.hub.publishLazy === 'function' || typeof this.hub.publish === 'function')
     ) {
-      void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+      void Promise.resolve(this.broadcastCurrentState()).catch((error) =>
+        reportError(error, 'ServerTableEngine.' + this.tableId + '.pause_broadcast_failed')
+      );
     }
   }
 
