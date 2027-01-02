@@ -1211,6 +1211,9 @@ export const rpcFixtures: Record<string, unknown> = {
     enforce: false,
   },
   fn_is_union_operator: true,
+  /* The dashboard's member panel (2027-01-02): staff remove a player and bring him back. */
+  fn_remove_settled_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'departed'),
+  fn_bring_back_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'active'),
   ca_can_oversee_union: true,
   fn_union_online_count: 87,
   fn_can_i_create_a_union: true,
@@ -1306,9 +1309,13 @@ export const fixtures = {
         status: 'active',
         user_id: 'member-06',
         club_id: CLUB_UUID,
-        chip_balance: 920,
+        chip_balance: 0,
         clubs: { name: 'Kings Club' },
       },
+    ],
+    ca_listed_profiles: [
+      { id: 'member-05', username: 'RiverRat', avatar_url: null },
+      { id: 'member-06', username: 'ButtonClicker', avatar_url: null },
     ],
     /* Club Settings, Last Changes (2027-01-02): a name and a rake saved a while ago. */
     audit_trail: [
@@ -1815,3 +1822,11 @@ export const fixtures = {
     ],
   } as Record<string, unknown>,
 };
+
+function standing(userId: string, lifecycle: string) {
+  const rows = fixtures.tables.club_members as Record<string, unknown>[];
+  Object.assign(rows.find((m) => m.user_id === userId)!, {
+    membership_lifecycle_status: lifecycle,
+  });
+  return { success: true };
+}
