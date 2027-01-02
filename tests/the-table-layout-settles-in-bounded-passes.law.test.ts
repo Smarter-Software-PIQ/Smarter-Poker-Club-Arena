@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   LAYOUT_PASS_COSTLY_MS,
+  LAYOUT_PASS_COSTLY_PHONE_MS,
   LAYOUT_PASS_HOLD_MS,
   LAYOUT_PASS_QUIET_MS,
   LAYOUT_PASS_PAUSE_RATIO,
@@ -95,6 +96,15 @@ describe('the table layout settles in a bounded number of passes', () => {
     budget.ran(5_000);
     budget.finished(5_000 + LAYOUT_PASS_COSTLY_MS);
     expect(budget.costly).toBe(false);
+    // Two frames on a phone: a faster pass must not buy it more of them (2027-01-02).
+    expect(LAYOUT_PASS_COSTLY_PHONE_MS).toBeLessThanOrEqual(32);
+    const phone = createLayoutPassBudget(undefined, undefined, undefined, () => 32);
+    phone.ran(0);
+    phone.finished(33);
+    expect(phone.costly).toBe(true);
+    expect(hook).toMatch(
+      /!isDesktopStage\(\) && phonePortrait\(\) \? LAYOUT_PASS_COSTLY_PHONE_MS : LAYOUT_PASS_COSTLY_MS/
+    );
     // It holds nothing by itself: whoever asks still runs at once.
     expect(budget.request(false, 1_900)).toBe(0);
     // The hook only waits while something it needs is still landing.

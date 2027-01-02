@@ -5687,9 +5687,14 @@
   .table-page .seat__avatar[style*='--sp-mobile-art-scale'] .seat__holo {
     mix-blend-mode: normal;
   }
+  /* The badge follows the portrait in the wrap, so it is reached as a sibling.
+     Never ask for an inline style inside :has(): the browser then re-reads every
+     :has() on the page after EVERY style write anywhere, and the placement pass
+     writes hundreds (tests/a-style-write-never-wakes-has.law.test.ts). */
   .table-page
-    .seat__avatar-wrap:has(> .seat__avatar[style*='--sp-mobile-art-scale'])
-    .seat__sitout-badge {
+    .seat__avatar-wrap
+    > .seat__avatar[style*='--sp-mobile-art-scale']
+    ~ .seat__sitout-badge {
     top: auto;
     bottom: 2px;
     transform: translateX(-50%);
