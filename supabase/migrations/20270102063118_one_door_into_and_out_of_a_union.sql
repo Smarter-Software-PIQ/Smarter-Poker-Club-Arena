@@ -251,7 +251,10 @@ BEGIN
       'hint', 'settle and empty the club, or call with p_force => true');
   END IF;
 
+  -- Names the one membership this door is ending, for the guard that refuses any other way.
+  PERFORM set_config('app.club_leaves_union', v_member::text, true);
   DELETE FROM public.union_clubs WHERE id = v_member;
+  PERFORM set_config('app.club_leaves_union', '', true);
   -- The mirror trigger has cleared it already; a club whose mirror had drifted is cleared here.
   UPDATE public.clubs SET union_id = NULL, club_commission_rate = DEFAULT, updated_at = now()
    WHERE id = p_club AND (union_id = p_union OR union_id IS NULL);
