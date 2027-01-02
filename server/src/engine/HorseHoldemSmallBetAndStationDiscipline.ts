@@ -199,25 +199,37 @@ const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinit
 const round2 = (x: number): number => Math.round(x * 100) / 100;
 const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
 
-function isHoldemCashPostflopScope(
+function isHoldemPostflopScope(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  vi: VariantInfo
-): boolean {
+  vi: VariantInfo,
+  allowBareTournamentMode = false
+): { readonly ok: boolean; readonly isTournament: boolean } {
   const stage = gs.stage;
-  if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') return false;
-  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') return false;
+  if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') {
+    return { ok: false, isTournament: false };
+  }
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') {
+    return { ok: false, isTournament: false };
+  }
   if (vi.isOmaha || vi.isShortDeck || vi.isFixedLimit || gs.bettingStructure === 'fixed_limit') {
-    return false;
+    return { ok: false, isTournament: false };
   }
   const isHiLo = gs.variantRules ? gs.variantRules.splitLow8OrBetter === true : vi.isHiLo === true;
-  if (isHiLo) return false;
+  if (isHiLo) return { ok: false, isTournament: false };
+  const hasTournamentObj = Boolean((gs as { tournament?: unknown }).tournament);
+  const fmtLower = String((gs as { format?: unknown }).format ?? '').toLowerCase();
   const isTournament =
     gs.gameMode === 'tournament' ||
-    Boolean((gs as { tournament?: unknown }).tournament) ||
-    String((gs as { format?: unknown }).format ?? '').toLowerCase() === 'mtt';
-  if (isTournament) return false;
-  if (gs.gameMode !== undefined && gs.gameMode !== 'cash') return false;
+    hasTournamentObj ||
+    ['mtt', 'sng', 'spin', 'hu_sng'].includes(fmtLower);
+  if (isTournament) {
+    if (!hasTournamentObj && !allowBareTournamentMode) {
+      return { ok: false, isTournament: true };
+    }
+  } else if (gs.gameMode !== undefined && gs.gameMode !== 'cash') {
+    return { ok: false, isTournament: false };
+  }
   if (
     (gs.boardCount ?? 1) !== 1 ||
     (gs.communityCards2?.length ?? 0) > 0 ||
@@ -225,14 +237,16 @@ function isHoldemCashPostflopScope(
     gs.bombPot === true ||
     gs.allInOrFold === true
   ) {
-    return false;
+    return { ok: false, isTournament };
   }
   const board = gs.communityCards ?? [];
   const expectedLen = stage === 'flop' ? 3 : stage === 'turn' ? 4 : 5;
-  if (board.length !== expectedLen) return false;
-  if (!Array.isArray(player.cards) || player.cards.length !== 2) return false;
-  if (player.is_folded || player.is_all_in || player.is_sitting_out) return false;
-  return true;
+  if (board.length !== expectedLen) return { ok: false, isTournament };
+  if (!Array.isArray(player.cards) || player.cards.length !== 2) return { ok: false, isTournament };
+  if (player.is_folded || player.is_all_in || player.is_sitting_out) {
+    return { ok: false, isTournament };
+  }
+  return { ok: true, isTournament };
 }
 
 /**
@@ -877,14 +891,19 @@ export function applyHoldemSmallBetAndStationDiscipline(
   gs: HorseGameStateV2,
   vi: VariantInfo,
   opts: HorseDecideOpts,
-  legalize: (d: HorseDecision) => HorseDecision
+  legalize: (d: HorseDecision) => HorseDecision,
+  allowBareTournamentMode = false
 ): HorseDecision {
   const allInRaises = plo6AllInRaises(decision, player, gs);
   if (decision.action !== 'bet' && decision.action !== 'raise' && !allInRaises) return decision;
   if (!isW4cOptionActive(opts)) return decision;
 
   try {
-    if (!isHoldemCashPostflopScope(player, gs, vi)) return decision;
+    const scopeCheck = isHoldemPostflopScope(player, gs, vi, allowBareTournamentMode);
+    if (!scopeCheck.ok) return decision;
+    const isTournament = scopeCheck.isTournament;
+    const modeKey = isTournament ? 'tournament' : 'cash';
+    const statPrefix = isTournament ? 'holdem.tournament' : 'holdem.cash';
 
     const street = gs.stage as 'flop' | 'turn' | 'river';
     const hole = player.cards!;
@@ -906,12 +925,13 @@ export function applyHoldemSmallBetAndStationDiscipline(
 
     const atMs = holdemDecisionTimestampOf(gs.actionHistory, opts.decisionTimeMs);
     const foldPrior =
-      peopleAverageOf('nlh', 'cash', 'full', 'foldToBet') ?? HOLDEM_CASH_DEFAULT_FOLD_PRIOR;
+      peopleAverageOf('nlh', modeKey, 'full', 'foldToBet') ?? HOLDEM_CASH_DEFAULT_FOLD_PRIOR;
     const vpipPrior =
-      peopleAverageOf('nlh', 'cash', 'full', 'vpip') ?? HOLDEM_CASH_DEFAULT_VPIP_PRIOR;
-    const pfrPrior = peopleAverageOf('nlh', 'cash', 'full', 'pfr') ?? HOLDEM_CASH_DEFAULT_PFR_PRIOR;
+      peopleAverageOf('nlh', modeKey, 'full', 'vpip') ?? HOLDEM_CASH_DEFAULT_VPIP_PRIOR;
+    const pfrPrior =
+      peopleAverageOf('nlh', modeKey, 'full', 'pfr') ?? HOLDEM_CASH_DEFAULT_PFR_PRIOR;
     const xrPrior =
-      opponentKnowledgePeoplePrior('holdem.cash.checkRaiseRate') ??
+      opponentKnowledgePeoplePrior(`${statPrefix}.checkRaiseRate`) ??
       HOLDEM_CHECK_RAISE_FALLBACK_PRIOR;
     const mindOn = opts.mind !== false;
 
@@ -944,13 +964,13 @@ export function applyHoldemSmallBetAndStationDiscipline(
         let oppVpip = vpipPrior;
 
         if (mindOn && typeof uid === 'string' && uid.length > 0) {
-          const foldRead = decisionOpponentKnowledge(uid, 'holdem.cash.foldToBet', {
+          const foldRead = decisionOpponentKnowledge(uid, `${statPrefix}.foldToBet`, {
             prior: foldPrior,
             atMs,
           });
           if (foldRead) {
             oppEffFold = foldRead.p;
-            if (foldRead.tier !== 'prior') {
+            if (foldRead.tier !== 'prior' || foldRead.n >= 16) {
               anySharedFoldEvidence = true;
               if (foldRead.p <= HOLDEM_OPEN_STATION_FOLD_TO_BET_MAX) {
                 anyStickyStation = true;
@@ -959,10 +979,10 @@ export function applyHoldemSmallBetAndStationDiscipline(
           }
 
           if (betToPot >= HOLDEM_BIG_BET_MIN_TO_POT) {
-            const bigFoldRead = decisionOpponentKnowledge(uid, 'holdem.cash.foldToBigBet', {
+            const bigFoldRead = decisionOpponentKnowledge(uid, `${statPrefix}.foldToBigBet`, {
               atMs,
             });
-            if (bigFoldRead && bigFoldRead.tier !== 'prior') {
+            if (bigFoldRead && (bigFoldRead.tier !== 'prior' || bigFoldRead.n >= 12)) {
               anySharedFoldEvidence = true;
               oppEffFold = Math.min(oppEffFold, bigFoldRead.p);
               if (bigFoldRead.p <= HOLDEM_OPEN_STATION_FOLD_TO_BIG_BET_MAX) {
@@ -971,7 +991,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
             }
           }
 
-          const vpipRead = decisionOpponentKnowledge(uid, 'holdem.cash.vpip', {
+          const vpipRead = decisionOpponentKnowledge(uid, `${statPrefix}.vpip`, {
             prior: vpipPrior,
             atMs,
           });
@@ -983,7 +1003,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
             vpipRead.tier !== 'prior' &&
             (!foldRead || foldRead.tier === 'prior')
           ) {
-            const pfrRead = decisionOpponentKnowledge(uid, 'holdem.cash.preflopRaise', {
+            const pfrRead = decisionOpponentKnowledge(uid, `${statPrefix}.preflopRaise`, {
               prior: pfrPrior,
               atMs,
             });
@@ -999,7 +1019,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
           // Only uncapped live opponents (`!is_all_in && stack > 0.005`) can raise Hero's small bet.
           const oppUncapped = !opp.is_all_in && fin(opp.stack) && opp.stack > 0.005;
           if (oppUncapped && betToPot <= HOLDEM_SMALL_BET_MAX_TO_POT + 1e-9) {
-            const rvsRead = decisionOpponentKnowledge(uid, 'holdem.cash.raiseVsSmallBet', {
+            const rvsRead = decisionOpponentKnowledge(uid, `${statPrefix}.raiseVsSmallBet`, {
               prior: HOLDEM_SMALL_BET_RAISE_PRIOR,
               atMs,
             });
@@ -1014,7 +1034,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
               !anySmallBetTrapExploiter &&
               opponentCheckedOopToHeroOnStreet(gs, player.seat, opp.seat, street)
             ) {
-              const xrRead = decisionOpponentKnowledge(uid, 'holdem.cash.checkRaiseRate', {
+              const xrRead = decisionOpponentKnowledge(uid, `${statPrefix}.checkRaiseRate`, {
                 atMs,
               });
               if (
@@ -1218,7 +1238,7 @@ export function applyHoldemSmallBetAndStationDiscipline(
         for (const opp of liveOpps) {
           const vRead =
             mindOn && opp.user_id
-              ? decisionOpponentKnowledge(opp.user_id, 'holdem.cash.vpip', {
+              ? decisionOpponentKnowledge(opp.user_id, `${statPrefix}.vpip`, {
                   prior: vpipPrior,
                   atMs,
                 })
@@ -1258,28 +1278,28 @@ export function applyHoldemSmallBetAndStationDiscipline(
     let bettorVpip = vpipPrior;
 
     if (mindOn && bettorId) {
-      const foldRead = decisionOpponentKnowledge(bettorId, 'holdem.cash.foldToBet', {
+      const foldRead = decisionOpponentKnowledge(bettorId, `${statPrefix}.foldToBet`, {
         prior: foldPrior,
         atMs,
       });
       if (
         foldRead &&
-        foldRead.tier !== 'prior' &&
+        (foldRead.tier !== 'prior' || foldRead.n >= 16) &&
         foldRead.p <= HOLDEM_BLUFF_RAISE_STATION_FOLD_MAX
       ) {
         stickyBettor = true;
       }
-      const bigFoldRead = decisionOpponentKnowledge(bettorId, 'holdem.cash.foldToBigBet', {
+      const bigFoldRead = decisionOpponentKnowledge(bettorId, `${statPrefix}.foldToBigBet`, {
         atMs,
       });
       if (
         bigFoldRead &&
-        bigFoldRead.tier !== 'prior' &&
+        (bigFoldRead.tier !== 'prior' || bigFoldRead.n >= 12) &&
         bigFoldRead.p <= HOLDEM_BLUFF_RAISE_STATION_BIG_FOLD_MAX
       ) {
         stickyBettor = true;
       }
-      const vpipRead = decisionOpponentKnowledge(bettorId, 'holdem.cash.vpip', {
+      const vpipRead = decisionOpponentKnowledge(bettorId, `${statPrefix}.vpip`, {
         prior: vpipPrior,
         atMs,
       });
