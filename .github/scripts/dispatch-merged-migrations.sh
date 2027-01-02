@@ -216,8 +216,15 @@ if [ "$(jq -r '.heldForThreeHourlyCutover' <<<"$PLAN")" = true ]; then
   CLEAR_CHICAGO=$(jq -r '.threeHourlyClearChicago' <<<"$PLAN")
   DEFER_AT=$(jq -r '.dispatchAt' <<<"$PLAN")
   HELD_3H="Deferring ordinary migration install until ${CLEAR_CHICAGO} Chicago to protect the ${CYCLE} 3-hourly Backup certificate (${DEFER_AT}). Its ordinary migration(s) ${LIST}are held by this dispatcher run (once, no retry) so the Backup copy still matches production at the ${CYCLE} preparation cutoff. For a production outage that cannot wait, dispatch \`apply-merged-migration\` by hand now; that install makes this cycle's certificate stale and the ${CYCLE} cutover then keeps serving."
+  # SAY WHAT A HELD FILE STOPS (2027-01-01). #15748 was held from 1:30 to
+  # 4:10 PM and nobody was told that every build on top of it was stopped too.
+  NO_BUILD="Until then no engine build that holds ${LIST}can be certified: Backup steps down to a commit below this merge, so an engine fix merged after it cannot make the ${CYCLE} cutover."
+  HELD_3H="${HELD_3H} ${NO_BUILD}"
   say "- **HELD FOR THE THREE-HOURLY ENGINE CUTOVER**: ${HELD_3H}"
   [ "$PHASE" != send ] || gh pr comment "$PR" --repo "$REPO" --body "$HELD_3H" || true
+  # Issue #11599 is the engine cutover log. No line may start like a receipt
+  # (Cycle:, Result:, Sealed SHA:, Serving SHA:) and none may hold a mention.
+  [ "$PHASE" != send ] || gh issue comment 11599 --repo "$REPO" --body "Migration held until ${CLEAR_CHICAGO} Chicago: PR #${PR} merged too late to install before the ${CYCLE} cutover. ${NO_BUILD}" || true
 fi
 if [ "$WAIT" -gt 0 ]; then
   say "- waiting ${WAIT}s, once, until $(jq -r '.dispatchAt' <<<"$PLAN") before sending anything."
