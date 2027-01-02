@@ -139,7 +139,7 @@ export const supabase: any = {
   removeChannel: () => Promise.resolve('ok'),
   removeAllChannels: () => Promise.resolve([]),
   getChannels: () => [],
-  realtime: { setAuth: () => undefined, connect: () => undefined },
+  realtime: { setAuth: () => Promise.resolve(), connect: () => undefined, isConnected: () => true },
   functions: { invoke: () => Promise.resolve({ data: null, error: null }) },
   storage: {
     from: () => ({

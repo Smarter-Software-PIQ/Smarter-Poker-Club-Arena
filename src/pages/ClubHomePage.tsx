@@ -1438,7 +1438,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
   const horsesNews = useClubHorsesNews(
     club &&
       club.is_union !== true &&
-      !club.union_id &&
       !isAutomaticArena &&
       !clubNeedsName &&
       (isOwner || userRole === 'co_owner')

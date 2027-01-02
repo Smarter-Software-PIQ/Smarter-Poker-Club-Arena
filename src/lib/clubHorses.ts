@@ -17,6 +17,12 @@ export interface ClubHorses {
   result: number;
   bank: number;
   waitingFor: 'limit' | 'bank' | 'horse' | null;
+  /** What Horses lost in the last `limitDays` days. Null from a database that still counts since they were turned on. */
+  lostLately: number | null;
+  limitDays: number;
+  /** The most the owner has allowed, for a co-owner who may not raise it. */
+  ownerMaxChips: number | null;
+  mayRaise: boolean;
 }
 
 const figure = (value: unknown): number | null => {
@@ -50,6 +56,10 @@ export function parseClubHorses(data: unknown): ClubHorses | null {
     result,
     bank,
     waitingFor: waiting === 'limit' || waiting === 'bank' || waiting === 'horse' ? waiting : null,
+    lostLately: figure(d.lost_7_days),
+    limitDays: figure(d.limit_days) ?? 7,
+    ownerMaxChips: figure(d.owner_max_chips),
+    mayRaise: d.may_raise !== false,
   };
 }
 
