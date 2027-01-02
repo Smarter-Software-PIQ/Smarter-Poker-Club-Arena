@@ -1,0 +1,55 @@
+/* The guide folds under a chrome ledger row, the way a disclosure does in the
+   arena workspace (smarter-design skill, 2.6). Inks only; the rim is the row's. */
+.arena-workspace .club-horses-guide {
+  margin: 0 0 8px;
+}
+.arena-workspace .club-horses-guide > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 6px 10px;
+  color: #dce5ef;
+  font:
+    700 14px/1.2 'Roboto Condensed',
+    Arial,
+    sans-serif;
+  list-style: none;
+  cursor: pointer;
+}
+.arena-workspace .club-horses-guide > summary::-webkit-details-marker {
+  display: none;
+}
+.arena-workspace .club-horses-guide > summary::after {
+  content: '';
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-right: 2px solid #74dfff;
+  border-bottom: 2px solid #74dfff;
+  transform: rotate(45deg) translateY(-2px);
+}
+.arena-workspace .club-horses-guide[open] > summary::after {
+  transform: rotate(225deg) translate(-2px, -1px);
+}
+.arena-workspace .club-horses-guide > summary:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.arena-workspace .club-horses-guide h4 {
+  margin: 10px 4px 3px;
+  color: #74dfff;
+  font:
+    700 14px/1.2 'Roboto Condensed',
+    Arial,
+    sans-serif;
+}
+.arena-workspace .club-horses-guide p {
+  margin: 0 4px 6px;
+  color: #dce5ef;
+  font:
+    13px/1.45 Arial,
+    sans-serif;
+}

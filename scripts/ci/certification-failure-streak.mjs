@@ -75,6 +75,11 @@ export const SUPERSEDED_STEP = 'A Newer Publish Superseded This Revision';
 // certified nothing. The heads-up certificate runs this step then, and only then.
 export const UNKNOWN_STEP = 'The Certificate Could Not Run And Created Nothing';
 
+// The standalone club certificate at an hour when tournaments are closed: every part
+// that could run passed, and the rest was not tried (2027-01-02). Green, and passed over
+// the same way, so a night never ends a streak that began with a tournament by day.
+export const PARTIAL_STEP = 'Every Part That Can Run At This Hour Passed';
+
 /**
  * Pure decision, exported for the regression test. previous: 'success' | 'failure' | 'none' | 'unknown'.
  * firstFailure: the workflow asked for its first failure to alarm (FIRST_FAILURE_ALERTS=yes). The
@@ -123,7 +128,7 @@ export function certificateConclusion(jobsPayload, jobName) {
   const superseded = steps.some(
     (step) =>
       step &&
-      (step.name === SUPERSEDED_STEP || step.name === UNKNOWN_STEP) &&
+      [SUPERSEDED_STEP, UNKNOWN_STEP, PARTIAL_STEP].includes(step.name) &&
       (step.conclusion === PASSED || FAILED.has(step.conclusion))
   );
   if (superseded) return null;

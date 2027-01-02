@@ -17,13 +17,7 @@
 //                club carries it, and it is taken off again
 import { randomUUID } from 'node:crypto';
 import { readMidwayCashKinds, runMidwayTournaments } from './standalone-club-midway-case.mjs';
-import {
-  ENTRY_CENTS,
-  FEE_CENTS,
-  cents,
-  chicagoHour,
-  standaloneTournament,
-} from './standalone-club-case.mjs';
+import { ENTRY_CENTS, FEE_CENTS, cents, standaloneTournament } from './standalone-club-case.mjs';
 
 /** What a player cashes out, then asks for and is refused. Each player is funded 8. */
 export const CASH_OUT = 2;
@@ -103,6 +97,7 @@ export async function runStandaloneOwnerCases({
   publicBase,
   sleep,
   until,
+  open,
   enter,
   playToTheEnd,
 }) {
@@ -255,8 +250,8 @@ export async function runStandaloneOwnerCases({
   }
 
   await part("Midway's tournaments", async () => {
-    // They would start within the hour, and none may start after 11 PM.
-    if (chicagoHour() >= 21) return;
+    // A run after 9 PM used to leave these out without a word and call itself whole.
+    if (!open('hourAhead', "Midway's tournaments")) return;
     await runMidwayTournaments({
       clubId,
       svc,
@@ -268,6 +263,7 @@ export async function runStandaloneOwnerCases({
   });
 
   await part('recurring tournament', async () => {
+    if (!open('timed', 'the recurring tournament')) return;
     const { schedule, start } = standaloneSchedule(clubId);
     const created = await rpc(players.owner.token, 'fn_create_tournament_schedule_request', {
       p_schedule: schedule,

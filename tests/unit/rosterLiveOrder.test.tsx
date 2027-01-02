@@ -206,6 +206,9 @@ describe('readClubLiveSeats', () => {
         {
           id: 'night',
           format_contract: 'mtt-v2',
+          buy_in_amount: 18,
+          buy_in_fee: 2,
+          current_level: 7,
           prize_pool_finalized: true,
           payout_structure: [
             { place: 1, percentage: 70 },
@@ -225,6 +228,8 @@ describe('readClubLiveSeats', () => {
     expect(stackRows).toHaveBeenCalledWith('night', ['one', 'two']);
     expect(summary).toHaveBeenCalledTimes(1);
     expect(seats[0]).toMatchObject({ stack: 45000, average: 18000, left: 12, paid: 2 });
+    // The stored level counts from 0; a card counts from 1.
+    expect(seats[0]).toMatchObject({ entry: 20, level: 8 });
     expect(seats[1]).toMatchObject({ stack: 0, average: 18000, left: 12, paid: 2 });
     const view = render(<PlayerTableButton table={seats[0]} onWatch={vi.fn()} />);
     expect(view.getByRole('button')).toHaveTextContent(

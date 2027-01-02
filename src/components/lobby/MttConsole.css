@@ -495,12 +495,20 @@
   border-radius: 5px !important;
   background: #084abf !important;
 }
+/* useFitText shrinks a label through --fit. A flat size here ignored it, so
+   "Open Through Add-On" ran off both ends of the key (Dan, 2027-01-01). */
+.tournament-details .details-footer .tournament-register-button__face {
+  inset: 2px 6px;
+}
 .tournament-details .details-footer .tournament-register-button__text {
   font:
-    700 19px/1.05 Arial,
+    700 calc(17px * var(--fit, 1)) / 1.05 Arial,
     sans-serif;
   text-transform: uppercase;
   letter-spacing: 0;
+}
+.tournament-details .details-footer .tournament-register-button__text--stacked {
+  font-size: calc(15px * var(--fit, 1));
 }
 
 .arena-format-plaque {

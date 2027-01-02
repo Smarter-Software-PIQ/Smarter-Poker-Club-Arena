@@ -111,6 +111,45 @@ describe('the cash strip', () => {
     view.rerender(<PlayerTableButton table={seat({ sittingOut: false })} onWatch={vi.fn()} />);
     expect(view.queryByText('Sitting Out')).toBeNull();
   });
+  /* Dan, 2027-01-01: "TITLE FIRST LINE, BUY IN 2ND LINE, CURRENT LEVEL 3RD
+     LINE"; no NLH, no table number. */
+  it('prints a tournament title, its buy-in and its level, a line each', () => {
+    const view = render(
+      <PlayerTableButton
+        table={seat({
+          tournament_id: 'ev',
+          is_tournament: true,
+          name: '20 Chip Bounty (NLH) - Table 28',
+          stakes: '150/300',
+          entry: 20,
+          level: 8,
+        })}
+        onWatch={vi.fn()}
+      />
+    );
+    const game = view.container.querySelector('.player-game')!;
+    expect(game.firstChild).toHaveTextContent('20 Chip Bounty');
+    expect([...game.querySelectorAll('.player-term')].map((line) => line.textContent)).toEqual([
+      'Buy-In: 20',
+      'Level 8',
+    ]);
+    expect(game.textContent).not.toMatch(/NLH|Table|150/);
+    view.rerender(
+      <PlayerTableButton
+        table={seat({
+          tournament_id: 'ev',
+          is_tournament: true,
+          name: 'Afternoon Free Buy (NLH) - Table 30',
+          entry: 0,
+          level: 1,
+        })}
+        onWatch={vi.fn()}
+      />
+    );
+    expect(view.container.querySelector('.player-game')).toHaveTextContent(
+      'Afternoon Free BuyBuy-In: Free BuyLevel 1'
+    );
+  });
   it('gives a tournament strip no second row', () => {
     const view = render(
       <PlayerTableButton
