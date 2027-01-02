@@ -1,12 +1,21 @@
-/* Dan, December 15: the complete painted tracker is one action-button high.
-   The inset separates the actions from the bottom-aligned tracker. One static reserve owns felt,
-   actions and dock; only the user's explicit collapse preference changes it. */
+/* One static reserve owns felt, actions and dock; only the user's explicit
+   collapse preference changes it.
+
+   Dan, January 1 2027: "the bottom bar needs to be slightly larger. its hard to
+   read". The table may not pay for that: phone portraits never shrink and the
+   desktop felt keeps its 400px floor. So the open bar grows into the breathing
+   band between the action row and itself (the home-indicator inset, 12px at the
+   least on a phone), up to the 84px bar he approved on an iPhone, and the two
+   rendered pixels of --sp-tdock-gap always remain. A desktop has no such band:
+   there the bar keeps its height and its type is larger instead. */
 .table-page--tournament {
   --sp-tdock-safe: var(--sp-bar-inset, env(safe-area-inset-bottom, 0px));
   --sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe));
   --sp-tdock-collapsed: 44px;
   --sp-tdock-now: var(--sp-tdock-expanded);
   --sp-tdock-reserve: var(--sp-tdock-now);
+  --sp-tdock-grow: min(24px, var(--sp-tdock-safe));
+  --sp-tdock-bar: calc(var(--sp-tdock-now) - var(--sp-tdock-safe) + var(--sp-tdock-grow));
 }
 /* The existing viewport-only desktop scale preserves two rendered pixels. */
 .table-page--tournament,
@@ -19,6 +28,7 @@
 }
 .table-page--tournament[data-tdock='collapsed'] {
   --sp-tdock-now: calc(var(--sp-tdock-collapsed) + var(--sp-tdock-safe));
+  --sp-tdock-grow: 0px;
 }
 .table-page--tournament[data-tdock='closed'] {
   --sp-tdock-now: 0px;
@@ -94,34 +104,25 @@
   outline-offset: -3px;
 }
 .tournament-dock {
-  --cobalt-cap: 10px;
-  --dock-inset-y: 3px;
-  --dock-heading-h: clamp(12px, calc(var(--sp-action-btn-h, 70px) * 0.22), 16px);
-  --dock-natural-footer-h: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.15), 12px);
-  --dock-footer-h: var(--dock-natural-footer-h);
-  --dock-label-size: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.18), 13px);
-  --dock-number-size: min(
-    clamp(16px, calc(var(--sp-action-btn-h, 70px) * 0.33), 23px),
-    max(
-      11px,
-      calc(
-        var(--sp-action-btn-h, 70px) - 2 * var(--dock-inset-y) - var(--dock-heading-h) -
-          var(--dock-footer-h) - var(--dock-label-size)
-      )
-    )
-  );
+  /* One design pixel of the approved 84px bar. Every size below is in it. */
+  /* A slim window with tall buttons runs out of width first. */
+  --dock-u: min(calc(var(--sp-tdock-bar, 70px) / 84), calc((100vw - 12px) / 386));
+  --dock-text: min(var(--sp-desktop-user-text-mult, 1), 1.12);
+  --dock-num: 'Saira Condensed', 'Roboto Condensed', sans-serif;
   position: fixed;
   isolation: isolate;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 101;
+  z-index: 103;
   width: min(calc(100% - 12px), 760px);
-  height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px));
+  height: var(--sp-tdock-bar, 70px);
   margin: 0 auto;
-  padding: calc(var(--dock-inset-y) + var(--dock-heading-h)) calc(var(--cobalt-cap) + 4px)
-    var(--dock-inset-y);
+  padding: calc(12 * var(--dock-u)) calc(12 * var(--dock-u)) calc(11 * var(--dock-u));
   box-sizing: border-box;
+  /* The desktop bar has room for two more figures; its own width decides, not the
+     window, so a scaled stage and a phone table each get the right one. */
+  container-type: inline-size;
   color: var(--cobalt-text);
   background: transparent;
   border: 0;
@@ -132,11 +133,16 @@
   -webkit-tap-highlight-color: transparent;
   line-height: 1;
 }
+/* The silver frame is painted at both shapes it is drawn in, so nothing is
+   sliced and no seam can show when a phone scales the table. */
 .tournament-dock__art {
-  display: contents;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/assets/club-buttons/tournament-ladder-v1/bar.webp') center / 100% 100% no-repeat;
+  pointer-events: none;
 }
-/* The whole dashboard is the accessible collapse hit target. The data remains
-   separate DOM, while the button label sits in the shallow blue heading. */
+/* The whole bar is the accessible collapse hit target; the keys sit above it. */
 .tournament-dock__line {
   position: absolute;
   inset: 0;
@@ -148,17 +154,6 @@
   font: inherit;
   border: 0;
   background: transparent;
-}
-.tournament-dock__line::before {
-  content: '';
-  position: absolute;
-  top: var(--dock-inset-y);
-  left: var(--cobalt-cap);
-  right: var(--cobalt-cap);
-  height: var(--dock-heading-h);
-  background: var(--cobalt-header);
-  border-bottom: 1px solid var(--cobalt-line);
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
 }
 .tournament-dock__line--toggle {
   appearance: none;
@@ -173,34 +168,18 @@
 }
 .tournament-dock__status {
   position: absolute;
-  top: var(--dock-inset-y);
-  left: 64px;
-  right: 28px;
-  height: var(--dock-heading-h);
-  display: block;
-  line-height: var(--dock-heading-h);
+  inset: 0 30px 0 14px;
+  line-height: var(--sp-tdock-collapsed, 44px);
   text-align: center;
-  font-size: var(--dock-label-size);
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--cobalt-accent);
+  color: var(--cobalt-text);
 }
-.tournament-dock[data-bubble-state='itm'] .tournament-dock__status {
-  color: var(--sd-green, #4dc660);
-}
-.tournament-dock[data-bubble-state='bubble'] .tournament-dock__status {
-  color: var(--sd-red, #ff8a93);
-}
-.tournament-dock[data-syncing='true'] .tournament-dock__status {
-  color: var(--sd-ice, #86daff);
-}
-.tournament-dock[data-hand-for-hand='true'] .tournament-dock__status {
-  color: var(--sd-ice-strong, #74dfff);
-}
-.tournament-dock[data-break-wait='true'] .tournament-dock__status {
-  color: var(--sd-ice-strong, #74dfff);
+.tournament-dock[data-closable='true'] .tournament-dock__status {
+  right: 58px;
 }
 .tournament-dock__sr-live {
   position: absolute;
@@ -213,18 +192,15 @@
   white-space: nowrap;
   border: 0;
 }
-.tournament-dock[data-closable='true'] .tournament-dock__status {
-  right: 58px;
-}
 .tournament-dock__chevron {
   position: absolute;
-  top: var(--dock-inset-y);
+  top: 0;
   right: 14px;
-  height: var(--dock-heading-h);
+  height: 100%;
   display: grid;
   place-items: center;
   font-size: 11px;
-  color: var(--cobalt-accent);
+  color: #c4e8ff;
 }
 /* Keep the collapse chevron strictly outside the 44px close button hit box so
    tapping the chevron always toggles collapse rather than closing the dock. */
@@ -236,150 +212,153 @@
   height: 100%;
   min-height: 0;
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
-  grid-template-rows: minmax(0, 1fr) var(--dock-footer-h);
-  column-gap: 5px;
+  display: flex;
+  align-items: center;
   box-sizing: border-box;
   pointer-events: none;
 }
-.tournament-dock__primary {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  min-height: 0;
-  min-width: 0;
-  align-items: center;
-}
-.tournament-dock__stakes,
 .tournament-dock__seg {
+  flex: 1 1 0;
   min-width: 0;
-  min-height: 0;
+  height: calc(50 * var(--dock-u));
+  padding: 0 calc(2 * var(--dock-u));
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
-  padding: 0 3px;
-  box-sizing: border-box;
-}
-.tournament-dock__seg--level {
-  position: absolute;
-  top: calc(-1 * var(--dock-heading-h));
-  left: 3px;
-  height: var(--dock-heading-h);
-  flex-direction: row;
-  gap: 3px;
-  padding: 0;
-}
-.tournament-dock__seg--level .tournament-dock__label,
-.tournament-dock__seg--level .tournament-dock__value {
-  color: var(--cobalt-accent);
-  font-size: var(--dock-label-size);
+  gap: calc(4 * var(--dock-u));
+  border-right: 1px solid #000610;
+  box-shadow: 1px 0 0 rgb(150 200 240 / 28%);
 }
 .tournament-dock__seg--clock {
-  height: 100%;
-  border-left: 1px solid var(--cobalt-line);
+  flex: none;
+  min-width: calc(50 * var(--dock-u));
+  padding-left: 0;
 }
-.tournament-dock__seg--clock > .tournament-dock__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.tournament-dock__value {
+  max-width: 100%;
+  height: max(18px, calc(26 * var(--dock-u)));
+  line-height: max(18px, calc(26 * var(--dock-u)));
   white-space: nowrap;
+  font-family: var(--dock-num);
+  font-size: max(15px, calc(25 * var(--dock-u) * var(--dock-text)));
+  font-weight: 600;
+  color: var(--cobalt-text);
+  text-shadow:
+    0 1px 0 rgb(110 136 162 / 55%),
+    0 2px 4px rgb(0 0 0 / 85%);
 }
-.tournament-dock__seg--blinds {
-  width: 100%;
-  padding: 0;
-}
-.tournament-dock__seg--blinds .tournament-dock__label {
-  order: 1;
-}
-.tournament-dock__seg--blinds .tournament-dock__value {
-  font-size: min(var(--dock-number-size), 20px);
-}
-.tournament-dock__seg--break {
-  color: var(--cobalt-accent);
-}
-.tournament-dock__standings {
-  display: flex;
-  align-items: center;
-  min-height: 0;
-  min-width: 0;
-  border-left: 1px solid var(--cobalt-line);
-}
-.tournament-dock__standings > .tournament-dock__seg {
-  flex: 1 1 0;
-  height: 100%;
-  border-left: 1px solid var(--cobalt-line);
-  gap: 0;
-}
-.tournament-dock__standings > .tournament-dock__seg:first-child {
-  border-left: 0;
-}
-.tournament-dock__standings > .tournament-dock__seg--satellite {
-  flex-grow: 2.4;
+.tournament-dock__value--clock[data-word-clock='true'] {
+  font-size: calc(19 * var(--dock-u));
+  letter-spacing: -0.02em;
 }
 .tournament-dock__label {
   max-width: 100%;
   white-space: nowrap;
-  font-size: var(--dock-label-size);
-  color: var(--cobalt-accent);
-  font-weight: 600;
-}
-.tournament-dock__value {
-  max-width: 100%;
-  white-space: nowrap;
-  font-size: var(--dock-number-size);
-  font-weight: 800;
-  color: var(--cobalt-text);
-}
-.tournament-dock__value--clock {
-  font-size: var(
-    --dock-clock-size,
-    min(
-      clamp(16px, calc(var(--sp-action-btn-h, 70px) * 0.36), 40px),
-      max(
-        14px,
-        calc(
-          var(--sp-action-btn-h, 70px) - 2 * var(--dock-inset-y) - var(--dock-heading-h) -
-            var(--dock-footer-h)
-        )
-      )
-    )
-  );
-  letter-spacing: -0.02em;
-}
-.tournament-dock__seg--satellite .tournament-dock__value {
-  font-size: 12px;
-  white-space: normal;
-}
-.tournament-dock__sublabel {
-  color: var(--cobalt-muted);
+  font-size: max(10px, calc(14 * var(--dock-u)));
   font-weight: 500;
+  color: #c4e8ff;
 }
-.tournament-dock__footer {
-  grid-column: 1 / -1;
+.tournament-dock__notice {
+  font-weight: 600;
+  color: var(--sd-ice-strong, #74dfff);
+}
+.tournament-dock[data-bubble-state='bubble'] .tournament-dock__notice {
+  color: var(--sd-red, #ff8a93);
+}
+.tournament-dock__only-wide {
+  display: none;
+}
+@container (min-width: 600px) {
+  /* No band to grow into here, so the figures take the height instead. */
+  .tournament-dock__value {
+    /* The row grows with the player's Text Size, which is what makes the
+       figures measure themselves again. */
+    height: calc(27 * var(--dock-u) * var(--dock-text));
+    line-height: calc(27 * var(--dock-u) * var(--dock-text));
+    font-size: calc(28 * var(--dock-u) * var(--dock-text));
+  }
+  .tournament-dock__label {
+    font-size: calc(15.5 * var(--dock-u));
+  }
+  .tournament-dock__seg {
+    gap: calc(2 * var(--dock-u));
+  }
+  .tournament-dock__key {
+    gap: 0;
+  }
+  .tournament-dock__only-wide {
+    display: flex;
+  }
+  .tournament-dock__only-narrow {
+    display: none;
+  }
+  .tournament-dock__seg--clock {
+    flex: 1 1 0;
+  }
+  .tournament-dock__value--clock[data-word-clock='true'] {
+    font-size: calc(22.5 * var(--dock-u) * var(--dock-text));
+  }
+}
+.tournament-dock__key {
+  position: relative;
+  flex: none;
+  width: calc(106 * var(--dock-u));
+  height: calc(61 * var(--dock-u));
+  margin: 0 0 0 calc(3 * var(--dock-u));
+  padding: 0 calc(9 * var(--dock-u)) calc(5 * var(--dock-u));
+  box-sizing: border-box;
+  border: 0;
+  background: url('/assets/club-buttons/tournament-ladder-v1/key-up.webp') center / 100% 100%
+    no-repeat;
+  color: #fff;
+  font: inherit;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 0;
-  padding-inline: 6px;
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--cobalt-text);
-  background: var(--cobalt-header);
-  border-top: 1px solid var(--cobalt-line);
-  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%);
-  font-size: 10px;
-  font-weight: 600;
-  text-align: center;
+  gap: calc(3 * var(--dock-u));
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
 }
-.tournament-dock__footer-line {
-  display: block;
-  width: 100%;
-  line-height: 1;
-  overflow: hidden;
+.tournament-dock__key:active,
+.tournament-dock__key[aria-expanded='true'] {
+  background-image: url('/assets/club-buttons/tournament-ladder-v1/key-on.webp');
+  padding: calc(2 * var(--dock-u)) calc(9 * var(--dock-u)) 0;
+}
+.tournament-dock__key:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: -2px;
+}
+.tournament-dock__key .tournament-dock__label {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--dock-u));
+  color: #fff;
+  text-shadow: 0 1px 2px #000c2c;
+}
+.tournament-dock__key-chevron {
+  flex: none;
+  width: calc(13 * var(--dock-u));
+  filter: drop-shadow(0 1px 1px #001022);
+}
+.tournament-dock__key[aria-expanded='true'] .tournament-dock__key-chevron {
+  transform: rotate(180deg);
+}
+@container (min-width: 600px) {
+  .tournament-dock__key {
+    width: calc(146 * var(--dock-u));
+    background-image: url('/assets/club-buttons/tournament-ladder-v1/key-wide-up.webp');
+  }
+  .tournament-dock__key:active,
+  .tournament-dock__key[aria-expanded='true'] {
+    background-image: url('/assets/club-buttons/tournament-ladder-v1/key-wide-on.webp');
+  }
+  .tournament-dock__art {
+    background-image: url('/assets/club-buttons/tournament-ladder-v1/bar-wide.webp');
+  }
 }
 .tournament-dock__fit-zone {
   width: 100%;
@@ -397,7 +376,7 @@
   height: 100%;
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: calc(16 * var(--dock-u));
   color: var(--cobalt-muted);
   pointer-events: none;
 }
@@ -408,197 +387,30 @@
   width: 44px;
   height: 44px;
   z-index: 2;
-  padding: var(--dock-inset-y) 8px 0 22px;
+  padding: 0 12px 0 22px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-end;
   border: 0;
   background: transparent;
   color: var(--cobalt-text);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
   cursor: pointer;
 }
-.tournament-dock[data-collapsed='true'] .tournament-dock__line::before {
-  top: 6px;
-  bottom: 6px;
-  height: auto;
-}
-.tournament-dock[data-collapsed='true'] .tournament-dock__status {
-  inset: 0 30px 0 12px;
-  height: 100%;
-  line-height: var(--sp-tdock-collapsed, 44px);
-  font-size: 12px;
-  color: var(--cobalt-text);
-}
-.tournament-dock[data-collapsed='true'][data-closable='true'] .tournament-dock__status {
-  right: 58px;
-}
-.tournament-dock[data-collapsed='true'] .tournament-dock__chevron {
-  top: 0;
-  height: 100%;
-}
-.tournament-dock[data-collapsed='true'] .tournament-dock__close {
-  align-items: center;
-  padding-top: 0;
-}
-
-/* Desktop Text Size still enlarges the readout, bounded by the actual compact
-   body. Its preference never enlarges the action buttons or the dock reserve. */
-.table-page--tournament.table-page--desktop-ui .tournament-dock,
-.table-page--tournament.table-page--desktop-stage .tournament-dock {
-  /* Give the footer rule and font descent a full 12px. Split the cost
-     across the two insets so even a short native button keeps the same
-     space for its figures as it had before the footer grew. */
-  --dock-footer-h: 12px;
-  --dock-inset-y: calc(3px - (var(--dock-footer-h) - var(--dock-natural-footer-h)) / 2);
-  --dock-number-size: min(
-    calc(23px * var(--sp-desktop-user-text-mult, 1)),
-    calc(
-      var(--sp-action-btn-h, 70px) - 2 * var(--dock-inset-y) - var(--dock-heading-h) -
-        var(--dock-footer-h) - var(--dock-label-size) - 1px
-    )
-  );
-  --dock-clock-size: clamp(
-    20px,
-    calc(var(--sp-action-btn-h, 70px) * 0.36 * var(--sp-desktop-user-text-mult, 1)),
-    calc(var(--sp-action-btn-h, 70px) * 0.52)
-  );
-}
-.table-page--tournament.table-page--desktop-ui
-  .tournament-dock__value--clock[data-word-clock='true'],
-.table-page--tournament.table-page--desktop-stage
-  .tournament-dock__value--clock[data-word-clock='true'] {
-  font-size: min(var(--dock-clock-size), calc(var(--sp-action-btn-h, 70px) * 0.4));
-}
-/* One action-height strip. Reserve the top line for table status and the
-   bottom line for payouts and upcoming stakes, even on short native phones. */
-.table-page--tournament:not(.table-page--desktop-ui):not(.table-page--desktop-stage)
-  .tournament-dock[data-collapsed='false'] {
-  --cobalt-accent: #b8e9ff;
-  --cobalt-cap: 4px;
-  --dock-height: var(--sp-action-btn-h, 70px);
-  --dock-inset-y: clamp(1px, calc(var(--dock-height) * 0.05 - 1.8px), 2px);
-  --dock-heading-h: clamp(10px, calc(var(--dock-height) * 0.22), 21px);
-  --dock-footer-h: clamp(12px, calc(var(--dock-height) * 0.24), 23px);
-  --dock-label-size: clamp(10px, calc(var(--dock-height) * 0.18), 16px);
-  --dock-number-size: clamp(
-    16px,
-    calc(var(--dock-height) * 0.33 * var(--sp-desktop-user-text-mult, 1)),
-    26px
-  );
-  --dock-clock-size: var(--dock-number-size);
-  padding-inline: 4px;
-}
-.table-page--tournament .tournament-dock__row {
-  column-gap: 0;
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
-}
-.table-page--tournament .tournament-dock__primary {
-  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
-  position: relative;
-}
-.table-page--tournament .tournament-dock__seg--clock {
-  order: -1;
-  background: #0a4286;
-  padding-top: var(--dock-label-size);
-  border-left: 0;
-  border-right: 1px solid var(--cobalt-line);
-}
-.table-page--tournament .tournament-dock__seg--level {
-  top: -3px;
-  left: 0;
-  width: 42%;
-  height: calc((100% - var(--dock-number-size) + var(--dock-label-size)) / 2 + 4px);
-  padding-bottom: 1px;
-  justify-content: center;
-  align-items: flex-end;
-}
-.table-page--tournament .tournament-dock__seg--blinds .tournament-dock__label {
-  order: 0;
-}
-.table-page--tournament .tournament-dock__seg--blinds .tournament-dock__value {
-  font-size: var(--dock-number-size);
-  word-spacing: -0.2em;
-  letter-spacing: -0.025em;
-}
-.table-page--tournament .tournament-dock__value--clock[data-word-clock='true'] {
-  font-size: clamp(14px, 2.7vw, 18px);
-  letter-spacing: -0.04em;
-}
-.table-page--tournament .tournament-dock__footer {
-  font-size: calc(var(--dock-footer-h) - 2px);
-  background: #112e49;
-  clip-path: none;
-  padding-inline: 2px;
-}
-.table-page--tournament .tournament-dock__status {
-  left: 8px;
-}
-.table-page--tournament .tournament-dock__standings > .tournament-dock__seg {
-  padding-inline: 1px;
-}
-/* Desktop text scaling can fill the whole clock cell. Keep its level
-   directly above it in the heading so the footer stays clear. */
-.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
-  .tournament-dock__seg--clock {
-  padding-top: 0;
-}
-.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
-  .tournament-dock__seg--level {
-  top: calc(-1 * var(--dock-heading-h));
-  height: var(--dock-heading-h);
-  align-items: center;
-  padding-bottom: 0;
-}
-.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
-  .tournament-dock__status {
-  left: 20%;
-}
-@media (max-width: 480px) and (max-height: 700px) {
-  .table-page--tournament:not(.table-page--desktop-ui):not(.table-page--desktop-stage)
-    .tournament-dock[data-collapsed='false'] {
-    --dock-heading-h: 10px;
-    --dock-footer-h: 12px;
-    --dock-label-size: 10px;
-    --dock-number-size: 16px;
-  }
-  .table-page--tournament .tournament-dock__seg--clock {
-    padding-inline: 0;
-  }
-  .table-page--tournament .tournament-dock__chevron {
-    font-size: 9px;
-  }
-  .table-page--tournament .tournament-dock__close {
-    padding-top: 0;
-  }
-}
-@media (max-width: 340px) {
-  .table-page--tournament:not(.table-page--desktop-ui):not(.table-page--desktop-stage)
-    .tournament-dock[data-collapsed='false'] {
-    --dock-number-size: 15px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .tournament-dock,
   .tournament-dock * {
     transition-duration: 0s !important;
   }
 }
-
 @media (forced-colors: active) {
   .tournament-dock {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
   }
-  .tournament-dock__line::before,
-  .tournament-dock__footer {
-    border-color: CanvasText;
-    background: Canvas;
-    color: CanvasText;
-  }
+  .tournament-dock__key,
   .tournament-dock__close {
     border: 1px solid ButtonBorder;
     color: ButtonText;
