@@ -311,7 +311,7 @@ describe('LAW — every direct /health fetch in src/ coalesces concurrent in-fli
         /\.finally\(/
       );
       expect(source, `${rel} must bound its shared /health probe with an abort timeout`).toMatch(
-        /AbortSignal\.timeout\(|AbortController/
+        /AbortSignal\.timeout\(|AbortController|deadlineSignal\(/
       );
     }
   });

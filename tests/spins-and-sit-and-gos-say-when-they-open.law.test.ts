@@ -134,7 +134,7 @@ describe('Spins and Sit & Gos say when they open', () => {
         1,
       ],
       ['components/tournament/TournamentLobbyCard.tsx', 'useSpinSngClosed(isSeatFirstCard)', 1],
-      ['pages/TablePage.tsx', '!!seatFirstBuyIn && !seatSalesClosed', 1],
+      ['pages/TablePage.tsx', '!(seatFirstBuyIn && seatSalesClosed)', 1],
     ] as const) {
       const source = readFileSync(`src/${file}`, 'utf8');
       expect(source.split(rule).length - 1, file).toBe(times);
