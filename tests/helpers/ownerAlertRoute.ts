@@ -127,7 +127,8 @@ export function startOwnerAlertRoute(name: string): OwnerAlertRoute {
     rmSync(socket, { recursive: true, force: true });
   };
   try {
-    run('initdb', ['-D', data, '-A', 'trust']);
+    // The encoding production has, so that text functions behave as installed.
+    run('initdb', ['-D', data, '-A', 'trust', '-E', 'UTF8', '--locale=C']);
     const log = resolve(scratch, 'postgres.log');
     showServerLogWhenStartFails(log, () =>
       run('pg_ctl', [

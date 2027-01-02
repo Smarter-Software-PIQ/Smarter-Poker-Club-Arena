@@ -18,12 +18,26 @@
  * "Seats Held For Your Friends" (usePrivateSitAndGoHold). A surface that is
  * already that page passes `onSitAndGoHeld` and opens it in place.
  *
- * `offer(row)` answers whether the private flow took the invite. When it
- * answers false (another format, a started game, an engine that does not
- * honour held seats) the surface shares its ordinary link exactly as before.
+ * EVERY INVITE BUTTON OPENS ONE POPUP (2027-01-01). `invite()` always opens
+ * something: this seat-holding popup where a seat can be held, else Invite To
+ * Game (OnlineFriendInvitePicker) with the game's link and Share With Player.
+ * It used to answer false for every other game and leave each surface to open
+ * the bare share sheet, so a regular tournament or a cash game could not be
+ * sent to an upline, a downline or a clubmate at all, and a sheet the player
+ * closed ended in silence.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAppNavigate } from '../context/InTabLobbyContext';
+import {
+  gameInviteUrl,
+  inviteGameOf,
+  tournamentShareUrl,
+  type GameInviteTarget,
+} from '../lib/share';
+import { reportError } from '../utils/errorReporter';
+import { useUserStore } from '../stores/useUserStore';
+import { OnlineFriendInvitePicker } from '../components/table/OnlineFriendInvitePicker';
 import { PrivateGameInviteModal } from '../components/table/PrivateGameInviteModal';
 import {
   inviteToPrivateGame,
@@ -52,6 +66,10 @@ export interface PrivateInviteRow {
   started_at?: string | null;
   /** The inviter already holds an entry here: their own seat is held in place, nothing is bought. */
   alreadySeated?: boolean;
+  /** The club this surface is inside, for Share With Player. Else the club the player is in. */
+  clubId?: string | null;
+  /** The sender's club invite code, carried by the plain link. */
+  inviteCode?: string | null;
 }
 
 interface Target {
@@ -63,6 +81,20 @@ interface Target {
   sitAndGo: boolean;
   maxHoldable: number;
   alreadySeated: boolean;
+  clubId: string | null;
+  inviteCode: string | null;
+}
+
+export interface GameInviteRequest {
+  /** What the link and the in-app invite both name. */
+  target: GameInviteTarget;
+  name: string;
+  /** The button, as SHARE_OUTCOME counts it, e.g. 'LobbyTable.inviteToGame'. */
+  source: string;
+  /** The club this surface is inside. Else the club the player is in. */
+  clubId?: string | null;
+  /** The tournament's own row, where the surface has one: a seat may be held in it. */
+  row?: PrivateInviteRow | null;
 }
 
 export function usePrivateGameInviteLauncher(
@@ -72,6 +104,7 @@ export function usePrivateGameInviteLauncher(
 ) {
   const navigate = useAppNavigate();
   const [target, setTarget] = useState<Target | null>(null);
+  const [plain, setPlain] = useState<GameInviteRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,16 +130,39 @@ export function usePrivateGameInviteLauncher(
       seats,
       // Printed only when the surface knows the exact price; the charge is the seat door's.
       cost:
-        row.buy_in_amount === undefined ? NaN : Number(row.buy_in_amount ?? 0) + Number(row.buy_in_fee ?? 0),
+        row.buy_in_amount === undefined
+          ? NaN
+          : Number(row.buy_in_amount ?? 0) + Number(row.buy_in_fee ?? 0),
       spin: String(row.variant ?? '').toLowerCase() === 'spin',
       sitAndGo,
       maxHoldable: sitAndGo
         ? privateSeatsChoosable(seats, row.current_players ?? null, alreadySeated)
         : privateSeatsHoldable(seats),
       alreadySeated,
+      clubId: row.clubId ?? useUserStore.getState().currentClubId ?? null,
+      inviteCode: row.inviteCode ?? null,
     });
     return true;
   }, []);
+
+  const invite = useCallback(
+    async (request: GameInviteRequest) => {
+      const clubId = request.clubId ?? useUserStore.getState().currentClubId ?? null;
+      let held = false;
+      try {
+        held = await offer(request.row ? { ...request.row, clubId } : null);
+      } catch (e) {
+        reportError(e, 'usePrivateGameInviteLauncher.offer');
+      }
+      if (!held) setPlain({ ...request, clubId });
+    },
+    [offer]
+  );
+
+  const plainShare = useMemo(
+    () => (plain ? { url: gameInviteUrl(plain.target), source: plain.source } : null),
+    [plain]
+  );
 
   const start = useCallback(
     async (seatsHeld: number) => {
@@ -119,7 +175,9 @@ export function usePrivateGameInviteLauncher(
           setTarget(null);
           notify?.(
             'success',
-            res.registered ? 'You Are Registered, Seats Held For Your Friends' : 'Seats Held For Your Friends'
+            res.registered
+              ? 'You Are Registered, Seats Held For Your Friends'
+              : 'Seats Held For Your Friends'
           );
           if (onSitAndGoHeld) onSitAndGoHeld(res.hold);
           else navigate(`/tournaments/${encodeURIComponent(res.hold.tournamentId)}?held=1`);
@@ -145,33 +203,66 @@ export function usePrivateGameInviteLauncher(
   );
 
   /* Wrapped so a tap inside the dialog never also reaches the card or
-     backdrop the surface rendered it in (their own click handlers). */
-  const element = target ? (
-    <span onClick={(e) => e.stopPropagation()}>
-    <PrivateGameInviteModal
-      isOpen
-      step="start"
-      formatLabel={
-        target.spin ? 'Spin' : target.seats === 2 ? 'Heads Up Sit N Go' : `${target.seats} Seat Sit N Go`
-      }
-      sitAndGo={target.sitAndGo}
-      tableName={target.name}
-      costLabel={Number.isFinite(target.cost) && target.cost > 0 ? target.cost.toLocaleString() : ''}
-      maxHoldable={target.maxHoldable}
-      alreadySeated={target.alreadySeated}
-      hold={null}
-      inviteUrl=""
-      busy={busy}
-      errorMessage={error}
-      onStart={(seats) => void start(seats)}
-      onCancelHold={() => undefined}
-      onTakeSeat={() => undefined}
-      onClose={() => {
-        if (!busy) setTarget(null);
-      }}
-    />
-    </span>
-  ) : null;
+     backdrop the surface rendered it in (their own click handlers). On the
+     body, not in the card (2027-01-01): inside a lobby row it inherited the
+     row's nowrap italics and its sentences ran off the popup's edge. */
+  const element = target
+    ? createPortal(
+        <span onClick={(e) => e.stopPropagation()}>
+          <PrivateGameInviteModal
+            isOpen
+            step="start"
+            formatLabel={
+              target.spin
+                ? 'Spin'
+                : target.seats === 2
+                  ? 'Heads Up Sit N Go'
+                  : `${target.seats} Seat Sit N Go`
+            }
+            sitAndGo={target.sitAndGo}
+            tableName={target.name}
+            costLabel={
+              Number.isFinite(target.cost) && target.cost > 0 ? target.cost.toLocaleString() : ''
+            }
+            maxHoldable={target.maxHoldable}
+            alreadySeated={target.alreadySeated}
+            hold={null}
+            inviteUrl=""
+            plainShareUrl={tournamentShareUrl(target.tournamentId, {
+              inviteCode: target.inviteCode,
+            })}
+            friendInviteTarget={{
+              tournamentId: target.tournamentId,
+              clubId: target.clubId,
+              inviteCode: target.inviteCode,
+            }}
+            busy={busy}
+            errorMessage={error}
+            onStart={(seats) => void start(seats)}
+            onCancelHold={() => undefined}
+            onTakeSeat={() => undefined}
+            onClose={() => {
+              if (!busy) setTarget(null);
+            }}
+          />
+        </span>,
+        document.body
+      )
+    : plain
+      ? createPortal(
+          <span onClick={(e) => e.stopPropagation()}>
+            <OnlineFriendInvitePicker
+              {...inviteGameOf(plain.target)}
+              clubId={plain.clubId}
+              tableName={plain.name}
+              inviteCode={plain.target.inviteCode}
+              share={plainShare}
+              onClose={() => setPlain(null)}
+            />
+          </span>,
+          document.body
+        )
+      : null;
 
-  return { offer, element };
+  return { invite, element };
 }

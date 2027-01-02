@@ -2170,14 +2170,16 @@ jobs:
             if [ "$rc" = 0 ] && [ "${POST_SEAL:-}" = 1 ]; then
               echo "post-seal next candidate $SHA rehearsed its rollback against $(python3 -B scripts/release/backup-step-helpers.py cert-field certificate.json rehearsedServingSha none 2>/dev/null || echo unreadable) (sealed: ${SEALED_SHA:-unknown})"
             fi
+            # Named with main as it is now, not this run's older CONTROL_SHA (2027-01-01).
+            digest_control=$(python3 -B scripts/release/backup-step-helpers.py digest-control "${CONTROL_SHA:-}") || digest_control="${CONTROL_SHA:-}"
             if [ "$rc" = 0 ] && installed=$(python3 -B server/scripts/engine-release-installed-migrations.py certified-digest \
                 --evidence schema-evidence.json --certificate certificate.json --sha "$SHA" \
-                --control "${CONTROL_SHA:-}"); then
+                --control "$digest_control" --with-engine); then
               echo "installed=$installed" >> "$GITHUB_OUTPUT"
             elif [ "$rc" != 0 ] && [ -s schema-evidence.json ] && [ -s certificate.json ]; then
               failed_installed=$(python3 -B server/scripts/engine-release-installed-migrations.py certified-digest \
                 --evidence schema-evidence.json --certificate certificate.json --sha "$SHA" \
-                --control "${CONTROL_SHA:-}" 2>/dev/null) || failed_installed=''
+                --control "$digest_control" 2>/dev/null) || failed_installed=''
               failed_serving=$(python3 -B scripts/release/backup-step-helpers.py cert-field certificate.json rehearsedServingSha '' 2>/dev/null) || failed_serving=''
               failed_proj=$(python3 -B scripts/release/backup-step-helpers.py backup-proj "${CONTROL_SHA:-}" 2>/dev/null) || failed_proj=''
               [[ "$failed_installed" =~ ^[0-9a-f]{64}$ ]] && echo "failed_installed=$failed_installed" >> "$GITHUB_OUTPUT"
@@ -2246,7 +2248,7 @@ jobs:
             exit 0
           fi
           write=1; state=''; desc=''
-          if [ "$RC" = 0 ] && [ "$JOB_STATUS" = success ] && [[ "$INSTALLED" =~ ^[0-9a-f]{64}$ ]]; then state=success; desc="Certified on the Backup Engine; installed migrations $INSTALLED"
+          if [ "$RC" = 0 ] && [ "$JOB_STATUS" = success ] && [[ "$INSTALLED" =~ ^([0-9a-f]{64})(\+([0-9a-f]{32}))?$ ]]; then state=success; desc="Certified${BASH_REMATCH[3]:+; engine ${BASH_REMATCH[3]}}; installed migrations ${BASH_REMATCH[1]}"
           # A refresh that did not succeed is a refusal even when a later
           # provider answer stopped this job before the certify step turned it
           # into rc=1: its copy cannot back an earlier success (review of #10805).
@@ -2547,9 +2549,11 @@ jobs:
           fi
           { grep -a '^{"schema": "club-arena-standby-certificate/v1"' fallback-certificate.out || true; } | tail -1 > fallback-artifact/certificate.json || true
           [ -s fallback-artifact/certificate.json ] || tail -1 fallback-certificate.out > fallback-artifact/certificate.json || true
+          # Named with main as it is now, not this run's older CONTROL_SHA (2027-01-01).
+          digest_control=$(python3 -B scripts/release/backup-step-helpers.py digest-control "${CONTROL_SHA:-}") || digest_control="${CONTROL_SHA:-}"
           if [ "$rc" = 0 ] && installed=$(python3 -B server/scripts/engine-release-installed-migrations.py certified-digest \
               --evidence fallback-artifact/schema-evidence.json --certificate fallback-artifact/certificate.json --sha "$FALLBACK_SHA" \
-              --control "${CONTROL_SHA:-}"); then
+              --control "$digest_control" --with-engine); then
             echo "installed=$installed" >> "$GITHUB_OUTPUT"
           fi
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
@@ -2610,9 +2614,9 @@ jobs:
             exit 0
           fi
           valid_cert=$(python3 -c 'import json; d=json.load(open("fallback-artifact/certificate.json")); assert isinstance(d, dict) and d.get("schema") == "club-arena-standby-certificate/v1"; print("1")' 2>/dev/null || echo 0)
-          if [ "$RC" = 0 ] && [ "$UPLOAD_OUTCOME" = success ] && [[ "$INSTALLED" =~ ^[0-9a-f]{64}$ ]]; then
+          if [ "$RC" = 0 ] && [ "$UPLOAD_OUTCOME" = success ] && [[ "$INSTALLED" =~ ^([0-9a-f]{64})(\+([0-9a-f]{32}))?$ ]]; then
             state=success
-            desc="Certified on the Backup Engine; installed migrations $INSTALLED"
+            desc="Certified${BASH_REMATCH[3]:+; engine ${BASH_REMATCH[3]}}; installed migrations ${BASH_REMATCH[1]}"
           elif [ -n "$RC" ] && [ "$valid_cert" = 1 ]; then
             state=failure
             reasons=$(python3 -c 'import json; r=",".join(json.load(open("fallback-artifact/certificate.json")).get("reasons",[])); print(r if r else "see run")' 2>/dev/null || echo 'see run')

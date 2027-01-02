@@ -292,6 +292,8 @@ export const NEW_MESSAGE_EVENT = 'ca:new-message';
  *  the call is answered, declined or over. IncomingCallAlertHost listens. */
 export const INCOMING_CALL_EVENT = 'ca:incoming-call';
 export const CALL_ALERT_CLEARED_EVENT = 'ca:call-alert-cleared';
+/** A player invited this one to a game (a `table_invite` row). GameInviteAlertHost listens. */
+export const GAME_INVITE_EVENT = 'ca:game-invite';
 
 export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
   avatarUrl: null,
@@ -753,6 +755,13 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             }
           } catch (e) {
             reportError(e, 'useHeaderDataStore.incoming_call_event');
+          }
+          if (payload?.eventType === 'INSERT' && row?.type === 'table_invite') {
+            try {
+              window.dispatchEvent(new CustomEvent(GAME_INVITE_EVENT, { detail: row }));
+            } catch (e) {
+              reportError(e, 'useHeaderDataStore.game_invite_event');
+            }
           }
           if (payload?.eventType === 'INSERT' && row?.type === 'new_message') {
             try {

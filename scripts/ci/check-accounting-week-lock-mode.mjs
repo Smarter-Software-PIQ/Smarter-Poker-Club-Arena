@@ -70,6 +70,7 @@
  *   node scripts/ci/check-accounting-week-lock-mode.mjs --all
  */
 import { execFileSync } from 'node:child_process';
+import { classifyMigration } from './recording-only.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -226,6 +227,8 @@ function main() {
   for (const file of files) {
     const path = join(REPO, file);
     if (!existsSync(path)) continue;
+    // A verified recording is the bytes production already ran; nothing sends it again.
+    if (classifyMigration(file).state === 'recorded') continue;
     inspected += 1;
     for (const h of inspect(readFileSync(path, 'utf8'))) hits.push({ ...h, file });
   }

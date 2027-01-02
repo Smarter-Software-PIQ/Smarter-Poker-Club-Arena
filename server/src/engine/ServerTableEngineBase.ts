@@ -242,6 +242,7 @@ import {
 } from '../services/supabase/endedOccupancies.js';
 import { HAND_COMPLETION } from '../config/handCompletionSpec.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
+import { nextMaintenanceAnnouncement } from '../maintenance/maintenanceSchedule.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
 import { seatMoveWaitsForNewHumanTable } from '../services/HorseLoneTable.js';
 import { wakeCluster } from '../cluster/ClusterController.js';
@@ -827,8 +828,24 @@ export abstract class ServerTableEngineBase {
    * its save.
    *
    * It lets go, and is fenced as before, when the whole event is being handed on
-   * anyway, when a maintenance break needs the table, or after ten minutes.
+   * anyway, when a maintenance break needs the table, or after ten minutes. A
+   * scheduled break needs it three minutes before its last hand is called: handing
+   * the event on then took 134 seconds, and a wait that ended only at the call
+   * kept the restart gate shut 24 seconds into the break, past the 15 a cutover has.
+   * An owner window is known to this engine only when it is called, so there the
+   * call ends the wait.
    */
+  private static readonly UNANSWERED_SAVE_BREAK_LEAD_MS = 3 * 60_000;
+  /** From the one schedule the break itself is called by. Unreadable, it is not near: the call still ends the wait. */
+  private static scheduledBreakIsNear(now: number): boolean {
+    try {
+      return (
+        nextMaintenanceAnnouncement(now) - now < ServerTableEngineBase.UNANSWERED_SAVE_BREAK_LEAD_MS
+      );
+    } catch {
+      return false;
+    }
+  }
   private static readonly UNANSWERED_SAVE_LIMIT_MS = 10 * 60_000;
   private unansweredSaveReleased = false;
   /** The event goes to a successor generation: a table that waits must not hold it. */
@@ -840,7 +857,8 @@ export abstract class ServerTableEngineBase {
       if (
         this.unansweredSaveReleased ||
         this.maintenancePaused ||
-        Date.now() - since >= ServerTableEngineBase.UNANSWERED_SAVE_LIMIT_MS
+        Date.now() - since >= ServerTableEngineBase.UNANSWERED_SAVE_LIMIT_MS ||
+        ServerTableEngineBase.scheduledBreakIsNear(Date.now())
       )
         return false;
       this.noteBlockedStep();
@@ -10935,6 +10953,14 @@ export abstract class ServerTableEngineBase {
   /** True when `userId` is currently seated as an in-process Horse on this table. */
   isSeatedHorse(userId: string): boolean {
     return this.seatedPlayers.some((p) => p.user_id === userId && p.is_horse === true);
+  }
+
+  /**
+   * This table's own play is stopped because its game is dealing Lightning. Any
+   * such table can be the one the pool's hands settle on, seated or not.
+   */
+  isHeldForLightning(): boolean {
+    return !this.isTournamentTable() && this.tableInfo?.dealing_halted_reason === 'lightning';
   }
 
   /** Only an acknowledged Lightning halt may replace the physical public view. */

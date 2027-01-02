@@ -13,6 +13,7 @@ import {
   startOwnerAlertRoute,
   type OwnerAlertRoute,
 } from '../helpers/ownerAlertRoute';
+import { goOn } from '../helpers/alertRouteToday';
 import { carriedPast } from '../helpers/laterBodies';
 
 /**
@@ -253,6 +254,9 @@ it('what later migrations make of the route is what every test below runs', () =
     const now = carriedPast('20261231203636', name, installed);
     if (now !== installed) db.sql(`${now};`);
   }
+  // A name mapped later has had its silent day too. How a day runs is the test of BrandNewAlert.
+  db.sql(`INSERT INTO smarter_private.ca_owner_alert_trials (source, alertname, kind, graduated_at)
+    SELECT a.source, a.alertname, a.kind, now() FROM smarter_private.ca_owner_page_alerts() a ON CONFLICT DO NOTHING;`);
 });
 
 it('another frozen tournament pages at once, however many pages there were today', () => {
@@ -413,6 +417,45 @@ it('alerts about the whole floor share one subject, and hold no game', () => {
   expect(sent()).toBe(start + 1);
   stopped(601);
   expect(sent()).toBe(start + 2);
+});
+
+it('one restart is called one restart, and a number is the one the detector sent', () => {
+  // The list that keeps these bells off the phone, by title.
+  const MIGRATION_OF_THE_TITLES = migration('_a_restart_is_named_for_what_happened.sql').match(
+    /\$n3\$(.*?)\$n3\$/s
+  )![1];
+  const headline = (name: string, payload: object, source = 'alertmanager') => {
+    fresh();
+    const before = sent();
+    fire(source, name, payload);
+    expect(sent()).toBe(before + 1);
+    expect(MIGRATION_OF_THE_TITLES).toContain(
+      `'${db.one('SELECT title FROM public.notifications ORDER BY created_at DESC LIMIT 1')}',`
+    );
+    return last().split('\n')[0];
+  };
+  const restarted = (restarts?: string) =>
+    headline('EngineRestartedOutsideTheBreak', {
+      alert: { annotations: { summary: 'The engine restarted', ...(restarts && { restarts }) } },
+    });
+  expect(restarted()).toBe('THE ENGINE RESTARTED');
+  for (const odd of ['1', '0', 'many', '1.5']) expect(restarted(odd)).toBe('THE ENGINE RESTARTED');
+  expect(restarted('3')).toBe('THE ENGINE RESTARTED 3 TIMES');
+  const storm = (summary: string) =>
+    headline('ClubArenaEngineKillStorm', { original_event: { summary } }, 'engine-alerts-backfill');
+  expect(storm('63 engine kills in 15min on 63 tables across 9 tournaments')).toBe(
+    '63 TABLE RESTARTS IN 15 MINUTES'
+  );
+  expect(storm('Kills are high')).toBe('TABLES KEEP RESTARTING');
+  expect(headline('TablesAreReloadingThemselves', { summary: 'x' })).toBe(
+    'TABLES ARE RELOADING THEMSELVES'
+  );
+  // The same limit as before: the kind is told once.
+  const told = sent();
+  fire('alertmanager', 'EngineRestartedOutsideTheBreak', {
+    alert: { annotations: { summary: 'The engine restarted', restarts: '2' } },
+  });
+  expect(sent()).toBe(told);
 });
 
 it('a late start is sent once until the 12 hour reminder, and another late event at once', () => {
@@ -1270,6 +1313,7 @@ it('one frozen tournament is one message, whichever alert sees it first', () => 
 
   // The migration, whole. Any order is one message, for 30 minutes.
   db.sql(migration('20270101193211_'));
+  goOn(db, '_one_frozen_event_is_one_message.sql');
   for (const order of [
     [0, 1, 2],
     [1, 2, 0],
@@ -1322,4 +1366,54 @@ it('one frozen tournament is one message, whichever alert sees it first', () => 
       `SELECT may_page FROM smarter_private.ca_owner_games_may_page('tournament_frozen', ARRAY['tournament_frozen:${late}'], clock_timestamp())`
     )
   ).toBe('f');
+});
+
+it('a hand that cannot be saved names its event and its table, and is the same event for the next alert', () => {
+  // Already carried here from its own file: the bytes that migration proves it leaves.
+  const proof = migration('_a_stuck_hand_names_its_table.sql');
+  for (const name of ['ca_owner_settlement_blocked_subject()', 'ca_owner_stopped_game_keys()'])
+    expect(proof).toContain(
+      `'smarter_private.${name}'::regprocedure)) = '${db.image(`smarter_private.${name}`)}'`
+    );
+  db.sql(`UPDATE public.tournaments SET status = 'COMPLETED', ended_at = now();`);
+  const [t, other] = [event(71), event(72)];
+  const silent = (n: number, tournament: string, reason: string | null, ms: number) =>
+    db.sql(
+      `INSERT INTO smarter_private.ca_table_stall_watch (table_id, tournament_id, intended_reason, ms_since_progress) VALUES ('${table(n, tournament)}', '${tournament}', ${reason ? `'${reason}'` : 'NULL'}, ${ms});`
+    );
+  fresh();
+  db.sql(`UPDATE public.tables SET name = 'Event 71 - Table 3' WHERE id = '${table(971, t)}';`);
+  silent(971, t, 'waiting_on_other_tables', 95_000);
+  silent(972, other, 'tournament_break', 200_000);
+  const start = sent();
+  blocked();
+  expect(sent()).toBe(start + 1);
+  expect(last()).toContain(
+    'Stopped right now:\nEvent 71 (Midway Union): Table 3 has stopped for 95 seconds.\nOpen: https://smarter.poker/hub/club-arena/tournaments/' +
+      t
+  );
+  expect(last()).not.toContain('Event 72');
+  // What he was told was about this event: the next alert about it waits.
+  stopped(971, t, 0, 3);
+  frozen(t, 'TournamentBustsNotRecorded');
+  expect(sent()).toBe(start + 1);
+  frozen(other, 'TournamentBustsNotRecorded');
+  expect(sent()).toBe(start + 2);
+  // A quiet, excused table in somebody else's club never keeps the page from him.
+  fresh();
+  const foreign = event(73, 'RUNNING', { club_id: `'${OTHER_CLUB}'` });
+  silent(974, foreign, 'waiting_on_other_tables', 95_000);
+  db.sql(`UPDATE public.tables SET club_id = '${OTHER_CLUB}' WHERE id = '${id(974)}';`);
+  const quiet = sent();
+  blocked();
+  expect(sent()).toBe(quiet + 1);
+  expect(last()).toContain('The alert does not say which tables. Your games open now:');
+  expect(last()).not.toContain('Event 73');
+  // A table that is counted as stopped is named alone, as before.
+  fresh();
+  silent(973, other, null, 300_000);
+  silent(971, t, 'waiting_on_other_tables', 95_000);
+  blocked();
+  expect(last()).toContain('Event 72');
+  expect(last()).not.toContain('Event 71');
 });

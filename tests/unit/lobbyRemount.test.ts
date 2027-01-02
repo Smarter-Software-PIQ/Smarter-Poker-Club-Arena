@@ -15,7 +15,7 @@ const MULTI = readFileSync(resolve(__dirname, '../../src/pages/MultiTablePage.ts
 describe('a landed lobby page stays open on a plain lobby request', () => {
   const reuse = sliceBetween(
     MULTI,
-    "useMasterBusSubscription('OPEN_LOBBY_TAB', () => {",
+    "useMasterBusSubscription('OPEN_LOBBY_TAB', (payload) => {",
     'if (gamesFillBar(prev, MAX_TABLES)) {'
   );
   const open = sliceBetween(

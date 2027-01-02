@@ -503,6 +503,14 @@ esac
       'Deferring ordinary migration install until 19:10 Chicago to protect the 19:00 3-hourly Backup certificate'
     );
     expect(res.sleeps.trim()).toBe('5100');
+    // A held file also stops every build on top of it, and that is said twice:
+    // on the merged pull request and on the engine cutover log (2027-01-01).
+    const noBuild = /Until then no engine build that holds `[^`]+` can be certified/g;
+    expect(res.calls.match(noBuild)).toHaveLength(2);
+    const log = res.calls.split('\n').filter((l) => l.startsWith('issue comment 11599 '));
+    expect(log).toHaveLength(1);
+    expect(log[0]).toContain('Migration held until 19:10 Chicago: PR #11700 merged too late');
+    expect(log[0]).not.toMatch(/--body\s*(Cycle|Result|Sealed SHA|Serving SHA):|(^|\s)@\w/);
   });
 
   it('falls back cleanly to daily + :50-:03 and dispatches immediately when /health is unreadable (CLAUDE.md 10.86)', () => {

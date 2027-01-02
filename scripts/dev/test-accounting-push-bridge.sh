@@ -25,6 +25,9 @@ while IFS= read -r f; do
  b=${f##*/}
  [[ "$b" > "${mirrors[0]}" ]] || continue
  [[ " ${mirrors[*]} " == *" $b "* ]] && continue
+ # The saved copy of a September 17 install. Production ran it before the September 27 body named above,
+ # which replaced its mirror, and its other functions need the whole accounting schema.
+ [[ "$b" == 20260917181100_union_weekly_accounting_atomic_activation_20260917.sql ]] && continue
  if tr '\n' ' ' < "$f" | grep -qiE "$defines_mirror"; then later+=(-f "$f"); fi
 done < <(grep -li 'fn_mirror_notification_to_push_outbox' "$root"/supabase/migrations/*.sql | LC_ALL=C sort)
 if [ ${#later[@]} -gt 0 ]; then echo "test-accounting-push-bridge: also applying $(( ${#later[@]} / 2 )) later mirror migration(s): ${later[*]}" >&2; fi

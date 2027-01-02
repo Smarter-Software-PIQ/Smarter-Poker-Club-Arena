@@ -1620,22 +1620,17 @@ export function registerDesktopAutoFitCases(
             <button id="pa-btn" class="pre-action-btn">Call 4,888</button>
           </div>
           <div class="tournament-dock tournament-cobalt">
-            <div class="tournament-cobalt__chrome tournament-cobalt__chrome--dock" aria-hidden="true"></div>
+            <span class="tournament-dock__art" aria-hidden="true"></span>
             <div class="tournament-dock__line"><span class="tournament-dock__status">Tournament Info</span></div>
             <div id="td-row" class="tournament-dock__row">
-              <div class="tournament-dock__primary">
-                <div class="tournament-dock__stakes">
-                  <div class="tournament-dock__seg">
-                    <span id="td-lbl" class="tournament-dock__label">Level</span>
-                    <span id="td-val" class="tournament-dock__value">2</span>
-                  </div>
-                </div>
-                <div class="tournament-dock__seg tournament-dock__seg--clock">
-                  <span class="tournament-dock__label">Next</span>
-                  <span id="td-clock" class="tournament-dock__value tournament-dock__value--clock">08:42</span>
-                </div>
+              <div class="tournament-dock__seg tournament-dock__seg--clock">
+                <span id="td-clock" class="tournament-dock__value tournament-dock__value--clock">08:42</span>
+                <span id="td-lbl" class="tournament-dock__label">Level 2</span>
               </div>
-              <div id="td-footer" class="tournament-dock__footer">Next: 100 / 200</div>
+              <div class="tournament-dock__seg tournament-dock__seg--blinds">
+                <span id="td-val" class="tournament-dock__value">50/100</span>
+                <span id="td-footer" class="tournament-dock__label">Next 100/200</span>
+              </div>
             </div>
           </div>
         </div>
@@ -1686,7 +1681,7 @@ export function registerDesktopAutoFitCases(
       expect(nativeDesktop.pos).toBeGreaterThanOrEqual(11.5);
       expect(nativeDesktop.posPointerEvents).toBe('none');
       expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(21);
-      // Dan 2026-12-15: the complete painted Cobalt tracker equals --sp-action-btn-h
+      // Dan 2026-12-15: the complete painted tracker equals --sp-action-btn-h
       // (57.08px at 1280x618 native desktop, 70px on the canonical desktop stage),
       // keeping desktop Text Size bounded inside that fixed frame.
       expect(nativeDesktop.tdDockH).toBeCloseTo(nativeDesktop.actionBtnH, 1);
@@ -1754,7 +1749,8 @@ export function registerDesktopAutoFitCases(
       expect(mobileSizes.chipW).toBeLessThan(nativeDesktop.chipW);
       // Tall phone (390x844, no desktop classes) reverts to its native mobile
       // action-button height (96px) rather than desktop's 70px / 57px tracker.
-      expect(mobileSizes.tdDockH).toBeCloseTo(96, 1);
+      // 2027-01-01: plus the 12px breathing band the open bar grows into.
+      expect(mobileSizes.tdDockH).toBeCloseTo(96 + 12, 1);
       expect(mobileSizes.tdContained).toBe(true);
     });
   });

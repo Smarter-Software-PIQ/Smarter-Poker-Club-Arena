@@ -966,6 +966,34 @@
         "says": "the first reading with blocked=true raises ONE critical"
       }
     },
+    "meta-oauth-canary/MetaOAuthCanaryFailed:sign-in": {
+      "kind": "locked_out",
+      "finished": {
+        "by": "platform",
+        "why": "it signs in with Facebook and reads no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it signs in with Facebook and reads no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it signs in with Facebook and reads no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "Facebook sign-in does not use the engine, which is what a break stops"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "Facebook sign-in does not use the engine, which is what a break stops"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "tests/unit/aClosedDoorGoesAtOnce.pg.test.ts",
+        "says": "then each door is one message in plain words"
+      }
+    },
     "migration-install-watch/MergedMigrationNotInstalled": {
       "kind": "migrations",
       "finished": {
@@ -992,6 +1020,62 @@
         "by": "test",
         "file": "scripts/ci/test-a-merged-migration-left-uninstalled-is-paged.py",
         "says": "pages the owner as 'Merged Migration Not Installed', and only once"
+      }
+    },
+    "openclaw/OpenClawOperationalAlert:/api/cron/table-socket-probe": {
+      "kind": "locked_out",
+      "finished": {
+        "by": "platform",
+        "why": "it opens a table of its own and reads no player's game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it opens a table of its own and reads no player's game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it opens a table of its own and reads no player's game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "it is raised after three failures five minutes apart, and a break with its restart lasts five minutes"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "it is raised after three failures five minutes apart, and a break with its restart lasts five minutes"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "tests/unit/aClosedDoorGoesAtOnce.pg.test.ts",
+        "says": "then each door is one message in plain words"
+      }
+    },
+    "openclaw/OpenClawOperationalAlert:/api/internal/login-bridge-probe": {
+      "kind": "locked_out",
+      "finished": {
+        "by": "platform",
+        "why": "it signs in to Club Commander and reads no game"
+      },
+      "cancelled": {
+        "by": "platform",
+        "why": "it signs in to Club Commander and reads no game"
+      },
+      "private_waiting": {
+        "by": "platform",
+        "why": "it signs in to Club Commander and reads no game"
+      },
+      "scheduled_break": {
+        "by": "platform",
+        "why": "Club Commander does not use the engine, which is what a break stops"
+      },
+      "just_restarted": {
+        "by": "platform",
+        "why": "Club Commander does not use the engine, which is what a break stops"
+      },
+      "real_fault": {
+        "by": "test",
+        "file": "tests/unit/aClosedDoorGoesAtOnce.pg.test.ts",
+        "says": "then each door is one message in plain words"
       }
     },
     "owner-operational-notifications/financial_incident:%": {

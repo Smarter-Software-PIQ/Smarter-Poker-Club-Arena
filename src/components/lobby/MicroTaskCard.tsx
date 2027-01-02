@@ -13,6 +13,7 @@ import {
   watchMicroTaskCardView,
   type EarnOffer,
 } from '../../lib/earnDiamondsFeed';
+import MicroTaskProblem from './MicroTaskProblem';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
 
@@ -280,6 +281,7 @@ export default function MicroTaskCard({
       >
         <BookmarkIcon saved={saved} />
       </button>
+      <MicroTaskProblem offer={offer} />
     </div>
   );
 }

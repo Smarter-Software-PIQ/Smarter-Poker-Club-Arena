@@ -103,7 +103,7 @@ describe('a release-control change merges only after a cycle', () => {
       /^Install window open/
     );
     const closed = verdict('2026-11-26T18:40:00Z', [file(STAGE)]);
-    expect(closed.description).toMatch(/^Release controls merge 10-27 min after a cycle/);
+    expect(closed.description).toMatch(/^Release controls merge 10-22 min after a cycle/);
     expect(closed.description).toContain('next ');
     expect(closed.description.length).toBeLessThanOrEqual(140);
   });

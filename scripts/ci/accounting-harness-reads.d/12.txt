@@ -7,4 +7,5 @@ supabase/migrations/20261012161313_settled_horse_settlement_keys_retain_compact_
 supabase/migrations/20261103121552_fixed_limit_stakes_and_unlimited_buyins.sql
 tests/fixtures/player-throwable-favorites/bootstrap.sql
 tests/fixtures/push-subscription-ownership/push-subscription-ownership-regression.sql
+tests/fixtures/satellite-value-awards/price-change-cases.sql
 tests/fixtures/tournament-accounting-provenance/build-candidate.py

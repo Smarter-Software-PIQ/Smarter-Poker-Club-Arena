@@ -1415,3 +1415,52 @@
 .promo-engine .promo-asks .arena-switch > button {
   padding: 6px 14px;
 }
+
+/* One key on the right of a row, as wide as its words. */
+.arena-workspace .arena-switch.micro-buy {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.arena-workspace .arena-switch.micro-buy > button {
+  min-width: 84px;
+  padding: 6px 12px;
+}
+.micro-state {
+  padding: 0 8px;
+  color: #9fbacc;
+  font:
+    700 13px 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-ops-row__copy a {
+  color: #74dfff;
+}
+/* In the opened task it lines up with the text above it. */
+.micro-task-modal .micro-task-problem.micro-task-problem {
+  padding: 0 10px;
+}
+/* A quiet line under each task, not a second key beside Start. */
+.micro-task-problem.micro-task-problem {
+  min-height: 0;
+  padding: 0;
+  color: #dce5ef;
+  background: none;
+  font:
+    500 13px/1.35 Inter,
+    sans-serif;
+}
+.micro-task-problem__open {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #9fbacc;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.micro-task-problem textarea {
+  margin-top: 4px;
+  font-size: 16px;
+}

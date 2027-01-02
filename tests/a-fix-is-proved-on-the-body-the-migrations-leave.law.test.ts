@@ -93,6 +93,25 @@ describe.skipIf(!PG_BIN)('a fix is proved on the body the migrations leave', () 
     120_000
   );
 
+  it('the withdrawal of an unanswered hourly close is raced on its newest body, and one that does not wait is refused', async () => {
+    const script = 'test-an-hourly-close-can-be-withdrawn.py';
+    const name = 'fn_cash_hourly_table_withdraw';
+    // The close it races is carried on too: a paid close is safe only while both keep their order.
+    const close = installSince(
+      'fn_cash_hourly_table_close',
+      '20261208074650_cash_hourly_closer_respects_human_seat_offers.sql'
+    );
+    const body = installNewest(name);
+    const hasty = body.replace(/PERFORM pg_advisory_xact_lock\([^;]*;/, '');
+    expect(hasty).not.toBe(body);
+    const [newest, broken] = await Promise.all([
+      prove(script, close + body, `${name}-now`),
+      prove(script, close + hasty, `${name}-hasty`),
+    ]);
+    expect(newest.code, newest.said).toBe(0);
+    expect(broken.said).toMatch(/FAIL the close is first: the withdrawal waits for it/);
+  }, 120_000);
+
   it('the watch of refused private closes is proved on its newest body, and a silent one is refused', async () => {
     const script = 'test-a-refused-private-close-is-heard.py';
     const body = installNewest('fn_ca_private_close_refused_watch');

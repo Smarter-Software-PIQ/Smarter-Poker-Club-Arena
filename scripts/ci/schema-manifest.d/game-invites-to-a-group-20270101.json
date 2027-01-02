@@ -1,0 +1,4 @@
+{
+  "_owner": "20270101224157 (installed) and 20270102000844 (the list's last form): what the one invite popup calls.",
+  "functions": ["fn_send_game_invites", "fn_game_invite_contacts", "fn_game_invite_results"]
+}

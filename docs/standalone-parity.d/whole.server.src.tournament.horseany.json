@@ -1,5 +1,5 @@
 {
   "path": "server/src/tournament/horse*",
-  "why": "Horses play only in Midway clubs (owner).",
-  "standaloneGets": "Real players only, which is the rule."
+  "why": "Midway's Horses are run by the platform. A club outside a union borrows them instead (owner, 2027-01-01).",
+  "standaloneGets": "Real players only. Its owner may borrow Horses for cash tables, not for tournaments."
 }

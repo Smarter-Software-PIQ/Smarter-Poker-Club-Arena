@@ -80,6 +80,22 @@ const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', LANG: 'C' };
 for (const key of Object.keys(env)) if (key.startsWith('PG')) delete env[key];
 
 let corpus: { name: string; sql: string }[] = [];
+/** The files as they stood before the fix: a later one that writes the function again carries the fix. */
+const beforeTheFix = () => {
+  const fix = corpus.find((m) => m.name.endsWith(FIX))!.name;
+  return corpus.filter((m) => m.name < fix);
+};
+const bodies = (files: { sql: string }[]) =>
+  files.flatMap((m) =>
+    [
+      ...m.sql.matchAll(
+        new RegExp(
+          `CREATE OR REPLACE FUNCTION public\\.${FN}\\(\\)[\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`,
+          'gi'
+        )
+      ),
+    ].map((found) => found[0])
+  );
 let dir = '';
 let socket = '';
 let started = false;
@@ -120,22 +136,14 @@ beforeAll(() => {
     )
   );
   started = true;
-  const body = corpus
-    .filter((m) => !m.name.endsWith(FIX))
-    .flatMap((m) => [
-      ...m.sql.matchAll(
-        new RegExp(
-          `CREATE OR REPLACE FUNCTION public\\.${FN}\\(\\)[\\s\\S]*?AS (\\$\\w*\\$)[\\s\\S]*?\\1;`,
-          'gi'
-        )
-      ),
-    ])
-    .at(-1)![0];
+  const body = bodies(beforeTheFix()).at(-1)!;
   play(`
     create role anon; create role authenticated; create role service_role;
     create role engine_lane login;
     create table clubs(id uuid primary key, asset text);
-    create table tables(id uuid primary key, club_id uuid, tournament_id uuid);
+    create table tables(id uuid primary key, club_id uuid, tournament_id uuid, union_id uuid);
+    create schema smarter_private;
+    create table smarter_private.club_horse_visits(club_id uuid, horse_id uuid, status text);
     create table table_seats(table_id uuid, user_id uuid, stack numeric, left_at timestamptz);
     create table cash_player_session(player_id uuid, scope_type text, scope_id uuid, closed_at timestamptz,
       closed_reason text, final_stack numeric, final_stack_captured_at timestamptz,
@@ -163,7 +171,7 @@ describe('a check that runs at commit has its own rights', () => {
   });
 
   it('and the reader finds the one that failed when its fix is taken away', () => {
-    expect(deferredTriggers(corpus.filter((m) => !m.name.endsWith(FIX)))).toEqual([
+    expect(deferredTriggers(beforeTheFix())).toEqual([
       `zz_close_session_when_seat_vacated@table_seats runs ${FN}`,
     ]);
   });
@@ -185,5 +193,18 @@ describe('a check that runs at commit has its own rights', () => {
       play('select closed_reason, final_stack, financial_capture_status from cash_player_session;')
     ).toBe('seat_vacated|42.50|exact');
     expect(psql('select * from clubs;', 'engine_lane').stderr).toContain('permission denied');
+
+    // And so does the newest body, when a later migration has written it again.
+    const fix = corpus.find((m) => m.name.endsWith(FIX))!.name;
+    const newest = bodies(corpus.filter((m) => m.name > fix)).at(-1);
+    if (!newest) return;
+    play(`${newest}
+      update table_seats set left_at=null;
+      update cash_player_session set closed_at=null, closed_reason=null, final_stack=null,
+        final_stack_captured_at=null, financial_capture_status=null, close_table_id=null;`);
+    expect(psql('begin; select leave(); commit;', 'engine_lane').stderr).toBe('');
+    expect(
+      play('select closed_reason, final_stack, financial_capture_status from cash_player_session;')
+    ).toBe('seat_vacated|42.50|exact');
   });
 });

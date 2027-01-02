@@ -5,12 +5,21 @@
  */
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { applySeo, resolveSeo } from '../../lib/seo';
+import { applySeo, normalisePath, resolveSeo } from '../../lib/seo';
 
 export default function RouteSeo() {
   const { pathname, search } = useLocation();
   useEffect(() => {
-    applySeo(resolveSeo(pathname, search));
+    const entry = resolveSeo(pathname, search);
+    applySeo(entry);
+    if (normalisePath(pathname) !== '/help') return;
+    let cancelled = false;
+    void import('../../pages/helpContent').then(({ withHelpFaqSchema }) => {
+      if (!cancelled) applySeo(withHelpFaqSchema(entry));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [pathname, search]);
   return null;
 }

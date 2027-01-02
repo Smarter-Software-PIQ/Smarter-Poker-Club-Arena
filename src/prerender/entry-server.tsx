@@ -36,6 +36,7 @@ import {
   resolveSeo,
   type SeoEntry,
 } from '../lib/seo';
+import { withHelpFaqSchema } from '../pages/helpContent';
 import PokerArenaLandingPage from '../pages/PokerArenaLandingPage';
 import HelpPrerender from './HelpPrerender';
 import LegalPrerender from './LegalPrerender';
@@ -143,5 +144,5 @@ export function renderPublicPage(path: string): PrerenderedPage {
       </ConsoleSkinProvider>
     </StrictMode>
   );
-  return { path, html, seo: resolveSeo(path) };
+  return { path, html, seo: withHelpFaqSchema(resolveSeo(path)) };
 }

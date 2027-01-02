@@ -48,6 +48,14 @@ const STUBS_SQL = readFileSync(
   'utf8'
 );
 
+const COVER_SQL = readFileSync(
+  join(
+    ROOT,
+    'supabase/migrations/20270101020930_a_cover_alert_closes_when_its_event_is_settled.sql'
+  ),
+  'utf8'
+);
+
 const PG_BIN = [
   process.env.PG_BIN,
   '/opt/homebrew/opt/postgresql@17/bin',
@@ -370,7 +378,8 @@ DECLARE
 BEGIN
   -- Preserves exact_original_disposed_zero_chip, disposed_hand_remeasurement_v1,
   -- Tournament.satellite_qualifiers_refused_repeatedly, tournament.real_time_payout_refused,
-  -- and tournament_satellite_settlements markers from prior classes.
+  -- tournament_satellite_settlements, GameServer.tournament_orphan_claim_exhausted and
+  -- smarter_private.financial_alerts_proven_over(p_apply, p_limit) markers from other classes.
   -- CLASS 6: a proven finish refusal whose tournament has since finished. The
   RETURN jsonb_build_object(
     'ok', true,
@@ -431,6 +440,42 @@ $function$;
       'aaaa0001-0000-0000-0000-000000000001',
       'aaaa0002-0000-0000-0000-000000000002',
     ]);
+  });
+
+  // Alert 466824: overlay_cover_short fired for the first time on 2027-01-01 and
+  // nothing closed it after the event was paid. Uses the rows of the case above.
+  it('a cover alert closes only when its event is settled, and house money never does', () => {
+    const seed = `
+      UPDATE public.financial_alerts SET resolved = false;
+      UPDATE public.financial_alerts SET source = 'HorseOverlayGuard.overlay_cover_short'
+       WHERE source LIKE 'HorseOverlayGuard.%';
+      INSERT INTO public.financial_alerts (id, source, severity, context) VALUES
+        ('aaaa0007-0000-0000-0000-000000000007', 'Tournament.guarantee_closed_with_house_money', 'warning',
+         '{"tournament_id":"22222222-0000-0000-0000-000000000001"}'::jsonb)
+      ON CONFLICT (id) DO NOTHING;`;
+    const run = `
+      SELECT public.fn_resolve_settled_financial_alerts(false, 100)->>'overlay_guard_settled';
+      SELECT public.fn_resolve_settled_financial_alerts(true, 100)->>'overlay_guard_settled';
+      SELECT coalesce(jsonb_agg(id ORDER BY id), '[]'::jsonb) FROM public.financial_alerts WHERE resolved IS TRUE;`;
+
+    // The resolver as it stood: every cover alert stays open for ever.
+    expect(psql(seed + run).split('\n')).toEqual(['0', '0', '[]']);
+
+    psql(extractDoBlock(COVER_SQL, 'patch'));
+    const [preview, applied, closed] = psql(seed + run).split('\n');
+    expect([preview, applied]).toEqual(['2', '2']);
+    // Settled and cancelled close. No receipt, money left in escrow, still
+    // registering, critical, and the house-money report all stay open.
+    expect(JSON.parse(closed)).toEqual([
+      'aaaa0001-0000-0000-0000-000000000001',
+      'aaaa0002-0000-0000-0000-000000000002',
+    ]);
+  });
+
+  it("the cover alert migration's own install probe passes and leaves nothing behind", () => {
+    const before = psql('SELECT count(*) FROM public.financial_alerts');
+    psql(extractDoBlock(COVER_SQL, 'probe'));
+    expect(psql('SELECT count(*) FROM public.financial_alerts')).toBe(before);
   });
 
   it('20261216225505 fails closed when replacement index is absent or stub is valid, and drops all 4 INVALID stubs cleanly', () => {

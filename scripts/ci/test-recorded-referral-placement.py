@@ -45,7 +45,10 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20270101041530_a_club_notification_stays_inside_its_club.sql',
                            # Writes the audience list again with one more kind; every join notice stays its
                            # recipient's own.
-                           '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql']
+                           '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql',
+                           # Adds three bell titles to the operational alert list. A join notice has
+                           # another type, so every notice and push below is unchanged.
+                           '20270101213734_a_restart_is_named_for_what_happened.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -97,6 +100,10 @@ REVIEWED_CALLERS = {
     # its body or any join-notification function; proven by
     # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
     '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
+    # Only names fn_join_club_atomic, inside a request path the member trigger already read: it
+    # changes no function of this chain and writes no notice. A borrowed Horse writes none either;
+    # proven by tests/unit/anOwnerBorrowsHorses.pg.test.ts.
+    '20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
@@ -756,6 +763,8 @@ try:
             # A join notice reads no game; the later steps bring their own tables.
             q('DROP TABLE public.tournaments, public.tables, public.tournament_players, public.table_seats')
             continue
+        if successor == '20270101213734_a_restart_is_named_for_what_happened.sql':
+            q((ROOT / 'scripts/ci/fixtures/messenger-notification/restart-title.sql').read_text())
         if successor == '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql':
             # Of this file a join notice meets only the audience list, run byte for byte. The
             # rest reads clubs nobody joined: tests/unit/anEmptyClubIsNudgedOnce.pg.test.ts.

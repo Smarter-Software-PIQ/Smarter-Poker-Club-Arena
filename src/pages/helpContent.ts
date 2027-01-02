@@ -7,6 +7,8 @@
  * answers as static HTML for readers and crawlers that never run the bundle.
  * One source, two renderers: edit the copy here and both pages change.
  */
+import { canonicalUrl, type SeoEntry } from '../lib/seo';
+
 export interface FAQItem {
   category: 'Account' | 'Clubs' | 'Play' | 'Rewards' | 'Safety';
   question: string;
@@ -98,6 +100,35 @@ export const FAQ_ITEMS: FAQItem[] = [
       'Choose Send Support Request, Select Bug, And Describe What Happened. The Form Only Confirms Success After The Request Reaches The Support Queue.',
   },
 ];
+
+/**
+ * Google's FAQPage rich result for the Help Center, built from FAQ_ITEMS so
+ * the schema can never say something the page does not. Kept here, not in
+ * seo.ts, so first paint does not download Help Center schema code.
+ */
+export function withHelpFaqSchema(
+  entry: SeoEntry,
+  items: readonly FAQItem[] = FAQ_ITEMS
+): SeoEntry {
+  if (entry.canonicalPath !== '/help') return entry;
+  const graph = Array.isArray(entry.jsonLd) ? entry.jsonLd : entry.jsonLd ? [entry.jsonLd] : [];
+  if (graph.some((node) => node['@type'] === 'FAQPage')) return entry;
+  return {
+    ...entry,
+    jsonLd: [
+      ...graph,
+      {
+        '@type': 'FAQPage',
+        '@id': `${canonicalUrl('/help')}#faq`,
+        mainEntity: items.map((item) => ({
+          '@type': 'Question',
+          name: item.question,
+          acceptedAnswer: { '@type': 'Answer', text: item.answer },
+        })),
+      },
+    ],
+  };
+}
 
 export const QUICK_LINKS = [
   { label: 'Find A Club', path: '/search' },

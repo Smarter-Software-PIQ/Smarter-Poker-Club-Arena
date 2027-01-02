@@ -75,6 +75,7 @@ import { ArenaReadings, ArenaRow, ArenaState } from '../components/ops/ArenaOps'
 import './AgentDashboardPage.css';
 import AgentScoreCard from '../components/agent/AgentScoreCard';
 import { AgentFollowUpCase } from '../components/agent/AgentFollowUpCase';
+import { GameInviteResultsCase } from '../components/agent/GameInviteResultsCase';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useToast } from '../components/common/Toast';
@@ -299,6 +300,9 @@ function AgentDashboardContent() {
   const cashoutsShown =
     cashoutsAvailable || (cashoutsRechecking && cashoutRowsScope.current?.() === true);
   const cashoutRowsVerifiedRef = useRef(false);
+  /* A read that has not finished is not a read that failed. Opened on this tab
+     from the Hub, the page said the queue could not be verified until it was. */
+  const [cashoutsReading, setCashoutsReading] = useState(true);
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
   const [pendingCashoutsTruncated, setPendingCashoutsTruncated] = useState(false);
   const [commissions, setCommissions] = useState<AgentCommission[]>([]);
@@ -432,6 +436,7 @@ function AgentDashboardContent() {
       cashoutRowsCurrent.current = null;
       setCashoutsAvailable(false);
       setCashoutsRechecking(cashoutRowsVerifiedRef.current);
+      setCashoutsReading(true);
       // The page itself never goes back to its loading state: `loading`
       // starts true for the first paint and only ever comes down from here.
       // Re-read the window Load More has reached, plus one row to tell
@@ -764,6 +769,7 @@ function AgentDashboardContent() {
         if (isCurrent()) {
           setLoading(false);
           setCashoutsRechecking(false);
+          setCashoutsReading(false);
           if (trailing !== undefined) void loadDashboard(trailing);
         }
       }
@@ -1443,7 +1449,9 @@ function AgentDashboardContent() {
 
   const isOwnerOrAdmin = ['owner', 'co_owner', 'admin'].includes(role);
   const isOwner = role === 'owner';
-  const pendingCashoutTotal = sumChips(pendingCashouts.map((c: CashoutRequest) => c.amount || 0));
+  // Counted the way the Hub counts: what this viewer can decide. The rest are listed, marked.
+  const cashoutsToDecide = pendingCashouts.filter((c) => c.gate?.canDecide !== false);
+  const cashoutsToDecideTotal = sumChips(cashoutsToDecide.map((c) => c.amount || 0));
 
   return (
     <div className="arena-workspace agent-dash-page">
@@ -1601,10 +1609,11 @@ function AgentDashboardContent() {
       </div>
 
       {/* Pending Cashouts Alert */}
-      {cashoutsShown && pendingCashouts.length > 0 && tab !== 'cashouts' && (
+      {cashoutsShown && cashoutsToDecide.length > 0 && tab !== 'cashouts' && (
         <button type="button" className="agent-dash-alert" onClick={() => setTab('cashouts')}>
-          <strong>{pendingCashouts.length}</strong> Pending Cashout Request
-          {pendingCashouts.length !== 1 ? 's' : ''} - {fmtChips(pendingCashoutTotal)} Chips Waiting
+          <strong>{cashoutsToDecide.length}</strong> Pending Cashout Request
+          {cashoutsToDecide.length !== 1 ? 's' : ''} - {fmtChips(cashoutsToDecideTotal)} Chips
+          Waiting
         </button>
       )}
 
@@ -1634,6 +1643,7 @@ function AgentDashboardContent() {
 
       {/* ══════ TAB: OVERVIEW ══════ */}
       {tab === 'overview' && clubId && <AgentFollowUpCase clubId={clubId} />}
+      {tab === 'overview' && clubId && <GameInviteResultsCase key={user?.id} clubId={clubId} />}
       {tab === 'overview' && (
         <section className="arena-case arena-ops-case" aria-label="Overview">
           <ArenaReadings
@@ -1792,12 +1802,12 @@ function AgentDashboardContent() {
           )}
 
           {decisions.error && <p role="status">{decisions.error}</p>}
-          {cashoutsRechecking && !cashoutsAvailable && (
+          {cashoutsReading && !cashoutsAvailable && (
             <p className="arena-ops-copy" role="status">
               Checking Pending Cashouts...
             </p>
           )}
-          {!cashoutsShown ? (
+          {!cashoutsShown && cashoutsReading ? null : !cashoutsShown ? (
             <ArenaState
               tone="error"
               title="Pending Cashouts Could Not Be Verified."
