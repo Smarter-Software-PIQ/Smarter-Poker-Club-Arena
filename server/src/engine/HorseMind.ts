@@ -71,7 +71,12 @@ import {
   type HorseWinnerReadState,
 } from './HorseWinnerRead.js';
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
-import { decisionHudCounts } from './opponentHud/OpponentHud.js';
+import {
+  decisionHudCounts,
+  decisionHudFamily,
+  decisionHudOpponent,
+} from './opponentHud/OpponentHud.js';
+import type { HudCount } from './opponentHud/OpponentHudProfile.js';
 import {
   sharedFoldTo3BetRead,
   sharedOmahaManiacReRaiseWidth,
@@ -120,6 +125,24 @@ import {
   nlhFormatSharedFoldTo3BetOf,
   nlhFormatSharedRiverFoldOf,
 } from './opponentKnowledge/decisionOpponentKnowledge.js';
+
+export interface DecisionHudSmallBetSnapshot {
+  readonly family: string | null;
+  readonly lc?: Readonly<Record<string, HudCount>> | undefined;
+  readonly eff?: Readonly<Record<string, HudCount>> | undefined;
+}
+
+export function readDecisionHudSmallBetSnapshot(opponentId: string): DecisionHudSmallBetSnapshot {
+  const hudFam = decisionHudFamily();
+  if (!hudFam) return { family: null };
+  const hudOpp = decisionHudOpponent(opponentId, hudFam);
+  const hudEff = decisionHudCounts(opponentId, hudFam);
+  return {
+    family: hudFam,
+    lc: hudOpp?.lc,
+    eff: hudEff ?? hudOpp?.eff,
+  };
+}
 /**
  * ===============================================================================
  * HORSE MIND - Real-Time Opponent Intelligence (V3 - 2026-07-23)
