@@ -35,8 +35,8 @@ export interface SmarterPokerAdEntry {
 }
 
 /**
- * What shows before this device has read the live list, and when it cannot.
- * The picture carries the title; the lobby prints the line.
+ * Every ad that comes with its own picture. Which of them show is the live
+ * list's choice. The picture carries the title; the lobby prints the line.
  */
 export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
   {
@@ -140,8 +140,15 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
   },
 ];
 
+/**
+ * What shows before this device has read the live list, and when it cannot.
+ * Poker Near Me alone, as Dan ordered on January 1, 2027, until further notice.
+ */
+export const WITHOUT_A_LIST = SMARTER_POKER_ADS.filter((ad) => ad.id === 'poker-near-me');
+
 export const SMARTER_POKER_AD_KEY = 'ca.lobby.smarter-poker-ad';
-export const LOBBY_ADS_KEY = 'ca.lobby.smarter-poker-ads';
+/** Numbered: a list saved before that order still holds all fourteen, and is not read. */
+export const LOBBY_ADS_KEY = 'ca.lobby.smarter-poker-ads.2';
 /** "48 Tournaments In TX Today" and a headline are not shown once they are this old. */
 const LIVE_LINE_MS = 3 * 60 * 60 * 1000;
 /** A list this fresh is not read again. */
@@ -235,7 +242,7 @@ export function smarterPokerAdsFor(
   const ads = (mine?.rows ?? [])
     .map((row) => entryFrom(row, fresh))
     .filter((ad): ad is SmarterPokerAdEntry => ad !== null);
-  if (!ads.length) return SMARTER_POKER_ADS;
+  if (!ads.length) return WITHOUT_A_LIST;
   return [...ads.filter((ad) => !ad.used), ...ads.filter((ad) => ad.used)];
 }
 

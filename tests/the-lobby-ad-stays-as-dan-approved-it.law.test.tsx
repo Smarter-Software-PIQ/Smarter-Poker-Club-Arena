@@ -17,6 +17,7 @@ import {
   nextSmarterPokerAd,
   SMARTER_POKER_AD_KEY,
   SMARTER_POKER_ADS,
+  WITHOUT_A_LIST,
   smarterPokerAdsFor,
 } from '../src/lib/smarterPokerAds';
 
@@ -81,8 +82,10 @@ const PAGES = [
 const LAST = PAGES[PAGES.length - 1][0];
 
 const ad = () => screen.getByTestId('smarter-poker-ad');
+/** A player whose live list holds all fourteen, and who last saw `id`. */
 const after = (id: string) => {
   window.sessionStorage.clear();
+  keep(PAGES.map(([page]) => row(page)));
   const ids = PAGES.map(([page]) => page);
   window.localStorage.setItem(SMARTER_POKER_AD_KEY, ids.slice(0, ids.indexOf(id) + 1).join(','));
 };
@@ -131,6 +134,22 @@ describe('what the ad shows', () => {
     expect(SMARTER_POKER_ADS.map((entry) => [entry.id, entry.path])).toEqual(PAGES);
   });
 
+  it('shows Poker Near Me alone until the live list says otherwise', () => {
+    // Dan, January 1, 2027: "only have the Poker Near Me ad displayed", until further notice.
+    window.localStorage.setItem(
+      'ca.lobby.smarter-poker-ads',
+      JSON.stringify({ userId: 'me', at: Date.now(), rows: [row('daily-trivia')] })
+    );
+    for (const user of [null, 'me'])
+      expect([1, 2, 3].map(() => nextSmarterPokerAd(user).id)).toEqual(
+        Array(3).fill('poker-near-me')
+      );
+    keep([row('poker-near-me', { used: true })]);
+    expect([1, 2, 3].map(() => nextSmarterPokerAd('me').id)).toEqual(
+      Array(3).fill('poker-near-me')
+    );
+  });
+
   it('wears the approved pictures and no others', () => {
     const files = readdirSync(resolve(ROOT, ART)).sort();
     expect(files).toEqual(Object.keys(APPROVED).sort());
@@ -155,7 +174,7 @@ describe('what the ad shows', () => {
     after(LAST);
     const fetched = vi.fn().mockRejectedValue(new Error('offline'));
     vi.stubGlobal('fetch', fetched);
-    render(<SmarterPokerAd userId={null} />);
+    render(<SmarterPokerAd userId="me" />);
     await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
     expect(ad().getAttribute('data-ad')).toBe('daily-trivia');
     expect(screen.queryByRole('button')).toBeNull();
@@ -166,17 +185,19 @@ describe('when it changes', () => {
   it('shows every feature once before any repeats, one per visit', () => {
     after(LAST);
     const ids = PAGES.map(([id]) => id);
-    expect([...ids, ids[0]].map(() => nextSmarterPokerAd().id)).toEqual([...ids, ids[0]]);
+    expect([...ids, ids[0]].map(() => nextSmarterPokerAd('me').id)).toEqual([...ids, ids[0]]);
   });
 
   it('still takes turns when the device refuses storage', () => {
+    after(LAST);
+    smarterPokerAdsFor('me'); // Read into this page before storage goes away.
     const refuse = () => {
       throw new Error('refused');
     };
     vi.stubGlobal('localStorage', { getItem: refuse, setItem: refuse });
     vi.stubGlobal('sessionStorage', { getItem: refuse, setItem: refuse });
-    const first = nextSmarterPokerAd().id;
-    expect(nextSmarterPokerAd().id).not.toBe(first);
+    const first = nextSmarterPokerAd('me').id;
+    expect(nextSmarterPokerAd('me').id).not.toBe(first);
   });
 
   it('skips nobody when a tapped ad moves among the ones already tried', () => {
@@ -198,26 +219,26 @@ describe('when it changes', () => {
   it('stays on the same ad when the app restarts itself, and moves on at a real reload', () => {
     after('poker-near-me');
     forgetSmarterPokerAdsForTests();
-    expect(nextSmarterPokerAd().id).toBe('training-games');
+    expect(nextSmarterPokerAd('me').id).toBe('training-games');
     // Seen on a real iPhone: the shared memory was old, and the restart changed the ad mid-tap.
     window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'daily-trivia');
     window.history.replaceState(null, '', `/?_cb=${Date.now()}`);
     forgetSmarterPokerAdsForTests();
-    expect(nextSmarterPokerAd().id).toBe('training-games');
-    expect(nextSmarterPokerAd().id).toBe('bankroll-manager');
+    expect(nextSmarterPokerAd('me').id).toBe('training-games');
+    expect(nextSmarterPokerAd('me').id).toBe('bankroll-manager');
     window.history.replaceState(null, '', `/?_cb=${Date.now() - 60_000}`);
     forgetSmarterPokerAdsForTests();
-    expect(nextSmarterPokerAd().id).toBe('personal-assistant');
+    expect(nextSmarterPokerAd('me').id).toBe('personal-assistant');
   });
 
   it('moves on when the lobby opens again and when Back restores it, never while looking', () => {
     after('magazine');
-    const visit = render(<SmarterPokerAd userId={null} />);
+    const visit = render(<SmarterPokerAd userId="me" />);
     expect(ad().getAttribute('data-ad')).toBe('poker-near-me');
     expect(ad().getAttribute('href')).toBe(location.origin + '/hub/poker-near-me/lobby');
     expect(ad().getAttribute('target')).toBeNull();
     visit.unmount();
-    render(<SmarterPokerAd userId={null} />);
+    render(<SmarterPokerAd userId="me" />);
     expect(ad().getAttribute('data-ad')).toBe('training-games');
     restore(false);
     expect(ad().getAttribute('data-ad')).toBe('training-games');
@@ -233,7 +254,7 @@ describe('when it changes', () => {
       'daily-trivia',
     ]);
     // Somebody else on this device gets their own list, never this one.
-    expect(smarterPokerAdsFor('another')).toBe(SMARTER_POKER_ADS);
+    expect(smarterPokerAdsFor('another')).toBe(WITHOUT_A_LIST);
   });
 });
 
@@ -257,7 +278,7 @@ describe('a tap never closes what is running', () => {
     const openHub = vi.fn(() => true);
     render(
       <InTabLobbyContext.Provider value={{ openHub, openTournament: () => false, goBack: vi.fn() }}>
-        <SmarterPokerAd userId={null} clubId="club-1" />
+        <SmarterPokerAd userId="me" clubId="club-1" />
       </InTabLobbyContext.Provider>
     );
     tap();
@@ -269,7 +290,7 @@ describe('a tap never closes what is running', () => {
     document.body.dataset.caLiveTables = '2';
     const emit = vi.spyOn(masterBus, 'emit').mockImplementation(() => undefined as never);
     const onOpen = vi.fn();
-    render(<SmarterPokerAd userId={null} onOpen={onOpen} />);
+    render(<SmarterPokerAd userId="me" onOpen={onOpen} />);
     tap();
     expect(emit).toHaveBeenCalledWith('OPEN_HUB_TAB', { path: '/hub/social-media' });
     expect(onOpen).toHaveBeenCalled();
@@ -278,7 +299,7 @@ describe('a tap never closes what is running', () => {
   it('opens over the phone app, which stays where it was', () => {
     native.on = true;
     after('breaking-news');
-    render(<SmarterPokerAd userId={null} />);
+    render(<SmarterPokerAd userId="me" />);
     tap();
     expect(native.leaveForHub).toHaveBeenCalledWith('/hub/social-media');
   });
@@ -356,7 +377,7 @@ describe('what each ad says is current', () => {
     );
     expect(ad().textContent).toBe('');
     keep([row('winter', { image: 'https://elsewhere.example/x.webp' })]);
-    expect(smarterPokerAdsFor('me')).toBe(SMARTER_POKER_ADS);
+    expect(smarterPokerAdsFor('me')).toBe(WITHOUT_A_LIST);
   });
 
   it('never opens a page outside the World Hub', () => {
@@ -364,11 +385,10 @@ describe('what each ad says is current', () => {
   });
 
   it('keeps the ad on screen when the list cannot be read', async () => {
-    after(LAST);
     db.rpc.mockResolvedValue({ data: null, error: { message: 'down' } });
     render(<SmarterPokerAd userId="me" />);
     await vi.waitFor(() => expect(db.rpc).toHaveBeenCalledWith('fn_lobby_ads'));
-    expect(ad().getAttribute('data-ad')).toBe('daily-trivia');
+    expect(ad().getAttribute('data-ad')).toBe('poker-near-me');
   });
 });
 

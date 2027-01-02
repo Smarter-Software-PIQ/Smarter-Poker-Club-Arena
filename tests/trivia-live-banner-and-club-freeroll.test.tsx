@@ -15,7 +15,7 @@ import {
 } from '../src/trivia/triviaLiveBannerModel';
 import TriviaSeatReminder from '../src/components/lobby/TriviaSeatReminder';
 import SmarterPokerAd from '../src/components/lobby/SmarterPokerAd';
-import { SMARTER_POKER_AD_KEY } from '../src/lib/smarterPokerAds';
+import { LOBBY_ADS_KEY } from '../src/lib/smarterPokerAds';
 
 // This fixture owns the schedule and clock. Keep a cold SDK import and its
 // session refresh outside the simulated 12-minute countdown.
@@ -216,7 +216,22 @@ describe('Club Arena Trivia Live Banner & Club Freeroll entry points (Items 8, 1
     });
     vi.stubGlobal('fetch', okFetch);
 
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'diamond-store');
+    // The live list decides which ads show. Here it holds Trivia.
+    window.localStorage.setItem(
+      LOBBY_ADS_KEY,
+      JSON.stringify({
+        userId: 'u-1',
+        at: Date.now(),
+        rows: [
+          {
+            id: 'ad-trivia',
+            key: 'feature_daily_trivia',
+            title: 'Daily Trivia',
+            path: '/hub/trivia/daily',
+          },
+        ],
+      })
+    );
     render(<SmarterPokerAd userId="u-1" />);
     await vi.waitFor(() => {
       expect(screen.getByTestId('smarter-poker-ad').textContent).toContain('Live In 12:00');
@@ -319,7 +334,22 @@ describe('Trivia Live seat across Arena', () => {
   it('shares the schedule with the lobby, wakes at countdown and opens the exact seat without replacing poker', async () => {
     const { current, fetch } = fixture();
     current.phase = 'countdown';
-    window.localStorage.setItem(SMARTER_POKER_AD_KEY, 'diamond-store');
+    // The live list decides which ads show. Here it holds Trivia.
+    window.localStorage.setItem(
+      LOBBY_ADS_KEY,
+      JSON.stringify({
+        userId: 'u1',
+        at: Date.now(),
+        rows: [
+          {
+            id: 'ad-trivia',
+            key: 'feature_daily_trivia',
+            title: 'Daily Trivia',
+            path: '/hub/trivia/daily',
+          },
+        ],
+      })
+    );
     render(
       <>
         <TriviaSeatReminder userId="u1" />
