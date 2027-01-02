@@ -360,6 +360,8 @@ DECLARE
   v_none uuid := gen_random_uuid();
 BEGIN
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_none, 'role', 'authenticated')::text, true);
+  -- Every read below is keyed by a club that does not exist, so it answers from the indexes production would use.
+  PERFORM set_config('enable_seqscan', 'off', true);
   PERFORM count(*) FROM public.fn_club_cashier_members(v_none);
   PERFORM count(*) FROM public.fn_club_cashier_members_v2(v_none);
   PERFORM count(*) FROM public.fn_club_cashier_members_page_v3(v_none, NULL, NULL, 5);
