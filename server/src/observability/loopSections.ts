@@ -13,8 +13,6 @@
 export const LOOP_SECTIONS = [
   'horse_turn',
   'horse_answer',
-  'opponent_record',
-  'hand_event',
   'hand_save_encode',
   'table_broadcast',
   'health',

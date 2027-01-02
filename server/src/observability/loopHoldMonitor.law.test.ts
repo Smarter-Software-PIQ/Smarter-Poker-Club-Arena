@@ -128,14 +128,14 @@ describe('a named section', () => {
   it('gives a nested section its own time and the outer one the rest', () => {
     inLoopSection('horse_turn', () => {
       spin(10);
-      inLoopSection('opponent_record', () => spin(30));
+      inLoopSection('hand_save_encode', () => spin(30));
       spin(10);
     });
     const taken = Object.fromEntries(takeLoopSections().map((s) => [s.section, s]));
-    expect(taken.opponent_record!.ms).toBeGreaterThanOrEqual(30);
+    expect(taken.hand_save_encode!.ms).toBeGreaterThanOrEqual(30);
     expect(taken.horse_turn!.ms).toBeGreaterThanOrEqual(20);
     expect(taken.horse_turn!.runs).toBe(1);
-    const both = taken.horse_turn!.ms + taken.opponent_record!.ms;
+    const both = taken.horse_turn!.ms + taken.hand_save_encode!.ms;
     expect(taken.horse_turn!.ms).toBeLessThan(both);
     expect(takeLoopSections()).toEqual([]);
   });

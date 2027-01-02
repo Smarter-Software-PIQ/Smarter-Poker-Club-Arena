@@ -1,5 +1,4 @@
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
-import { inLoopSection } from '../observability/loopSections.js';
 import { randomUUID } from 'node:crypto';
 import {
   closeHourlyCashTable,
@@ -7306,9 +7305,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           )
             this.recordDispatchedHandStart(handNumber);
           const dispatch = () =>
-            inLoopSection('hand_event', () =>
-              this.handleHandEvent(event, players, persistenceGeneration, false, !!original)
-            );
+            this.handleHandEvent(event, players, persistenceGeneration, false, !!original);
           const handled =
             event.type === 'HAND_COMPLETE'
               ? this.dispatchFinancialHandComplete(dispatch)
