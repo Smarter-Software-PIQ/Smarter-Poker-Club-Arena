@@ -226,7 +226,7 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     expect(dealingSrc).toContain('capturePublicContinuationMetadata');
 
     // 3. Off-heap Buffer storage for mainHistoryCache entries (immediate on load + ACK fallback).
-    expect(historySrc).toContain("Buffer.from(JSON.stringify(packet), 'utf8')");
+    expect(historySrc).toContain('uncountedBufferOfText(JSON.stringify(packet))');
     expect(historySrc).toContain("known.serialized.payload.toString('utf8')");
     expect(historySrc).not.toContain('known.serialized.json');
 
@@ -329,7 +329,7 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
     // 2. HorseOwnPublicHistoryCache must serialize loaded packets immediately into off-heap
     // Buffers rather than retaining decoded JS object graphs in V8 Old Space until ACK.
     const forSnapshotSrc = sliceMethod(historySrc, 'forSnapshot(');
-    expect(forSnapshotSrc).toContain("Buffer.from(JSON.stringify(packet), 'utf8')");
+    expect(forSnapshotSrc).toContain('uncountedBufferOfText(JSON.stringify(packet))');
     expect(forSnapshotSrc).not.toContain('entry.packet = packet;');
   });
 

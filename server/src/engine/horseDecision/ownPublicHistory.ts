@@ -1,3 +1,4 @@
+import { uncountedBufferOfText } from '../../lib/uncountedBuffer.js';
 import {
   HORSE_HISTORY_LOAD_FAILURES,
   type HorseOwnPublicHistoryLoader,
@@ -612,7 +613,7 @@ export class HorseOwnPublicHistoryCache {
             // before a second turn on the same shard never ACK, which pinned
             // ~850 decoded graphs in V8 Old Space and duplicated JSON.stringify
             // across load + ACK.
-            const payload = Buffer.from(JSON.stringify(packet), 'utf8');
+            const payload = uncountedBufferOfText(JSON.stringify(packet));
             const bytes = payload.byteLength;
             if (bytes <= HISTORY_PACKET_MAX_BYTES && reserve(bytes)) {
               const hadPacket = entry.packet !== undefined;
@@ -787,7 +788,7 @@ export class HorseOwnPublicHistoryCache {
       // V8 heap string so retained history stays outside V8's old-space GC scan
       // (incident 1e532243 Phase 5).
       // Each client owns its ACK; another worker never acknowledges this one.
-      const payload = Buffer.from(JSON.stringify(entry.packet), 'utf8');
+      const payload = uncountedBufferOfText(JSON.stringify(entry.packet));
       const hadSerialized = entry.serialized !== undefined;
       const oldBytes = entry.serialized?.utf8Bytes ?? 0;
       entry.serialized = {

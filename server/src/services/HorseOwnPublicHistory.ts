@@ -1,3 +1,4 @@
+import { uncountedBufferOf } from '../lib/uncountedBuffer.js';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type {
   HorseHistoryLoadFailure,
@@ -209,7 +210,7 @@ function storeRawReadEntry(
   }
   const utf8 = Buffer.from(JSON.stringify(window), 'utf8');
   const compressed = utf8.byteLength >= RAW_READ_COMPRESS_THRESHOLD_BYTES;
-  const payload = compressed ? deflateRawSync(utf8, { level: 1 }) : utf8;
+  const payload = uncountedBufferOf(compressed ? deflateRawSync(utf8, { level: 1 }) : utf8);
   const bytes = payload.byteLength;
   if (bytes > HORSE_OWN_PUBLIC_HISTORY_CACHE_MAX_BYTES) return;
   evictRawReadEntry(key);
