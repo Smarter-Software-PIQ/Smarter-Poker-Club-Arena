@@ -38,6 +38,7 @@ NEEDED = [
     ("20270102073255", "to_regprocedure('public.fn_club_horses_arrive_at_events(uuid[])')"),
     # A new body, not a new name: null while the old one is installed.
     ("20270102082624", "(SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.fn_club_horse_record(uuid,integer)') AND prosrc LIKE '%t.total_rake%')"),
+    ("20270102181104", "(SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('public.fn_ca_short_event_notice(uuid)') AND prosrc LIKE '%waits for no fleet%')"),
 ]
 spec = importlib.util.spec_from_file_location("production_schema", HERE / "test-cancel-chain-on-production-schema.py")
 schema = importlib.util.module_from_spec(spec)
