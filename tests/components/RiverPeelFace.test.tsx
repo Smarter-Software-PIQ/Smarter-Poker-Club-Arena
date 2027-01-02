@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getCardImagePath } from '../../src/components/table/CardImage';
 import { placeRiver } from '../../src/components/table/riverLayout';
@@ -76,6 +76,19 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
     }
   });
 }
+
+it('draws every royal from one robe and survives a missing WebP', () => {
+  for (const rank of ['J', 'Q', 'K'] as const) {
+    const { container, unmount } = render(
+      <RiverPeel card={{ suit: 'd', rank }} deckStyle="4color" durationMs={3000} state="drag" />
+    );
+    const robe = container.querySelector('.river-peel__court image')!;
+    expect(robe.getAttribute('href')).toMatch(/4color\/spades_k\.webp$/);
+    fireEvent.error(robe);
+    expect(robe.getAttribute('href')).toMatch(/4color\/spades_k\.png$/);
+    unmount();
+  }
+});
 
 describe('the visual clock', () => {
   const card = { suit: 'd', rank: 'Q' } as const;

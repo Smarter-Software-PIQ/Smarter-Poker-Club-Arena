@@ -83,6 +83,14 @@ export function registerRiverPeelPixels() {
           path: 'public/cards/backs/table/classic_blue.webp',
           contentType: 'image/webp',
         });
+      // Every royal borrows this one robe, whatever card was dealt. Any other
+      // face request would name the card, and is reported below.
+      const robe = /^\/cards\/(4color|2color)\/spades_k\.webp$/.exec(url.pathname);
+      if (robe)
+        return route.fulfill({
+          path: `public/cards/${robe[1]}/spades_k.png`,
+          contentType: 'image/png',
+        });
       unexpected.push(url.pathname);
       return route.abort();
     });
@@ -94,6 +102,13 @@ export function registerRiverPeelPixels() {
       image.src = '/cards/backs/table/classic_blue.webp';
       await image.decode();
       await document.fonts.ready;
+      await Promise.all(
+        ['4color', '2color'].map((deck) => {
+          const robe = new Image();
+          robe.src = `/cards/${deck}/spades_k.webp`;
+          return robe.decode();
+        })
+      );
       document.querySelectorAll<HTMLElement>('.river-peel').forEach((el, i) => {
         const reverse = Math.floor(i / 13) % 2 === 1;
         // A held pointer bypasses the decorative release spring, including
@@ -111,6 +126,9 @@ export function registerRiverPeelPixels() {
             (window as Window & { paint?: (ranks: string) => void }).paint!(values);
           },
           { p: pct, values }
+        );
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 250)))
         );
         return page.screenshot({ scale: 'css' });
       };

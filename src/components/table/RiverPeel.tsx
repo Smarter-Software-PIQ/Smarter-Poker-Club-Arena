@@ -90,7 +90,7 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
         ) : (
           <>
             <RiverPeelFace card={card} deckStyle={deckStyle}>
-              <RoyalSweatFigure />
+              <RoyalSweatFigure deckStyle={deckStyle} />
             </RiverPeelFace>
           </>
         )}
