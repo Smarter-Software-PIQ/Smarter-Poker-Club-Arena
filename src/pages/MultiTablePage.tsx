@@ -2555,11 +2555,8 @@ export default function MultiTablePage() {
   }, [hidden, offRoutePath, activeIndex, tables, navigationType, navigate]);
 
   useMasterBusSubscription('OPEN_LOBBY_TAB', (payload) => {
-    if (payload?.tournament) {
-      // Refused at the table cap, which it says out loud; the tables stay put.
-      openTournamentTab(payload.tournament);
-      return;
-    }
+    // One event's page in the lobby tab: answered below openTournamentTab.
+    if (payload?.tournament) return;
     // A lobby tab is a lobby too: it shows every live seat (see `hidden` above).
     if (user?.id) scheduleSeatResync();
     const prev = tablesRef.current;
@@ -4501,6 +4498,11 @@ export default function MultiTablePage() {
     },
     [notifyCapReached]
   );
+
+  /** A game invite's Join with tables running. Refused out loud at the table cap. */
+  useMasterBusSubscription('OPEN_LOBBY_TAB', (payload) => {
+    if (payload?.tournament) openTournamentTab(payload.tournament);
+  });
 
   /**
    * ─── THE CONTEXT THE EMBEDDED LOBBY NAVIGATES THROUGH ────────────────────
