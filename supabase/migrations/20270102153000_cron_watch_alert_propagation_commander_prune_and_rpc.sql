@@ -51,8 +51,7 @@
 -- @live-proof: (SELECT COALESCE((SELECT status = 'resolved' FROM public.ca_drift_incidents WHERE id = 'b56b7661-ead9-47bd-bf32-6ccd5e5e8b0f'), true))
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_anti_cheat_device_sightings_lower_device_user
-  ON public.anti_cheat_device_sightings (lower(device_id), user_id)
-  WHERE device_id IS NOT NULL AND btrim(device_id) <> '';
+  ON public.anti_cheat_device_sightings (lower(device_id), user_id);
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commander_audit_logs_created_at
   ON public.commander_audit_logs (created_at);
