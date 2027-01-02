@@ -25,6 +25,8 @@ phone's time went.
   6,900 style reads for a single bet.
 - **Portraits and name plates were painted one at a time**: write one, measure
   it, write the next. Each measurement laid the table out again.
+- **A shown hand looked for its lane** by asking every box on the table about
+  every spot, which was half of a showdown's pass.
 - **A table behind another tab** was still walked twice for every action on it.
   Brought back, it drew its bets beside their places for about a second: the tab
   starts the cards' entrances again, and the pass waited for them to land.
@@ -33,7 +35,8 @@ phone's time went.
 
 The badge is reached as the portrait's sibling. A portrait's style and box are
 read once and every row projected from them. All portraits are read, then all
-written, then all measured. The table's own scale is read once a pass. A hidden
+written, then all measured. The table's own scale is read once a pass. A shown
+hand asks only the boxes in its column. A hidden
 table reads nothing, and is placed in the very frame that shows it, as if its
 cards had landed; their entrances still play in full. On a phone, a pass over two frames long (it was 100 ms) marks it
 as too slow for one pass per small event; otherwise phones spent the time saved
@@ -43,16 +46,17 @@ One hand on a nine-seat phone table, the built scene, CPU slowed six times:
 
 | Action     | Longest pass, before | after  | All passes, before | after  |
 | ---------- | -------------------- | ------ | ------------------ | ------ |
-| First deal | 458 ms               | 330 ms | 1,137 ms           | 792 ms |
-| Raise      | 201 ms               | 99 ms  | 506 ms             | 291 ms |
-| Two folds  | 172 ms               | 72 ms  | 491 ms             | 238 ms |
-| Call       | 217 ms               | 99 ms  | 492 ms             | 271 ms |
-| Flop       | 142 ms               | 66 ms  | 699 ms             | 483 ms |
-| All-in     | 240 ms               | 114 ms | 399 ms             | 259 ms |
-| Showdown   | 296 ms               | 224 ms | 945 ms             | 580 ms |
-| Next hand  | 268 ms               | 142 ms | 660 ms             | 361 ms |
+| First deal | 475 ms               | 321 ms | 1,214 ms           | 735 ms |
+| Raise      | 213 ms               | 110 ms | 515 ms             | 294 ms |
+| Two folds  | 164 ms               | 63 ms  | 496 ms             | 244 ms |
+| Call       | 224 ms               | 107 ms | 534 ms             | 288 ms |
+| Flop       | 157 ms               | 66 ms  | 752 ms             | 483 ms |
+| Bet        | 219 ms               | 114 ms | 521 ms             | 292 ms |
+| All-in     | 266 ms               | 120 ms | 446 ms             | 261 ms |
+| Showdown   | 321 ms               | 121 ms | 986 ms             | 498 ms |
+| Next hand  | 323 ms               | 156 ms | 464 ms             | 399 ms |
 
-Style reads per pass fell from 3,816 to 477. The bench is a slowed Mac, not a
+Average of two runs each. Style reads per pass fell from 3,816 to 477. The bench is a slowed Mac, not a
 phone; a pass is about half what it was, not free. The live reports are the
 proof: `EngineStateClient.inbox_skipped_to_present` by build and player.
 
@@ -67,11 +71,10 @@ in the new.
 
 ## What is left
 
-The first deal (330 ms) and the showdown (224 ms) fell least. The deal is not
-mostly placement: portraits are decoded into outlines, the one size that fits
-every chair is searched for once, and the page mounts in the same second. At the
-showdown four tenths of a pass is finding a lane for each shown hand
-(`placeRows`), which this change does not touch. Both happen once a hand or less.
+The first deal fell least (475 to 321 ms, slowed six times). It is one pass that
+does every first-time job at once: portrait outlines, a reserved place for every
+fan and badge, the one size that fits every chair, the dealer button. No single
+part is more than a fifth of it. It happens when a table is opened, not on a hand.
 
 ## What stops it coming back
 
@@ -82,4 +85,6 @@ showdown four tenths of a pass is finding a lane for each shown hand
   (3,816 style reads against a limit of 700). It counts work, not time. The same
   file holds that a tab brought back is right in its first painted frame, and that
   a player leaving, a player joining and shown hands each place the table again.
+- `tests/the-table-layout-does-only-the-work-it-needs.law.test.ts`: a shown hand
+  gets the same lane as the plain search on 600 seeded tables, each box read once.
 - `tests/unit/protectedCardLayoutRevision.test.tsx`: a hidden table reads nothing.
