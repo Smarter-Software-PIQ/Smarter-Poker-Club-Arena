@@ -678,6 +678,33 @@ function extractInPlaceRewriteFirstOffsets(code, precomputedBlocks) {
   return offsets;
 }
 
+/**
+ * Functions a DO block rewrites by bare name (20261229134951, 20261230213520): a VALUES loop of
+ * ('name', '<pre-image md5>', needle, replacement) reads pg_get_functiondef(oid) from the pg_proc row
+ * `proname = r.name`, refuses any other md5, replaces the text and EXECUTEs it. A bare name has no
+ * signature to clear, so the pre-image it pins is returned with it: that exact image is installed no
+ * longer, and what replaced it is unknown here. No other overload and no other image is forgotten.
+ */
+function extractImagesRewrittenByName(blocks) {
+  const out = [];
+  for (const { body } of blocks) {
+    if (
+      !/\bVALUES\b/i.test(body) ||
+      !/pg_get_functiondef\s*\(\s*(?:\w+\.)?oid\s*\)[\s\S]*?\bproname\s*=\s*\w+\.\w+/i.test(body) ||
+      !/\bmd5\s*\(\s*\w+\s*\)\s*(?:<>|!=|is\s+distinct\s+from)\s*\w+\.\w+/i.test(body) ||
+      !/(\b[A-Za-z_]\w*)\s*:=\s*(?:pg_catalog\.)?replace\s*\(\s*\1\b[\s\S]*\bexecute\s+\1\s*;/i.test(
+        body
+      )
+    ) {
+      continue;
+    }
+    for (const m of body.matchAll(/\(\s*'([A-Za-z_]\w*)'\s*,\s*'([0-9a-f]{32})'\s*,/gi)) {
+      out.push({ name: m[1].toLowerCase(), md5: m[2].toLowerCase() });
+    }
+  }
+  return out;
+}
+
 export function extractMigrationMd5Pins(sql) {
   const src = String(sql);
   const hasMd5 = /[0-9a-f]{32}/i.test(src);
@@ -1074,7 +1101,12 @@ export function extractMigrationMd5Pins(sql) {
     });
   }
 
-  return { preImages, postImages, redefinedSigs };
+  return {
+    preImages,
+    postImages,
+    redefinedSigs,
+    rewrittenByName: extractImagesRewrittenByName(doBlocks),
+  };
 }
 
 /**
@@ -1183,6 +1215,11 @@ export function findPreimageCollisions(migrations) {
     // restore the new known post-image if present.
     for (const sig of redefinedSigs) {
       latestPostBySig.delete(sig);
+    }
+    for (const { name, md5 } of pins.rewrittenByName ?? []) {
+      for (const [sig, latest] of latestPostBySig) {
+        if (latest.md5 === md5 && bareFunctionName(sig) === name) latestPostBySig.delete(sig);
+      }
     }
 
     // Advance the known post-image state after checking this migration's pre-images.
