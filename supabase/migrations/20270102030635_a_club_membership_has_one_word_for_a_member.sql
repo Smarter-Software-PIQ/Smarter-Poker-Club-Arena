@@ -33,9 +33,11 @@ DECLARE
 BEGIN
   SELECT array_agg(DISTINCT club_id) INTO v_clubs FROM public.club_members WHERE status = 'approved';
   IF v_clubs IS NULL THEN RETURN; END IF;
-  -- The order every cashier path takes: each club's lock, then the rows.
-  PERFORM pg_advisory_xact_lock(hashtextextended('cashier-hierarchy:' || c::text, 0))
-    FROM (SELECT c FROM unnest(v_clubs) c ORDER BY c::text) locks;
+  -- As every cashier path does: each club's lock, then the rows. It never waits for one.
+  IF EXISTS (SELECT 1 FROM unnest(v_clubs) c
+              WHERE NOT pg_try_advisory_xact_lock(hashtextextended('cashier-hierarchy:' || c::text, 0))) THEN
+    RAISE EXCEPTION 'a cashier move is running in one of these clubs; nothing was changed';
+  END IF;
   PERFORM 1 FROM public.club_members WHERE status = 'approved' ORDER BY club_id, user_id FOR NO KEY UPDATE;
   SELECT array_agg(DISTINCT user_id), count(*) INTO v_users, v_rows
     FROM public.club_members WHERE status = 'approved';
@@ -83,6 +85,7 @@ END
 $one_word$;
 
 ALTER TABLE public.club_members ADD CONSTRAINT club_members_status_words
-  CHECK (status IN ('active', 'pending', 'suspended', 'banned', 'automatic'));
+  CHECK (status IN ('active', 'pending', 'suspended', 'banned', 'automatic')) NOT VALID;
+ALTER TABLE public.club_members VALIDATE CONSTRAINT club_members_status_words;
 
 COMMIT;
