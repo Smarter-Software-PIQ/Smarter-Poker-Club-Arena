@@ -2,7 +2,7 @@ import { warmTable } from '../../../services/tableWarmup';
 import { memo, useEffect, useMemo } from 'react';
 import { readFigures, rememberFigures } from '../../../lib/lobbyFigureCache';
 import { seatSalesClosedForTheNight, type LobbyEntry } from '../lobbyEntries';
-import { SPIN_SNG_OPENS_LABEL } from '../../../utils/spinSngHours';
+import { spinSngOpensLabel } from '../../../utils/spinSngHours';
 import { lobbyPlayerStateOf as playerStateOf, type LobbyRowContext } from '../lobbyCardContext';
 import { arenaGameCardDataFromEntry } from './arenaGameCardAdapter';
 import ArenaGameCard from './ArenaGameCard';
@@ -125,7 +125,7 @@ export function arenaGameCardActionsForEntry(
     }
     if (seatSalesClosedForTheNight(entry)) {
       return {
-        primaryLabel: SPIN_SNG_OPENS_LABEL,
+        primaryLabel: spinSngOpensLabel(),
         primaryTone: 'neutral',
         primaryDisabled: true,
       };

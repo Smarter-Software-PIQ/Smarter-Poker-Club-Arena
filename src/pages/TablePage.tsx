@@ -806,10 +806,9 @@ import {
   tournamentService,
   tournamentUnregisterSuccessText,
   tournamentUnregisterWasAlreadyStarted,
-  SPIN_SNG_CLOSED_MESSAGE,
 } from '../services/TournamentService';
 import { useSpinSngClosed } from '../hooks/useSpinSngClosed';
-import { SPIN_SNG_OPENS_LABEL } from '../utils/spinSngHours';
+import { spinSngClosedMessage, spinSngOpensLabel } from '../utils/spinSngHours';
 import {
   TournamentPromoRefusal,
   readResolvedAddOnReceipt,
@@ -28003,7 +28002,7 @@ function LiveTablePage({
          seat and then confirm a price they were never shown for it. */
       if (seatFirstConfirm !== null) return;
       if (seatSalesClosed) {
-        toast?.info?.(SPIN_SNG_CLOSED_MESSAGE);
+        toast?.info?.(spinSngClosedMessage());
         return;
       }
       setSeatFirstConfirm(seatNumber);
@@ -36291,7 +36290,7 @@ function LiveTablePage({
                   {tableState.isTournament && !seatFirstBuyIn
                     ? 'Spectating'
                     : seatSalesClosed
-                      ? `Spectating · ${SPIN_SNG_OPENS_LABEL}`
+                      ? `Spectating · ${spinSngOpensLabel()}`
                       : /* Seat-first: carry the live fill state so a spectator
                          can see how close the game is to firing without
                          counting avatars (Dan 2026-08-28 polish pass). The

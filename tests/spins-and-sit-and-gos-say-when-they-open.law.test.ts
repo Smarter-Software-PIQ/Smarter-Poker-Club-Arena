@@ -15,7 +15,7 @@ import {
   tournamentStatus,
   type LobbyTournamentRow,
 } from '../src/components/lobby/lobbyEntries';
-import { SPIN_SNG_OPENS_LABEL, spinSngClosed } from '../src/utils/spinSngHours';
+import { spinSngClosed, spinSngClosedMessage, spinSngOpensLabel } from '../src/utils/spinSngHours';
 import { __resetServerClock, recordServerTime } from '../src/utils/serverClock';
 
 vi.unmock('../src/utils/spinSngHours');
@@ -83,7 +83,7 @@ describe('Spins and Sit & Gos say when they open', () => {
     for (const game of [row(), row({ is_private: true } as Partial<LobbyTournamentRow>)]) {
       at('2027-01-02T10:00:00Z');
       const closed = tournamentEntry(game, 'spin');
-      expect(closed.statusLabel).toBe('Opens At 6:00 AM');
+      expect(closed.statusLabel).toBe(spinSngOpensLabel());
       expect(seatFirstJoinable(closed)).toBe(true); // the board's order is not touched
       expect(seatSalesClosedForTheNight(closed)).toBe(true);
       at('2027-01-02T12:00:00Z');
@@ -91,6 +91,17 @@ describe('Spins and Sit & Gos say when they open', () => {
       expect(open.statusLabel).toBe('Seats Available');
       expect(seatSalesClosedForTheNight(open)).toBe(false);
     }
+  });
+
+  it("names the opening on the player's own clock, in the badge and in the refusal", () => {
+    for (const closed of ['2027-01-02T09:00:00Z', '2027-01-02T11:59:30Z'].map(Date.parse)) {
+      expect(spinSngOpensLabel(closed, 'America/Chicago')).toBe('Opens At 6:00 AM');
+      expect(spinSngOpensLabel(closed, 'America/New_York')).toBe('Opens At 7:00 AM');
+      expect(spinSngOpensLabel(closed, 'America/Los_Angeles')).toBe('Opens At 4:00 AM');
+      expect(spinSngClosedMessage(closed, 'America/New_York')).toContain('Open Again At 7:00 AM');
+    }
+    for (const changeDay of ['2027-03-14T08:30:00Z', '2027-11-07T09:30:00Z'].map(Date.parse))
+      expect(spinSngOpensLabel(changeDay, 'America/New_York')).toBe('Opens At 7:00 AM');
   });
 
   it('a game already dealing is still Running, and can be watched', () => {
@@ -103,7 +114,7 @@ describe('Spins and Sit & Gos say when they open', () => {
   it('a multi-table tournament is not held by these hours', () => {
     at('2027-01-02T09:30:00Z');
     const mtt = row({ tournament_type: 'MTT', variant: 'mtt', format_contract: 'mtt-v2' } as never);
-    expect(tournamentStatus(mtt).label).not.toBe(SPIN_SNG_OPENS_LABEL);
+    expect(tournamentStatus(mtt).label).not.toMatch(/^Opens At/);
   });
 
   it("goes by the server's clock when the phone's is wrong", () => {
@@ -127,7 +138,7 @@ describe('Spins and Sit & Gos say when they open', () => {
     ] as const) {
       const source = readFileSync(`src/${file}`, 'utf8');
       expect(source.split(rule).length - 1, file).toBe(times);
-      expect(source, file).toContain('SPIN_SNG_OPENS_LABEL');
+      expect(source, file).toContain('spinSngOpensLabel()');
     }
   });
 });

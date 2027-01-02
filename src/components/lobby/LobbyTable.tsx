@@ -9,7 +9,7 @@ import { isRecordedSatelliteTournament } from '../../utils/tournamentFilters';
 import { tournamentStartsWhenFull } from '../../utils/tournamentPresentation';
 import { useSatelliteDestination } from './game-cards/useTournamentCardText';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
-import { SPIN_SNG_OPENS_LABEL } from '../../utils/spinSngHours';
+import { spinSngOpensLabel } from '../../utils/spinSngHours';
 import { useSharedSecondTick } from './useSharedSecondTick';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -1981,9 +1981,9 @@ const COL_ACTIONS: ColumnDef = {
               className="lt-act"
               data-act="closed"
               disabled
-              aria-label={`${e.name}: ${SPIN_SNG_OPENS_LABEL}`}
+              aria-label={`${e.name}: ${spinSngOpensLabel()}`}
             >
-              {SPIN_SNG_OPENS_LABEL}
+              {spinSngOpensLabel()}
             </button>
           </span>
         );

@@ -41,8 +41,10 @@ describe('a page that froze past its deadline', () => {
   beforeAll(async () => {
     worker = new Worker(
       `const { parentPort } = require('node:worker_threads');
+       let asked = 0;
        const server = require('node:http').createServer((q, r) =>
-         r.setHeader('access-control-allow-origin', '*') && setTimeout(() => r.end('the engine has it'), Number(q.url.slice(1))));
+         (asked += q.url === '/150' ? 1 : 0, true) &&
+         r.setHeader('access-control-allow-origin', '*') && setTimeout(() => r.end(q.url === '/asked' ? String(asked) : 'the engine has it'), Number(q.url.slice(1)) || 0));
        server.listen(0, '127.0.0.1', () => parentPort.postMessage(server.address().port));`,
       { eval: true }
     );
@@ -60,6 +62,17 @@ describe('a page that froze past its deadline', () => {
     await wait(40); // the request leaves
     freeze(900);
     await expect(read).resolves.toBe('the engine has it');
+  });
+
+  // The chip transfer send itself (ChipTransferModal): its request carries deadlineSignal.
+  it('accepts the answer to a transfer that arrived while it was frozen, and sends it once', async () => {
+    const asked = async () => Number(await (await fetch(`${url}asked`)).text());
+    const before = await asked();
+    const send = fetch(`${url}150`, { signal: deadlineSignal(400) }).then((r) => r.text());
+    await wait(40);
+    freeze(900);
+    await expect(send).resolves.toBe('the engine has it');
+    expect((await asked()) - before).toBe(1);
   });
 
   it('confirms a bet whose answer arrived while it was frozen, and sends it once', async () => {

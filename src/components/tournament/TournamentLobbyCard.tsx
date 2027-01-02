@@ -90,7 +90,7 @@ import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
 import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
 import OneLineLabels from '../common/OneLineLabels';
 import { useSpinSngClosed } from '../../hooks/useSpinSngClosed';
-import { SPIN_SNG_OPENS_LABEL } from '../../utils/spinSngHours';
+import { spinSngOpensLabel } from '../../utils/spinSngHours';
 
 interface Tournament extends TournamentEntryWindowRow {
   mtt_artwork?: unknown;
@@ -872,7 +872,7 @@ function TournamentLobbyCardInner({
       label: isFull
         ? 'Entry Unavailable'
         : closedForTheNight
-          ? SPIN_SNG_OPENS_LABEL
+          ? spinSngOpensLabel()
           : `Take A Seat (${tournament.buyInLabel ?? money(tournament.buyIn)})`,
       ink: isFull || closedForTheNight ? 'muted' : 'white',
       disabled: isFull || closedForTheNight,

@@ -70,7 +70,7 @@ import { lateRegCountdown } from './lateRegCountdown';
 import { SPIN_TIERS } from '../../config/spinSpec';
 import { tournamentRowUnitCents, type TournamentArenaEmbed } from '../tournament/details/types';
 import { serverNow } from '../../utils/serverClock';
-import { SPIN_SNG_OPENS_LABEL, spinSngClosed } from '../../utils/spinSngHours';
+import { spinSngOpensLabel, spinSngClosed } from '../../utils/spinSngHours';
 import { DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
 import { CASH_TEMPLATES, cashTemplateKey, cashTemplateNote } from '../../config/cashGames';
 import { isKillVariant, killTableRuleOf } from '../../utils/killPot';
@@ -1244,7 +1244,7 @@ export function tournamentStatus(
       if (cap > 0 && taken >= cap) return { key: 'running', label: 'Running' };
       // `now` is this device's clock; the hours are judged on the server's.
       if (spinSngClosed(now - Date.now() + serverNow()))
-        return { key: 'registering', label: SPIN_SNG_OPENS_LABEL };
+        return { key: 'registering', label: spinSngOpensLabel() };
       return { key: 'registering', label: 'Seats Available' };
     }
 

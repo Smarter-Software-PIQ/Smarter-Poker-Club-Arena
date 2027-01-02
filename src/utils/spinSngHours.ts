@@ -11,13 +11,36 @@
  * to the database policy. The clock is the server's, never the phone's. This
  * only decides what is shown: the database still admits or refuses each seat.
  */
-import { DAILY_WINDOW, spinSngBoardsOpen } from '../../server/src/maintenance/dailyWindow';
+import {
+  DAILY_WINDOW,
+  chicagoClock,
+  spinSngBoardsOpen,
+} from '../../server/src/maintenance/dailyWindow';
 import { serverNow } from './serverClock';
 
-const [hour, minute] = DAILY_WINDOW.windowEnd.split(':').map(Number);
+const minutesOf = (clock: string) => {
+  const [hour, minute] = clock.split(':').map(Number);
+  return hour * 60 + minute;
+};
 
-/** "Opens At 6:00 AM" */
-export const SPIN_SNG_OPENS_LABEL = `Opens At ${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+/** The opening as the player's own clock reads it, like every start time on the lobby. */
+function opensAt(at: number, timeZone?: string): string {
+  // The clocks change at 2:00 AM, so the minutes left before 6:00 are never off by an hour.
+  const left = minutesOf(DAILY_WINDOW.windowEnd) - minutesOf(chicagoClock(new Date(at)));
+  return new Date(at + left * 60_000).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+  });
+}
+
+/** "Opens At 7:00 AM" for a player in New York. */
+export const spinSngOpensLabel = (at: number = serverNow(), timeZone?: string): string =>
+  `Opens At ${opensAt(at, timeZone)}`;
+
+/** The same, when a seat was asked for anyway. */
+export const spinSngClosedMessage = (at: number = serverNow(), timeZone?: string): string =>
+  `Spins And Sit & Gos Are Closed For The Night. They Open Again At ${opensAt(at, timeZone)}.`;
 
 export function spinSngClosed(at: number = serverNow()): boolean {
   return !spinSngBoardsOpen(new Date(at));
