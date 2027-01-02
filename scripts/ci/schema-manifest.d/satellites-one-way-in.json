@@ -1,0 +1,4 @@
+{
+  "_owner": "satellites/one-way-in-and-no-stranded-tickets",
+  "functions": ["fn_ca_horse_has_a_way_in", "fn_ca_a_price_change_never_strands_a_ticket"]
+}
