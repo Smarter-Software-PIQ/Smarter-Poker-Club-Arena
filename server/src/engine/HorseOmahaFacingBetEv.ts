@@ -1965,9 +1965,9 @@ export function omahaFacingBetStructuralFoldStands(
   ) {
     return false;
   }
-  // (2a) 4-card PLO4 bare 1-pair / underpair (cat <= 2) facing a large (price > 0.22) turn/river raise or >= 0.75x pot multi-street barrel
+  // (2a) 4-card PLO4 bare 1-pair / underpair (cat <= 2) facing a large (price > 0.22) turn/river raise or >= 0.75x pot multi-street river barrel
   //      without nut flush draw or >= 6 nut straight outs (fixes #64167841 -160.50bb QQ65 call-off vs turn check-jam at price 0.2419,
-  //      while leaving cheap river min-raises like plo4-raise-l2f top-pair AK at price 0.20 to people/OWF frequency pricing).
+  //      while leaving first turn bets to people-prior / two-street pricing and cheap river min-raises like plo4-raise-l2f to OWF pricing).
   if (hole.length === 4 && cat <= 2) {
     if (
       spot.street === 'river' &&
@@ -1975,10 +1975,7 @@ export function omahaFacingBetStructuralFoldStands(
     ) {
       return true;
     }
-    if (
-      spot.street === 'turn' &&
-      ((spot.isRaise && price > 0.22) || (spot.potFrac >= 0.75 && spot.aggressorStreets >= 1))
-    ) {
+    if (spot.street === 'turn' && spot.isRaise && price > 0.22) {
       const draw4 = omahaDrawQuality([...hole], [...board], false);
       if (!draw4.nutFlushDraw && !draw4.bigWrap && draw4.nutStraightOuts < 6) {
         return true;

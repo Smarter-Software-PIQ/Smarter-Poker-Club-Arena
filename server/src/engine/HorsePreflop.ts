@@ -6371,9 +6371,6 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
             canRaise: ctx.isPotLimit === true && ctx.reopenAllowed !== false,
           })
         : null;
-    if (w10OmahaOpenerAcesHuVerdict === 'four_bet' && ctx.isPotLimit) {
-      return decidedAt('p.four_bet_plo', { a: 'raiseTo', to: ploTo() });
-    }
 
     // === V87 26-35BB 4-BET ALL-IN RESHOVES (2026-11-10) ==================
     // At 25 < effBB <= 35 in No-Limit Hold'em (<= 25bb belongs to vs3BetShortStack),
@@ -6463,12 +6460,17 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const w8eBlocksFourBetOrFiveBetRaise =
       w8eOmahaDeep4b5b !== null &&
       (raises >= 3 ? !w8eOmahaDeep4b5b.allowFiveBet : !w8eOmahaDeep4b5b.allowDeepFourBet);
+    const w10ForceOmahaOpenerAcesFourBet =
+      w10OmahaOpenerAcesHuVerdict === 'four_bet' && ctx.isPotLimit;
 
-    if (strength >= fourBetThresh && !floorHolds91 && !w8eBlocksFourBetOrFiveBetRaise) {
+    if (
+      w10ForceOmahaOpenerAcesFourBet ||
+      (strength >= fourBetThresh && !floorHolds91 && !w8eBlocksFourBetOrFiveBetRaise)
+    ) {
       // V21: deep, a 4-bet is no longer automatically a stack-off - jam only
       // when the money is already committed on normal sizing, and demand a
       // premium above the 4-bet floor before jamming 150bb+.
-      if (raises >= 3 || currentBet * 2.3 >= stack * 0.4) {
+      if (!w10ForceOmahaOpenerAcesFourBet && (raises >= 3 || currentBet * 2.3 >= stack * 0.4)) {
         // The call-instead-of-jam relief window is deepT wide, starting at
         // the (already deepT-raised) 4-bet bar. Reviewed in the V28 audit
         // and kept: the window position is intentional - the first deepT of
@@ -6877,6 +6879,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       toCall <= stack * 0.35 ||
       (investedShare >= 0.1 && guardOdds <= 0.45) ||
       (w10EffInvestedShare3Bet >= 0.28 && w10CommittedThreeBetCall) ||
+      w10OmahaOpenerAcesHuVerdict === 'call' ||
       closedAllInCall;
     const w8bReshoveCallVerdict =
       !w8bColdFourBetBlocked &&
@@ -6970,9 +6973,6 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           receipt: 'hu_opener_defends_to_price',
         });
       }
-    }
-    if (w10OmahaOpenerAcesHuVerdict === 'call') {
-      return decidedAt('p.three_bet_faced_call', v76Done({ a: 'call' }));
     }
     if (w9aOpenerThreeBetVerdict === 'call') {
       return decidedAt('p.w9a_opener_priced_three_bet_call', v76Done({ a: 'call' }));

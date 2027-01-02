@@ -1575,6 +1575,7 @@ describe('OMAHA-M1 Forensic Audit Law Suite (PLO4 / PLO5 / PLO6 & Shared-Memory 
     const formatRows = new Map<string, PlayerHudStoredRow>();
     const pStore = new PlayerHudFormatStore({
       now: () => now,
+      dirtyCheckpointHands: PLAYER_HUD_DIRTY_HANDS_CHECKPOINT,
       format: {
         read: async (keys) =>
           keys.map((k) => formatRows.get(k)).filter((r): r is PlayerHudStoredRow => Boolean(r)),

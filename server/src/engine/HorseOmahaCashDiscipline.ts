@@ -39,12 +39,7 @@ import {
   evaluateOmahaHand as evaluateOmahaBest,
   RANK_VALUES,
 } from './PokerEngine.js';
-import {
-  decisionHudCounts,
-  decisionHudFamily,
-  decisionHudOpponent,
-} from './opponentHud/OpponentHud.js';
-import type { HudCount } from './opponentHud/OpponentHudProfile.js';
+import { readDecisionHudSmallBetSnapshot } from './HorseMind.js';
 import {
   decisionRecordContext,
   decisionRecordOf,
@@ -734,7 +729,7 @@ const SMALL_FOLD_HUD_KEYS = [
 ] as const;
 
 function sumHudKeys(
-  src: Readonly<Record<string, HudCount>> | undefined,
+  src: Readonly<Record<string, readonly [number, number]>> | undefined,
   keys: readonly string[]
 ): [number, number] {
   if (!src) return [0, 0];
@@ -768,9 +763,8 @@ export function omahaBlendedSmallBetResponseRead(
   };
   if (typeof opponentId !== 'string' || opponentId.length === 0) return neutral;
 
-  const hudFam = decisionHudFamily();
-  const hudOpp = hudFam ? decisionHudOpponent(opponentId, hudFam) : undefined;
-  const hudEff = hudFam ? decisionHudCounts(opponentId, hudFam) : undefined;
+  const hudSnap = readDecisionHudSmallBetSnapshot(opponentId);
+  const hudFam = hudSnap.family;
 
   let raiseOpps = 0;
   let raiseHits = 0;
@@ -778,14 +772,14 @@ export function omahaBlendedSmallBetResponseRead(
   let foldHits = 0;
 
   if (hudFam === 'plo4' || hudFam === 'plo5') {
-    const lcRaise = sumHudKeys(hudOpp?.lc, SMALL_RAISE_HUD_KEYS);
-    const effRaise = sumHudKeys(hudEff ?? hudOpp?.eff, SMALL_RAISE_HUD_KEYS);
+    const lcRaise = sumHudKeys(hudSnap.lc, SMALL_RAISE_HUD_KEYS);
+    const effRaise = sumHudKeys(hudSnap.eff, SMALL_RAISE_HUD_KEYS);
     const bestRaise = lcRaise[0] >= effRaise[0] ? lcRaise : effRaise;
     raiseOpps += bestRaise[0];
     raiseHits += bestRaise[1];
 
-    const lcFold = sumHudKeys(hudOpp?.lc, SMALL_FOLD_HUD_KEYS);
-    const effFold = sumHudKeys(hudEff ?? hudOpp?.eff, SMALL_FOLD_HUD_KEYS);
+    const lcFold = sumHudKeys(hudSnap.lc, SMALL_FOLD_HUD_KEYS);
+    const effFold = sumHudKeys(hudSnap.eff, SMALL_FOLD_HUD_KEYS);
     const bestFold = lcFold[0] >= effFold[0] ? lcFold : effFold;
     foldOpps += bestFold[0];
     foldHits += bestFold[1];
