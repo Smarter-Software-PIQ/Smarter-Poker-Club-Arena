@@ -11,3 +11,6 @@ suit mark removed at the start, and a snap to the full card past 60 percent.
 - Every river, not only a royal one, now opens by itself once the peel passes
   `SQUEEZE_RELEASE_THRESHOLD` (0.6). It used to wait for the finger to lift.
 - The three-second deadline and the landing on the board are unchanged.
+- Dan then saw a mirrored figure, a royal from behind and a headless robe shared
+  by all three, and chose this one at 22:16 Chicago: "use the original card,
+  normally laid out". Do not mirror it or hide which royal it is.
