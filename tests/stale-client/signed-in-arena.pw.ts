@@ -61,6 +61,20 @@ async function expectSignInDoor(page: Page, route: string): Promise<void> {
   expect(decodeURIComponent(back)).toBe(`/hub/club-arena/${route}`);
 }
 
+/** One accepted friend, found the way a player finds one: two letters and a tap. */
+const FRIEND = '10000000-0000-4000-8000-000000000002';
+function giveOneFriend(backend: Backend): void {
+  backend.tables.friendships = [{ id: 'friendship', user_id: PLAYER, friend_id: FRIEND }];
+  backend.tables.ca_listed_profiles = [{ id: FRIEND, username: 'RiverRat', status: 'active' }];
+}
+async function chooseFriend(page: Page) {
+  const friend = page.getByRole('combobox', { name: 'Friend' });
+  await friend.fill('ri');
+  await page.getByRole('option', { name: 'RiverRat' }).click();
+  await expect(friend).toHaveValue('RiverRat');
+  return friend;
+}
+
 async function noDiamondFigureLeft(page: Page): Promise<void> {
   const left = await page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem('wallet-store') || '{"state":{}}');
@@ -92,20 +106,21 @@ test.describe('rotation keeps the page, its state and its layout', () => {
   });
 
   test('the Diamond wallet keeps a half-typed transfer through two turns', async ({ page }) => {
-    await signIn(page, newBackend());
+    const backend = newBackend();
+    giveOneFriend(backend);
+    await signIn(page, backend);
     await page.goto(LOBBY);
     await expect(page.getByText(CLOSED_NOTICE)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Wallet', exact: true }).click();
     await page.getByRole('button', { name: 'Send Diamonds' }).click();
-    const friend = page.getByLabel('Friend Player ID');
+    const friend = await chooseFriend(page);
     const amount = page.getByLabel('Diamond Amount');
-    await friend.fill('10000000-0000-4000-8000-000000000002');
     await amount.fill('25');
     const node = await amount.elementHandle();
     for (const size of [LANDSCAPE, PORTRAIT]) {
       await turn(page, size);
       expect(await node!.evaluate((n) => n.isConnected), 'a rotation rebuilt the form').toBe(true);
-      await expect(friend).toHaveValue('10000000-0000-4000-8000-000000000002');
+      await expect(friend).toHaveValue('RiverRat');
       await expect(amount).toHaveValue('25');
       expect(await sideways(page), `sideways at ${size.width}x${size.height}`).toBeLessThanOrEqual(
         1
@@ -246,7 +261,7 @@ test.describe('an expired, refused, signed-out-elsewhere or revoked session', ()
     page,
   }) => {
     const backend = newBackend();
-    backend.tables.friendships = [{ id: 'friendship' }];
+    giveOneFriend(backend);
     /* Signed out on another device at the moment the transfer is sent: the
        door refuses it, and GoTrue refuses the session from then on. Revoking
        any earlier lets a background check find it first (correctly, but then
@@ -264,7 +279,7 @@ test.describe('an expired, refused, signed-out-elsewhere or revoked session', ()
     await expect(page.getByText(CLOSED_NOTICE)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Wallet', exact: true }).click();
     await page.getByRole('button', { name: 'Send Diamonds' }).click();
-    await page.getByLabel('Friend Player ID').fill('10000000-0000-4000-8000-000000000002');
+    await chooseFriend(page);
     await page.getByLabel('Diamond Amount').fill('25');
     await page.getByRole('button', { name: 'Review Transfer' }).click();
     await page.getByRole('button', { name: 'Confirm Transfer' }).click();
@@ -276,11 +291,11 @@ test.describe('an expired, refused, signed-out-elsewhere or revoked session', ()
     await expectSignInDoor(page, LOBBY);
     expect(calls(backend, 'rpc send_wallet_diamond_transfer')).toBe(1);
     const kept = await page.evaluate(
-      (id) => sessionStorage.getItem('diamond-transfer:' + id),
+      (id) => localStorage.getItem('diamond-transfer:' + id),
       PLAYER
     );
     expect(JSON.parse(kept ?? 'null')).toMatchObject({
-      recipient: '10000000-0000-4000-8000-000000000002',
+      recipient: FRIEND,
       amount: 25,
     });
   });

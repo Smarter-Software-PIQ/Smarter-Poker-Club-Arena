@@ -3,7 +3,7 @@
 # are loaded first, so both faults are shown on them before the migration is installed whole from disk.
 # STAND-INS, each marked: the promo custody call (proved on the owner's own wallet sends) records that it was asked,
 # the promo exit check (newer than this fixture) does nothing, and the session check answers true. All three are
-# production's own in scripts/dev/rehearsals/20270102113002_*.verify.sql. The ticket and its issue receipt are seeded; its cancel is real.
+# production's own in scripts/dev/rehearsals/former_agents_hold_their_own_chips_again_in_five.verify.sql. The ticket and its issue receipt are seeded; its cancel is real.
 settings = q("SELECT unnest(setconfig) FROM pg_db_role_setting WHERE setdatabase=(SELECT oid FROM pg_database WHERE datname=current_database()) AND setrole=0").stdout.splitlines()
 q("CREATE DATABASE former_agent TEMPLATE postgres")
 try:
