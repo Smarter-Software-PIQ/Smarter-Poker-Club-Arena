@@ -30487,28 +30487,17 @@ function priceHoldemTournamentPreflopAllInCall(
     return 'unpriced';
   }
   if (satelliteFactor !== undefined) noteSatelliteSeatPrice(opts, false);
-  const rawPayJumpBf = payJumpBubbleFactor(
-    gs,
-    player.stack,
-    player.user_id,
-    Math.min(heroTotal, deepestInPot),
-    shortBountyOn
-  );
   const bubbleFactor =
     satelliteFactor ??
     opponentFactor ??
-    rawPayJumpBf ??
-    (isTournamentStackPreservationActive(opts)
-      ? computePairwiseTournamentBubbleFactor({
-          gs,
-          tournament: trustedTournamentContext(gs),
-          heroUserId: player.user_id,
-          heroTotalChips: heroTotal,
-          opponentUserId: deepestInPotPlayer?.user_id,
-          opponentTotalChips: deepestInPot,
-          riskChips: Math.min(heroTotal, deepestInPot),
-        }).bubbleFactor
-      : 1);
+    payJumpBubbleFactor(
+      gs,
+      player.stack,
+      player.user_id,
+      Math.min(heroTotal, deepestInPot),
+      shortBountyOn
+    ) ??
+    1;
   // holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole (default OFF): the covered all-in player's exact head, against the
   // measured jam of his role. The option only adds: where the option-off price calls, that price stands.
   if (built.exactHead) {
@@ -30521,11 +30510,7 @@ function priceHoldemTournamentPreflopAllInCall(
       player.user_id,
       Math.min(heroTotal, deepestInPot)
     );
-    const headFactor =
-      satelliteFactor ??
-      opponentFactor ??
-      payJump.factor ??
-      (isTournamentStackPreservationActive(opts) && bubbleFactor > 1 ? bubbleFactor : null);
+    const headFactor = satelliteFactor ?? opponentFactor ?? payJump.factor;
     // receipts only: whether the same price at the factor read before this repair (bubbleFactor) would have added the call
     const atOldFactor = (adds: boolean | null): void => {
       if (receiptLook) return;
@@ -31587,7 +31572,10 @@ function holdemPreflopAllInCallScenarios(
             Math.min(heroTotal, deepestInPot),
             shortBountyOn
           ) ??
-          (isTournamentStackPreservationActive(opts)
+          (!receiptLook &&
+          isTournamentStackPreservationActive(opts) &&
+          Array.isArray(gs.tournament?.payoutPct) &&
+          gs.tournament.payoutPct.length >= 2
             ? computePairwiseTournamentBubbleFactor({
                 gs,
                 tournament: trustedTournamentContext(gs),
@@ -63912,8 +63900,8 @@ export class HorseLogic {
                   return decision;
                 }
               }
-            } else if (cnt === 3 && !inPosition) {
-              // Completed 3-flush OOP river bluff requires an A or K flush-suit blocker
+            } else if (cnt === 3 && !inPosition && board[4]?.suit === s) {
+              // River-completed 3-flush OOP river bluff requires an A or K flush-suit blocker
               const boardHasFlushAce = board.some((bc) => bc.suit === s && bc.rank === 'A');
               const boardHasFlushKing = board.some((bc) => bc.suit === s && bc.rank === 'K');
               const hasAceOrKingFlushBlocker = player.cards.some(
