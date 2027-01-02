@@ -1071,6 +1071,8 @@ export interface PreflopCtx {
   preflopComboIndifference?: boolean;
   /** Wave-7 W7A: NLH facing all-in iso-jam and >=5.5x oversize-open reshove and call-bar discipline. */
   facingJamAndOversizeOpenDiscipline?: boolean;
+  /** OMAHA-M1: Omaha OOP 3-bet/4-bet cold-call/squeeze-overcall discipline (live with vpipFloorLimpOnlyTenHandWindow; yields to omahaReraisedPotCallIsPriced). */
+  omahaOopReraiseDiscipline?: boolean;
   /** Wave-8 W8B: Tournament pairwise ICM, bubble stack preservation, pay-ladder & satellite survival context. */
   w8bTourneySurvival?: {
     readonly pairwiseBf: number;
@@ -6729,6 +6731,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
         !(
           w10Active &&
+          ctx.omahaOopReraiseDiscipline === true &&
           ctx.isOmaha === true &&
           !ctx.omahaHiLo &&
           Array.isArray(ctx.holeCards) &&
@@ -6896,6 +6899,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         : null;
     const w10OmahaOopThreeBetBlocked =
       w10Active &&
+      ctx.omahaOopReraiseDiscipline === true &&
       ctx.isOmaha === true &&
       !ctx.omahaHiLo &&
       Array.isArray(ctx.holeCards) &&

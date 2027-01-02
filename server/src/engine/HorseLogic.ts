@@ -24430,6 +24430,8 @@ function omahaFacingBetEvRule(
       ev.riverFreqCalled === true ||
       (ev.riverFreqRecency?.changed === true && !ev.riverFreqRecency.offCall && verdict.call) ||
       (opts.omahaTurnBetPriorIsPotTypeSplit === true && ev.turnPot?.called === true) ||
+      (opts.omahaObservedManiacBetIsPricedOnHisOwnRecord === true &&
+        ev.observedManiac?.changed === true) ||
       (opts.omahaFacingBetIsDefendedAtIndifference === true && ev.defend?.changed === true) ||
       (opts.omahaFacingBetDefenceIsShownStrengthPriced === true &&
         ev.shownDefence?.changed === true) ||
@@ -24468,6 +24470,7 @@ function omahaFacingBetEvRule(
     const w8eStructuralFoldBlocks = verdict.call && w8eStructuralFoldWouldBlock;
     const w8ePreserveTurnNutRedrawOrRiverOvercall =
       isW4cOptionActive(opts) &&
+      opts.vpipFloorLimpOnlyTenHandWindow === true &&
       legacyCall &&
       !verdict.call &&
       !liveFoldBlocks &&
@@ -42153,6 +42156,8 @@ export class HorseLogic {
           const w8eForbidOopThreeBetOrFourBetCall38 =
             callIt &&
             w8eOmahaDeep4b5b &&
+            opts.vpipFloorLimpOnlyTenHandWindow === true &&
+            opts.omahaReraisedPotCallIsPriced !== true &&
             (vi.holeCount === 4 || vi.holeCount === 5 || vi.holeCount === 6) &&
             shouldBlockOmahaOopThreeBetOrFourBetCall({
               hole: player.cards ?? [],
@@ -45195,6 +45200,11 @@ export class HorseLogic {
       ...(isPreflopIndifferenceActive(opts) ? { preflopComboIndifference: true } : {}),
       ...(isW4cOptionActive(opts) || isTournamentContinuityActive(opts)
         ? { facingJamAndOversizeOpenDiscipline: true }
+        : {}),
+      ...(isW4cOptionActive(opts) &&
+      opts.vpipFloorLimpOnlyTenHandWindow === true &&
+      opts.omahaReraisedPotCallIsPriced !== true
+        ? { omahaOopReraiseDiscipline: true }
         : {}),
       ...(isTournamentStackPreservationActive(opts) && isTournamentMode(gs)
         ? (() => {
