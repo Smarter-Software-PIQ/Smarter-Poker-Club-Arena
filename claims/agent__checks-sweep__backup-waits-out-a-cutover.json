@@ -1,0 +1,8 @@
+{
+  "branch": "agent/checks-sweep/backup-waits-out-a-cutover",
+  "feature": "backup certification waits out a cutover",
+  "holder": "checks-sweep-20270102",
+  "claimedAt": "2027-01-02T16:13:27.046Z",
+  "renewedAt": "2027-01-02T16:13:27.046Z",
+  "expiresAt": "2027-01-02T20:13:27.046Z"
+}
