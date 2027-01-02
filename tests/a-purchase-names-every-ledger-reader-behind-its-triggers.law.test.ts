@@ -28,8 +28,12 @@ const GROWS_WITH_PLAY =
  * Midnight Free Buy charged in 65 ms at the median and 168 ms at most.
  */
 const READERS: Record<string, string[]> = {
+  // The contract and prepare names run in production since September 17, 2026 (20260917181100). They
+  // were unseen here until that file was saved on January 1.
   fn_accounting_transfer_document_on_insert: [
+    'fn_accounting_correction_contract',
     'fn_accounting_correction_is_unverified',
+    'fn_accounting_correction_prepare',
     'fn_invoice_accounting_ledger_transfer',
   ],
   fn_ca_attested_day_is_restated: ['fn_ca_ledger_day_manifest'],

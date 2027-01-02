@@ -413,7 +413,10 @@ describe('Cobalt Phase 4 permanent hardening — #14b client contract + all 11 P
       resolve(ROOT, 'src/components/tournament/TournamentHUD.tsx'),
       'utf8'
     );
-    expect(hudSrc).toContain('prizePoolAvailableToPlaces(');
+    expect(hudSrc).toContain('placeLadder(');
+    expect(
+      readFileSync(resolve(ROOT, 'src/components/tournament/placeLadder.ts'), 'utf8')
+    ).toContain('prizePoolAvailableToPlaces(');
     expect(hudSrc).toContain('isSatelliteEvent(row)');
     expect(hudSrc).toContain('moneySuffixAtUnit(');
     expect(hudSrc).toContain('formatPrizeCentsAtUnit(');

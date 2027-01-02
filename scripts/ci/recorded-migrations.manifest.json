@@ -3332,6 +3332,39 @@
         "Installed from the pushed file before the merge, so its first line names that file and it must not be installed again"
       ],
       "liveVerdict": "Production 2027-01-01 00:06 UTC. smarter_private.owed_signup_chips(uuid) is d5b4fe0a0371404903771d1ef5ad15fc, the body 20261231183500 installed, and only postgres may run it."
+    },
+    {
+      "version": "20260909180615",
+      "name": "maintenance_ownership_fits_process_lifetime",
+      "file": "supabase/migrations/20260909180615_maintenance_ownership_fits_process_lifetime.sql",
+      "md5": "0f0c3c33d081e48aafa2664059c9450d",
+      "appliedToProductionAt": "2026-09-09T18:06:15Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production 2026-12-28 16:50 UTC; md5 0f0c3c33d081e48aafa2664059c9450d compared with the md5 the same query computed",
+      "issue": "Pull request 4425 and docs/changelog/2026-09-27-the-repo-matches-the-database.md. The engine maintenance lane installed it directly on 2026-09-09 from commit a37145be930. It was held back because the chip-journal probe still modelled the function it replaced; that probe now follows production. Nothing is replayed.",
+      "refusedBy": [
+        "installed through the Supabase management API before any pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-28 17:20 UTC. The live bodies of fn_entry_purchases_frozen, fn_maintenance_break_state, fn_thaw_platform, fn_thaw_reconnect_states are byte for byte this file's; later migrations on main redefined fn_active_maintenance_release_boundary, fn_credit_maintenance_thaw_targets, fn_platform_frozen, fn_save_engine_maintenance_break, fn_snapshot_maintenance_thaw_targets. The three SECURITY DEFINER functions a client role can reach or that move clocks were read: fn_active_maintenance_release_boundary is executable by anon and authenticated by design (it returns one public instant); fn_save_engine_maintenance_break and fn_thaw_platform are executable by postgres and service_role only; fn_snapshot_maintenance_thaw_targets and fn_credit_maintenance_thaw_targets by postgres only."
+    },
+    {
+      "version": "20260917181100",
+      "name": "union_weekly_accounting_atomic_activation_20260917",
+      "file": "supabase/migrations/20260917181100_union_weekly_accounting_atomic_activation_20260917.sql",
+      "md5": "b244edf6ee9ef6552d7103020bc8b732",
+      "appliedToProductionAt": "2026-09-17T18:11:00Z",
+      "recoveredOn": "2026-12-28",
+      "recoveredFrom": "array_to_string(supabase_migrations.schema_migrations.statements, chr(10)) read from production 2026-12-28 16:50 UTC; md5 b244edf6ee9ef6552d7103020bc8b732 compared with the md5 the same query computed, and with the file pull request 5131 prepared on 2026-09-23",
+      "issue": "Issues 5008 and 5131. The union weekly accounting activation, installed 2026-09-17 by the accounting lane. Its file calls itself an unapplied candidate; production's history holds it. Nothing is replayed.",
+      "refusedBy": [
+        "check-definer-authorization: writer rule",
+        "check-definer-authorization: anon rule",
+        "check-definer-authorization: roster rule",
+        "check-money-trigger-declared",
+        "check-no-new-band-aids",
+        "a-declared-guard-change-is-recorded-not-raised"
+      ],
+      "liveVerdict": "1.67 MB, 180 functions, every finding read against production on 2026-09-23. NOT ONE function it declares is reachable by anon. Three are reachable by authenticated: fn_reduce_agent_credit_v1 and fn_retire_agent_credit_reduction_v1, which write AND consult auth.uid()/auth.role()/auth.jwt() so the writer rule is satisfied, and fn_notification_has_personal_destination, covered under 20260916111614. Every other flagged name holds {postgres=X/postgres} or {postgres=X/postgres,service_role=X/postgres}. fn_cashout_request, fn_cashout_approve and fn_cashout_release are not SECURITY DEFINER at all any more: each one's entire body is RAISE EXCEPTION 'cashier_v2_intent_required'. Of the 25 money-trigger findings, 24 are text inside a $catalog$ JSON literal the migration asserts against; the one real CREATE TRIGGER on a watched table, accounting_tournament_recognized_bank_immutable on chip_ledger, is bound by the reviewed contract in scripts/ci/money-trigger-recovery-policy.json and was declared in public.ca_declared_money_triggers at 2026-09-18 04:18:09Z by migration 20260918041452. The two band-aid names, fn_repair_tournament_rake_attribution and fn_backpay_tournament_rake_attribution, were first declared on 2026-08-28 and 2026-08-31 and both hold a row in docs/BAND-AIDS-REGISTER.md; this file replaces bodies, it creates neither. The guard redefinition of fn_ca_post_correction it did not declare was recorded forward on 2026-09-21 by 20260921022420, and public.ca_guard_defs.declared_ref has named this exact migration since 02:25:53Z that day."
     }
   ]
 }

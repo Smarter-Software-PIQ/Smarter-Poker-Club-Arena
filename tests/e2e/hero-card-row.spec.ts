@@ -513,8 +513,9 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
           expect(overlaps(m.hud, m.plate), 'utility controls cover the player plate').toBe(false);
           expect(
             m.dock.top - m.button.bottom,
-            'the inset separates the action row from the dock'
-          ).toBeCloseTo(36, 1);
+            // 34px inset + 2px, less the 24px the open bar grows into (2027-01-01).
+            'what is left of the inset separates the action row from the dock'
+          ).toBeCloseTo(12, 1);
           expect(m.dock.bottom).toBeCloseTo(width === 320 ? 667 : 852, 0);
           expect(m.scroll).toBeLessThanOrEqual(m.client);
         }
@@ -546,7 +547,7 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
       await page.locator('.table-scaler').boundingBox(),
       'reopening restores the table'
     ).toEqual(initial);
-    expect(await chromeGap(), 'reopened chrome keeps the inset above the dock').toBeCloseTo(36, 1);
+    expect(await chromeGap(), 'reopened chrome keeps the rest of the inset').toBeCloseTo(12, 1);
     await page.evaluate(() => {
       document.querySelector('.table-page')!.setAttribute('data-tdock', 'closed');
       (document.querySelector('.tournament-dock') as HTMLElement).style.display = 'none';
@@ -608,12 +609,13 @@ test('tournament dock safe-area contract holds across 0px, 24px, 34px, and 59px 
     const expectedInset = Math.max(12, safePx);
     const expanded = await measure();
     expect(expanded.dockBottom, `safe=${safePx}px expanded bottom`).toBeCloseTo(vpHeight, 0);
-    expect(expanded.dockHeight, `safe=${safePx}px expanded height matches button`).toBeCloseTo(
-      expanded.btnHeight,
-      1
-    );
+    const grown = Math.min(24, expectedInset);
+    expect(
+      expanded.dockHeight,
+      `safe=${safePx}px expanded height is the button plus the band it grew into`
+    ).toBeCloseTo(expanded.btnHeight + grown, 1);
     expect(expanded.dockTop - expanded.btnBottom, `safe=${safePx}px expanded gap`).toBeCloseTo(
-      expectedInset + 2,
+      expectedInset - grown + 2,
       1
     );
 
