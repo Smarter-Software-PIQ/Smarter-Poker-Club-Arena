@@ -1,6 +1,7 @@
 -- The two request tables as production has them, and what the union doors read and write (2027-01-02).
 -- The notifications table carries its columns and keys; its delivery triggers are proved by their own suites.
 SET check_function_bodies = off;
+CREATE TABLE public.ca_money_rpc_registry (proname text PRIMARY KEY, status text NOT NULL DEFAULT 'approved', notes text, added_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
 CREATE TABLE public.notifications (
     id uuid DEFAULT gen_random_uuid() NOT NULL,

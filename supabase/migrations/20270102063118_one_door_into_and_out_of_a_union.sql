@@ -366,6 +366,10 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_union_decide_leave(uuid,boolean,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_union_decide_leave(uuid,boolean,uuid,text) TO service_role;
 
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
+  ('fn_union_admit_club', 'approved', 'Moves no chips itself: it writes the membership, the club record''s union and rate, and the application. The membership''s own triggers, unchanged, refuse a club that still holds chips and pay its empty Spins and jackpot pools into its own bank (fn_close_club_wallets_on_union_join). Service role only.')
+ON CONFLICT (proname) DO NOTHING;
+
 -- THE ONE WAY IN. The membership's own guards close the club's games and refuse one that still holds
 -- chips or has raked this week; whatever refuses, nothing at all has changed.
 -- p_application_id: the open application this answers. Without one the caller vouches that the club's
