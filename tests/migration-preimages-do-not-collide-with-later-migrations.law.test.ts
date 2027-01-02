@@ -412,6 +412,36 @@ describe('migration pre-image MD5 freshness check', () => {
     expect(findPreimageCollisions(migrations)).toEqual([]);
   });
 
+  it('forgets exactly the image a VALUES loop rewrites by bare name, and nothing else', () => {
+    const [known, other, live] = ['a', 'b', 'c'].map((c) => c.repeat(32));
+    const proof = (fn: string, md5: string) =>
+      `-- @live-proof: md5(pg_get_functiondef('public.${fn}(uuid)'::regprocedure)) = '${md5}'\n`;
+    const pin = (fn: string, md5: string) =>
+      `DO $pre$ BEGIN IF md5(pg_get_functiondef('public.${fn}(uuid)'::regprocedure)) IS DISTINCT FROM '${md5}' THEN RAISE EXCEPTION 'pre-image drifted'; END IF; END $pre$;`;
+    const rewrite = (
+      preimage: string
+    ) => `DO $migration$ DECLARE item record; original text; revised text; BEGIN
+      FOR item IN SELECT * FROM (VALUES ('fn_list', '${preimage}', 'x', 'y')) AS edits(name,preimage,needle,replacement) LOOP
+        SELECT pg_get_functiondef(oid) INTO STRICT original FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname=item.name;
+        IF md5(original)<>item.preimage THEN RAISE EXCEPTION 'changed: %',item.name; END IF;
+        revised:=original;
+        revised:=replace(revised,item.needle,item.replacement);
+        EXECUTE revised;
+      END LOOP; END; $migration$;`;
+    const found = (middle: string, fn = 'fn_list') =>
+      findPreimageCollisions([
+        { file: '20261121000000_first.sql', sql: proof(fn, known) },
+        { file: '20261122000000_rewrite.sql', sql: middle },
+        { file: '20261123000000_later.sql', sql: pin(fn, live) },
+      ]).length;
+    expect(found('SELECT 1;')).toBe(1);
+    expect(found(rewrite(known))).toBe(0);
+    // Another image, another function, or a loop that only checks: the collision is still reported.
+    expect(found(rewrite(other))).toBe(1);
+    expect(found(rewrite(known), 'fn_other')).toBe(1);
+    expect(found(rewrite(known).replace('EXECUTE revised;', ''))).toBe(1);
+  });
+
   it('preserves collision tracking on sibling overloads when a different overload is redefined unpinned', () => {
     const migrations = [
       {
