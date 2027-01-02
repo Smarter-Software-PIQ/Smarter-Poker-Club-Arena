@@ -83,7 +83,8 @@ const LAST = PAGES[PAGES.length - 1][0];
 const ad = () => screen.getByTestId('smarter-poker-ad');
 const after = (id: string) => {
   window.sessionStorage.clear();
-  window.localStorage.setItem(SMARTER_POKER_AD_KEY, id);
+  const ids = PAGES.map(([page]) => page);
+  window.localStorage.setItem(SMARTER_POKER_AD_KEY, ids.slice(0, ids.indexOf(id) + 1).join(','));
 };
 const restore = (persisted: boolean) =>
   act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted })));
@@ -176,6 +177,22 @@ describe('when it changes', () => {
     vi.stubGlobal('sessionStorage', { getItem: refuse, setItem: refuse });
     const first = nextSmarterPokerAd().id;
     expect(nextSmarterPokerAd().id).not.toBe(first);
+  });
+
+  it('skips nobody when a tapped ad moves among the ones already tried', () => {
+    // Seen on a real iPhone: opening Poker Near Me jumped past every ad not tried yet.
+    const ids = ['poker-near-me', 'breaking-news', 'home-games', 'daily-trivia', 'social-media'];
+    const used = new Set(['daily-trivia', 'social-media']);
+    const shown = ids.map(() => {
+      const held = window.sessionStorage.getItem(SMARTER_POKER_AD_KEY);
+      keep(ids.map((id) => row(id, { used: used.has(id) })));
+      if (held) window.sessionStorage.setItem(SMARTER_POKER_AD_KEY, held);
+      const { id } = nextSmarterPokerAd('me');
+      used.add(id); // The player opens each one.
+      return id;
+    });
+    expect(shown).toEqual(ids);
+    expect(nextSmarterPokerAd('me').id).not.toBe('social-media');
   });
 
   it('stays on the same ad when the app restarts itself, and moves on at a real reload', () => {

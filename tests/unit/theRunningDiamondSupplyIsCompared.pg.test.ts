@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { carryTriggers } from '../helpers/carryForward';
 import { carriedPast } from '../helpers/laterBodies';
 import { definitionIn, functionNow } from '../helpers/newestFunctionText';
 import { postgresBin } from '../helpers/postgresBin';
@@ -137,6 +138,8 @@ describe('the running Diamond supply is compared every hour', () => {
         const later = carriedPast(FILE.slice(0, 14), name, now);
         if (later !== now) db.play(`${later};`);
       }
+      // Dropping or switching off the guard changes no function, so its triggers go on too.
+      carryTriggers(db, '_the_running_diamond_supply_is_compared_every_hour.sql');
     });
     beforeEach(() => {
       db.play('TRUNCATE public.operational_alert_events, public.ca_diamond_incidents;');

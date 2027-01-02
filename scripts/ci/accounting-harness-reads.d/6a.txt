@@ -1,4 +1,5 @@
 scripts/ci/fixtures/cash-assert-empty-presence/before.sql
+scripts/ci/fixtures/messenger-notification/club-address.sql
 scripts/ci/fixtures/satellite-refund-admitted-club/lineages.json
 scripts/ci/test-private-record-hosting.sh
 scripts/ci/test-ready-for-agent-measures-once.py

@@ -51,6 +51,79 @@ describe('TableInviteService', () => {
     resetTableInviteCooldowns();
   });
 
+  describe("Share With Player: the sender's own line", () => {
+    const ME = '11111111-1111-4111-8111-111111111111';
+    const CLUB = '22222222-2222-4222-8222-222222222222';
+    const EVENT = '33333333-3333-4333-8333-333333333333';
+    const AGENT = '44444444-4444-4444-8444-444444444444';
+    const OWNER = '55555555-5555-4555-8555-555555555555';
+    const player = (n: number) => `66666666-6666-4666-8666-${String(n).padStart(12, '0')}`;
+
+    function arrange(opts: { agentId: string | null; downline: string[]; lineError?: unknown }) {
+      const profileReads: string[][] = [];
+      mockRpc.mockImplementation((name: string) =>
+        Promise.resolve(
+          name === 'ca_tournament_my_downline_ids'
+            ? { data: opts.downline, error: opts.lineError ?? null }
+            : { data: [], error: null }
+        )
+      );
+      mockFrom.mockImplementation((table: string) => {
+        if (table === 'ca_listed_profiles') {
+          const chain = createChain({ data: [], error: null });
+          chain.in = vi.fn((_col: string, ids: string[]) => {
+            profileReads.push(ids);
+            return Promise.resolve({
+              data: ids.map((id) => ({ id, alias: `P${id.slice(-4)}`, username: id })),
+              error: null,
+            });
+          });
+          return chain;
+        }
+        if (table === 'clubs') return createChain({ data: { owner_id: OWNER }, error: null });
+        if (table === 'club_members') {
+          const clubmates = createChain({ data: [], error: null });
+          clubmates.select = vi.fn((cols: string) =>
+            cols.includes('agent_id')
+              ? createChain({ data: [{ agent_id: opts.agentId, status: 'active' }], error: null })
+              : clubmates
+          );
+          return clubmates;
+        }
+        return createChain({ data: [], error: null });
+      });
+      return profileReads;
+    }
+
+    it('lists the upline first, then the downline, read 100 profiles at a time', async () => {
+      const downline = Array.from({ length: 150 }, (_, i) => player(i));
+      const reads = arrange({ agentId: AGENT, downline });
+      const contacts = await fetchInvitableContacts(ME, CLUB, EVENT);
+      expect(contacts[0]).toMatchObject({ userId: AGENT, source: 'upline' });
+      expect(contacts.filter((c) => c.source === 'downline')).toHaveLength(150);
+      expect(Math.max(...reads.map((r) => r.length))).toBe(100);
+    });
+
+    it('a player with no agent has the club owner as upline, and nobody is their own', async () => {
+      arrange({ agentId: null, downline: [ME] });
+      const contacts = await fetchInvitableContacts(ME, CLUB, EVENT);
+      expect(contacts.map((c) => [c.userId, c.source])).toEqual([[OWNER, 'upline']]);
+    });
+
+    it('a line that could not be read is an error, never an empty line', async () => {
+      arrange({ agentId: AGENT, downline: [], lineError: { message: 'down' } });
+      await expect(fetchInvitableContacts(ME, CLUB, EVENT)).rejects.toMatchObject({
+        message: 'down',
+      });
+    });
+
+    it('asks for no line when no event is named', async () => {
+      arrange({ agentId: AGENT, downline: [player(1)] });
+      expect(await fetchInvitableContacts(ME, CLUB)).toEqual([]);
+      expect(mockRpc).not.toHaveBeenCalledWith('ca_tournament_my_downline_ids', expect.anything());
+    });
+  });
+
   /*
    * 2026-11-22: the send goes through public.fn_send_game_invite. The browser
    * used to insert the friend's notification row itself, which production

@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { carryForward } from './helpers/carryForward';
 import { PromoStory } from './helpers/promoStory';
 
 const ROOT = join(__dirname, '..');
@@ -84,6 +85,7 @@ describe('a certification club that closed a private match', () => {
     // The edit is pinned to production's body; its probe then runs beside this estate's unwind.
     const file = '20270101052335_a_certification_club_with_a_closed_private_match_retires.sql';
     s.play(between(file, 'DO $fixture$', 'END $fixture$;'));
+    carryForward(s, file);
     pin(s, LIVE_PIN, FIXTURE_PIN);
     s.play(between(file, 'DO $probe$', 'END $probe$;'));
     expect(

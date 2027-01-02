@@ -74,7 +74,7 @@ $function$;
 -- Every guaranteed Mystery Bounty started before the moment named. Read once and
 -- matched on (tournament_id, user_id): 0.7 s for a whole field on production,
 -- where reading each player's history took 10.5 s.
-CREATE FUNCTION smarter_private.mystery_bounty_events(p_before timestamptz)
+CREATE OR REPLACE FUNCTION smarter_private.mystery_bounty_events(p_before timestamptz)
  RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
 AS $function$
   SELECT COALESCE(array_agg(t.id), '{}') FROM public.tournaments t

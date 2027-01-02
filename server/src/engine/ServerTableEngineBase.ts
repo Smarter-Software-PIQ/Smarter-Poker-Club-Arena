@@ -242,6 +242,7 @@ import {
 } from '../services/supabase/endedOccupancies.js';
 import { HAND_COMPLETION } from '../config/handCompletionSpec.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
+import { nextMaintenanceAnnouncement } from '../maintenance/maintenanceSchedule.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
 import { seatMoveWaitsForNewHumanTable } from '../services/HorseLoneTable.js';
 import { wakeCluster } from '../cluster/ClusterController.js';
@@ -812,6 +813,59 @@ export abstract class ServerTableEngineBase {
     );
   }
 
+  /**
+   * ONE HAND THAT CANNOT BE SAVED WAITS AT ITS OWN TABLE (freeze rehearsal, 2027-01-01).
+   *
+   * A save the database did not answer used to end this engine after four
+   * attempts, about 34 seconds. Its hand could then only be taken up by another
+   * lease generation, and a generation is the whole event: one locked row at one
+   * table stopped every table of the tournament for two minutes, and on
+   * 2026-12-26 a database that answered nobody for under a minute cost four
+   * events two to four. The write is byte-identical and answered with the same
+   * receipt however often it is sent, so this engine, which still owns the hand
+   * and the lease, asks again until it is answered. The stall watch is told how
+   * long (noteBlockedStep); no clock runs, because no turn is published before
+   * its save.
+   *
+   * It lets go, and is fenced as before, when the whole event is being handed on
+   * anyway, when a maintenance break needs the table, or after ten minutes. A
+   * scheduled break needs it three minutes before its last hand is called: handing
+   * the event on then took 134 seconds, and a wait that ended only at the call
+   * kept the restart gate shut 24 seconds into the break, past the 15 a cutover has.
+   * An owner window is known to this engine only when it is called, so there the
+   * call ends the wait.
+   */
+  private static readonly UNANSWERED_SAVE_BREAK_LEAD_MS = 3 * 60_000;
+  /** From the one schedule the break itself is called by. Unreadable, it is not near: the call still ends the wait. */
+  private static scheduledBreakIsNear(now: number): boolean {
+    try {
+      return (
+        nextMaintenanceAnnouncement(now) - now < ServerTableEngineBase.UNANSWERED_SAVE_BREAK_LEAD_MS
+      );
+    } catch {
+      return false;
+    }
+  }
+  private static readonly UNANSWERED_SAVE_LIMIT_MS = 10 * 60_000;
+  private unansweredSaveReleased = false;
+  /** The event goes to a successor generation: a table that waits must not hold it. */
+  releaseUnansweredSave(): void {
+    this.unansweredSaveReleased = true;
+  }
+  private unansweredSaveMayWait(since: number): () => boolean {
+    return () => {
+      if (
+        this.unansweredSaveReleased ||
+        this.maintenancePaused ||
+        Date.now() - since >= ServerTableEngineBase.UNANSWERED_SAVE_LIMIT_MS ||
+        ServerTableEngineBase.scheduledBreakIsNear(Date.now())
+      )
+        return false;
+      this.noteBlockedStep();
+      return true;
+    };
+  }
+
   protected async retainOriginalBatch(
     original: PrivateHandContinuation['original'],
     seats: PrivateHandContinuation['seats'],
@@ -857,6 +911,7 @@ export abstract class ServerTableEngineBase {
       this.deferredFusedSeq0 = null;
     }
     const activeFusedPermit = deferredSeq0 ? this.f06CurrentPermit : null;
+    const keepWaiting = this.unansweredSaveMayWait(Date.now());
     const rawRetainCall = () =>
       activeFusedPermit && deferredSeq0
         ? retainFusedHandBeginAndSeq0(
@@ -869,9 +924,19 @@ export abstract class ServerTableEngineBase {
             undefined,
             undefined,
             batch,
-            deferredSeq0.encoded
+            deferredSeq0.encoded,
+            keepWaiting
           )
-        : retainHandContinuation(original, authority.generation, seats, batch, isCurrent);
+        : retainHandContinuation(
+            original,
+            authority.generation,
+            seats,
+            batch,
+            isCurrent,
+            undefined,
+            undefined,
+            keepWaiting
+          );
     // Mid-hand action continuation batches (sequence >= 2) do not sit on the
     // between-hands gap critical path: route them to the 'midhand' bulkhead
     // tier so between-hands dealing/settlement/seat-move ('high') calls never
@@ -885,6 +950,7 @@ export abstract class ServerTableEngineBase {
       batch.sequence >= 2 ? runWithEventDbPriority('midhand', retainCall) : retainCall();
     this.trackWeeklyPayoutOriginalWork(retained);
     await retained;
+    if (this.msInABlockedStep() > 0) this.markProgress();
     // State copied from these exact retained bytes, never a later controller
     // mutation still waiting behind this batch. The future deck stays private.
     this.retainedPublicHandState = publicState;
@@ -9645,6 +9711,7 @@ export abstract class ServerTableEngineBase {
    */
   protected markProgress(): void {
     this.lastProgressAtMs = Date.now();
+    this.blockedStepSinceMs = 0;
     this.watchdogTrips = 0;
     this.pendingRecoveryEventClass = null;
   }
@@ -9657,6 +9724,27 @@ export abstract class ServerTableEngineBase {
    */
   protected noteActiveClockProgress(): void {
     this.lastProgressAtMs = Date.now();
+  }
+
+  /**
+   * ALIVE IS NOT PROGRESS (freeze rehearsal, 2027-01-01). A dealing step that ran
+   * out of its time budget is a loop that is alive and retrying, so the reaper
+   * must not rebuild it, and it stamped progress like a hand does. A table whose
+   * step never got through therefore read under 20 seconds idle for ever, and the
+   * stall watch, which asks at 60, could not see it. The reaper's clock still
+   * moves; this one keeps when the first step of the row was blocked, and only
+   * real progress ends it.
+   */
+  private blockedStepSinceMs = 0;
+  protected noteBlockedStep(): void {
+    if (this.blockedStepSinceMs === 0) this.blockedStepSinceMs = this.lastProgressAtMs;
+    this.lastProgressAtMs = Date.now();
+    this.watchdogTrips = 0;
+    this.pendingRecoveryEventClass = null;
+  }
+  /** Ms this table has been retrying a dealing step that does not get through; 0 when it is not. */
+  msInABlockedStep(): number {
+    return this.blockedStepSinceMs > 0 ? Date.now() - this.blockedStepSinceMs : 0;
   }
 
   /** Ms since this table last did anything observable. */
@@ -10865,6 +10953,14 @@ export abstract class ServerTableEngineBase {
   /** True when `userId` is currently seated as an in-process Horse on this table. */
   isSeatedHorse(userId: string): boolean {
     return this.seatedPlayers.some((p) => p.user_id === userId && p.is_horse === true);
+  }
+
+  /**
+   * This table's own play is stopped because its game is dealing Lightning. Any
+   * such table can be the one the pool's hands settle on, seated or not.
+   */
+  isHeldForLightning(): boolean {
+    return !this.isTournamentTable() && this.tableInfo?.dealing_halted_reason === 'lightning';
   }
 
   /** Only an acknowledged Lightning halt may replace the physical public view. */

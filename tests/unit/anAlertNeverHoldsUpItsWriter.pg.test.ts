@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { goOnToday } from '../helpers/alertRouteToday';
 import { DRILL, HIS_CLUB, PAGE, migration, type OwnerAlertRoute } from '../helpers/ownerAlertRoute';
-import { startAlertWriters } from '../helpers/alertWriters';
+import { installHandWatch, installResolvers, startAlertWriters } from '../helpers/alertWriters';
 
 /**
  * AN ALERT NEVER HOLDS UP THE WRITE THAT RAISED IT, on real isolated
@@ -145,13 +146,19 @@ it('BEFORE: a financial alert waits for its cause group, and a page waits for th
 it('installs whole, sends nothing and keeps what was already handled handled', async () => {
   const before = [sent(), db.one('SELECT count(*) FROM public.notifications')];
   db.sql(MIGRATION);
+  // It leaves the route itself as it was. Later files change that on purpose, so it is read here.
+  expect(db.image(PAGE)).toBe('91c50c3508f6fc698b2373d2f6244153');
+  // And what later migrations make of it, so the cases below run on what production has.
+  installResolvers(db);
+  installHandWatch(db);
+  db.sql(migration('_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql'));
+  goOnToday(db);
   // What the bodies before it wrote down when they lost a deadlock.
   db.sql('TRUNCATE public.ca_incident_file_failures;');
   installed = true;
   await drain();
   expect([sent(), db.one('SELECT count(*) FROM public.notifications')]).toEqual(before);
   expect(waiting()).toBe(0);
-  expect(db.image(PAGE)).toBe('91c50c3508f6fc698b2373d2f6244153');
   for (const table of ['ca_owner_page_outbox', 'ca_incident_raise_queue'])
     expect(
       db.one(`SELECT has_table_privilege('authenticated', 'smarter_private.${table}', 'SELECT')`)
