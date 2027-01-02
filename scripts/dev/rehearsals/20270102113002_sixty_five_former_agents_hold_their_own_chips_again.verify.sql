@@ -154,8 +154,8 @@ BEGIN
       FROM (SELECT DISTINCT (c->>0)::uuid k FROM jsonb_array_elements(c_cases) c) d;
   INSERT INTO public.club_members (club_id, user_id, status, role, chip_balance, joined_at)
     SELECT (c->>0)::uuid, (c->>1)::uuid, 'active', 'player', 100, now() - interval '90 days' FROM jsonb_array_elements(c_cases) c;
-  INSERT INTO public.agents (club_id, user_id, role, status, agent_wallet_balance, business_balance)
-    SELECT (c->>0)::uuid, (c->>1)::uuid, 'agent', 'suspended', (c->>2)::numeric, (c->>2)::numeric FROM jsonb_array_elements(c_cases) c;
+  INSERT INTO public.agents (club_id, user_id, role, status, commission_rate, player_rakeback_rate, agent_wallet_balance, business_balance)
+    SELECT (c->>0)::uuid, (c->>1)::uuid, 'agent', 'suspended', 0, 0, (c->>2)::numeric, (c->>2)::numeric FROM jsonb_array_elements(c_cases) c;
   SET LOCAL session_replication_role = origin;
   ALTER TABLE public.clubs ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
   ALTER TABLE public.club_members ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
