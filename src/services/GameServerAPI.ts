@@ -1632,6 +1632,9 @@ async function viewRefusalOf(response: Response): Promise<TableViewRefusal | nul
 // ADVANCED FEATURES — RIT, Insurance, Show Hand
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/** The engine's two answers for an offer that is no longer open (respondToRIT, server). */
+const RIT_OFFER_OVER = /^(No active Run It Twice offer|Run It Twice decision is already final)$/;
+
 /**
  * FIX 96: Bible V8 §4.20 + Dan's rules: Run It Twice 2-phase flow.
  *
@@ -1645,7 +1648,7 @@ async function viewRefusalOf(response: Response): Promise<TableViewRefusal | nul
 export async function respondToRIT(
   tableId: string,
   options: { response?: 'accept' | 'decline'; runs?: 1 | 2 | 3 }
-): Promise<ActionResult & { status?: string }> {
+): Promise<ActionResult & { status?: string; offerOver?: boolean }> {
   try {
     const headers = await getAuthHeaders();
     const body: Record<string, unknown> = { tableId };
@@ -1657,7 +1660,12 @@ export async function respondToRIT(
       headers,
       body: JSON.stringify(body),
     });
-    if (!resp.ok) return { success: false, error: `Server error (${resp.status})` };
+    if (!resp.ok) {
+      const refusal = (await resp.json().catch(() => null)) as { error?: unknown } | null;
+      const error =
+        typeof refusal?.error === 'string' ? refusal.error : `Server error (${resp.status})`;
+      return { success: false, error, offerOver: RIT_OFFER_OVER.test(error) };
+    }
     return await resp.json();
   } catch (err: unknown) {
     reportError(err, 'GameServerAPI.respondToRIT');

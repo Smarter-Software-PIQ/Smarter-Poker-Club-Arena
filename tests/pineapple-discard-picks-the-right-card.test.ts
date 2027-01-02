@@ -247,7 +247,7 @@ describe('the discard countdown is server-authored', () => {
        the window grows with the code instead of being outrun by it. */
     const block = sliceEnclosingBlock(
       src,
-      'setPineappleDeadline((prev) => prev ?? Date.now() + actionTimeSecondsRef.current * 1000)'
+      'setPineappleDeadline((prev) => prev ?? serverNow() + actionTimeSecondsRef.current * 1000)'
     );
     expect(block).toContain('tableState.discardDeadline');
     // The old guess survives only as a fallback for an engine that does not

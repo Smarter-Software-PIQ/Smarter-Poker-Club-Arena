@@ -118,6 +118,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
       addOnPresentationEpochRef: { current: 0 },
       addOnOfferRetiredRef: { current: false },
+      addOnPeriod: { active: true, addOnChips: 1000, endsAtMs: 5_000 },
       setAddOnPeriod: vi.fn(),
       setShowRebuyModal: vi.fn(),
       endRebuyPrompt: vi.fn(),
@@ -198,8 +199,9 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
     expect(await accept()).toBe(true);
     expect(f.addOnPurchasePendingRef.current).toBe(false);
     expect(f.tournamentService.processAddOn.mock.calls).toEqual([
-      ['tournament', 'player', undefined],
-      ['tournament', 'player', undefined],
+      // The offer on the screen travels with the tap, so nothing is read first.
+      ['tournament', 'player', undefined, { chips: 1000, endsAtMs: 5_000 }],
+      ['tournament', 'player', undefined, { chips: 1000, endsAtMs: 5_000 }],
     ]);
   });
 
