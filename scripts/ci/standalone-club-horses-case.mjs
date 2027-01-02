@@ -9,7 +9,8 @@
 // stage moves from the certificate's own clubs to every club
 // (smarter_private.club_horse_stage, migration 20270101202711).
 //
-// The player only ever checks or folds, so a run costs a few blinds.
+// The player checks when it owes nothing, calls one big blind at most and folds
+// to more, so no run of cards can empty its chair before the hands are dealt.
 import { randomUUID } from 'node:crypto';
 
 export const HORSE_LIMITS = Object.freeze({ horses: 2, chips: 30 });
@@ -26,6 +27,24 @@ const cents = (value) => {
     throw Error(`Unreadable amount ${value}`);
   return Math.round(n * 100);
 };
+
+/**
+ * What the player does with a hand: check, call up to one big blind, fold to more. Until 2027-01-02 it was given
+ * ['check', 'fold'], and the engine turns a check that owes chips into a call: on the night of January 2 it called a
+ * Horse's aces down with three-deuce, lost its five chips in the first hand, and the run waited for hands nobody was left
+ * to play. A hand it cannot read is folded.
+ */
+export function smallCaller(bb) {
+  return (state, userId) => {
+    const me = state?.players?.find((player) => player.user_id === userId);
+    const owes = me ? cents(state.current_bet) - cents(me.bet ?? 0) : Infinity;
+    if (owes <= 0) return ['check'];
+    return owes <= cents(bb) ? ['call', 'fold'] : ['fold'];
+  };
+}
+
+/** The most that player can lose in one hand against one other: two big blinds before the flop and one on each street. */
+export const WORST_HAND_BB = 5;
 
 /** Null, or why the case was not tried: the doors are not installed, or this club is not offered them. */
 export function horsesRefusal(answer) {
@@ -214,7 +233,13 @@ export async function runHorsesCase({
         seat.status < 300 ? null : seat.body
       );
       if (seat.status >= 300) return;
-      game = play({ tableId, players: [alone], engine, patch, actions: ['check', 'fold'] });
+      game = play({
+        tableId,
+        players: [alone],
+        engine,
+        patch,
+        actions: smallCaller(HORSE_GAME.bb),
+      });
 
       const came = await until(
         'a Horse to join',
