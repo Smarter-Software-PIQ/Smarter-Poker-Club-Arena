@@ -1,4 +1,4 @@
--- 20270102153000_woowoo_cash_only_downline_rake_and_commission_share.sql
+-- 20270102155950_woowoo_cash_only_downline_rake_and_commission_share.sql
 --
 -- CASH-ONLY STANDING RAKE SHARE EXTENDS TO DOWNLINES AND CASH COMMISSIONS (2027-01-02).
 --
@@ -117,8 +117,11 @@ BEGIN
   ) THEN
     ALTER TABLE smarter_private.player_rake_share_rules
       ADD CONSTRAINT player_rake_share_rules_downline_effective_from_check
-      CHECK (downline_effective_from IS NULL OR isfinite(downline_effective_from));
+      CHECK (downline_effective_from IS NULL OR isfinite(downline_effective_from)) NOT VALID;
   END IF;
+  ALTER TABLE smarter_private.player_rake_share_rules
+    VALIDATE CONSTRAINT player_rake_share_rules_downline_effective_from_check;
+
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
      WHERE conrelid = 'smarter_private.player_rake_share_rules'::regclass
@@ -126,8 +129,10 @@ BEGIN
   ) THEN
     ALTER TABLE smarter_private.player_rake_share_rules
       ADD CONSTRAINT player_rake_share_rules_commission_split_from_check
-      CHECK (commission_split_from IS NULL OR isfinite(commission_split_from));
+      CHECK (commission_split_from IS NULL OR isfinite(commission_split_from)) NOT VALID;
   END IF;
+  ALTER TABLE smarter_private.player_rake_share_rules
+    VALIDATE CONSTRAINT player_rake_share_rules_commission_split_from_check;
 END
 $constraints$;
 

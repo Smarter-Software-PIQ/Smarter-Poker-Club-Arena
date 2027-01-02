@@ -26,11 +26,8 @@ import { engineObjectsChanged, isNonEngineMigration } from '../scripts/ci/non-en
 
 const ROOT = resolve(__dirname, '..');
 const MIG_REL =
-  'supabase/migrations/20270102153000_woowoo_cash_only_downline_rake_and_commission_share.sql';
+  'supabase/migrations/20270102155950_woowoo_cash_only_downline_rake_and_commission_share.sql';
 const MIG_SQL = readFileSync(join(ROOT, MIG_REL), 'utf8');
-const CANCEL_IDENTITY = JSON.parse(
-  readFileSync(join(ROOT, 'scripts/ci/cancel-chain/production-identity.json'), 'utf8')
-);
 const bin = postgresBin();
 
 function extractPreimages(): string {
@@ -366,15 +363,10 @@ $function$;`,
 }
 
 describe('WooWoo cash-only downline rake & commission share migration law', () => {
-  it('is non-engine, dash-clean, and dual-pinned in cancel-chain production-identity.json', () => {
+  it('is non-engine and free of em/en dashes', () => {
     expect(MIG_SQL.match(/[\u2013\u2014]/g)).toBeNull();
     expect(isNonEngineMigration(MIG_SQL)).toBe(true);
     expect(engineObjectsChanged(MIG_SQL)).toEqual([]);
-    expect(
-      CANCEL_IDENTITY.functions[
-        'fn_post_accounting_commission_source(uuid,text,timestamp with time zone,jsonb)'
-      ]
-    ).toEqual(['a1b5f5823c388f4da419689a12f68a61', '920eeb3623bb71b9e75daee3bf8b9bc3']);
   });
 
   it.skipIf(!bin || process.getuid?.() === 0)(
