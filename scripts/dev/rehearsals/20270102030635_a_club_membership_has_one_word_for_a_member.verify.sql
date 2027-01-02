@@ -88,13 +88,13 @@ BEGIN
     SELECT md5('p' || i)::uuid, 'verify_' || i, i <= 494, false, '2026-03-15' FROM generate_series(1, 2300) i ON CONFLICT DO NOTHING;
   INSERT INTO public.profiles (id, username, created_at) VALUES (c_owner, 'verify_owner', '2026-01-01') ON CONFLICT DO NOTHING;
   INSERT INTO public.club_members (club_id, user_id, role, status, is_active, is_bot, chip_balance, promo_balance, agent_id, membership_lifecycle_status, joined_at, created_at)
-    SELECT c_felt, md5('p' || i)::uuid, 'player', 'approved', true, i <= 494, 11217.27, 0, c_owner, 'active', '2026-04-09', '2026-04-09' FROM generate_series(1, 495) i
-    UNION ALL SELECT c_kings, md5('p' || i)::uuid, CASE WHEN i = 499 THEN 'co_owner' ELSE 'player' END, 'approved', true, false, 0, 0, c_owner, 'active', '2026-03-15', '2026-03-15' FROM generate_series(496, 499) i
-    UNION ALL SELECT c_kings, md5('p' || i)::uuid, 'player', 'active', true, false, 5, 0, c_owner, 'active', '2026-11-15', '2026-11-15' FROM generate_series(500, 1300) i
-    UNION ALL SELECT md5('club3')::uuid, md5('p' || i)::uuid, 'player', 'active', true, false, 5, 0, c_owner, 'active', '2026-11-15', '2026-11-15' FROM generate_series(1301, 2280) i
-    UNION ALL SELECT md5('club3')::uuid, md5('p' || i)::uuid, 'player', 'suspended', false, false, 0, 0, NULL, 'departed', '2026-04-09', '2026-04-09' FROM generate_series(1, 1300) i
-    UNION ALL SELECT c_felt, c_owner, 'owner', 'active', true, false, 0, 0, NULL, 'active', '2026-01-01', '2026-01-01'
-    UNION ALL SELECT c_kings, c_owner, 'owner', 'active', true, false, 0, 0, NULL, 'active', '2026-01-01', '2026-01-01';
+    SELECT c_felt, md5('p' || i)::uuid, 'player', 'approved', true, i <= 494, 11217.27, 0, c_owner, 'active', '2026-04-09'::timestamptz, '2026-04-09'::timestamptz FROM generate_series(1, 495) i
+    UNION ALL SELECT c_kings, md5('p' || i)::uuid, CASE WHEN i = 499 THEN 'co_owner' ELSE 'player' END, 'approved', true, false, 0, 0, c_owner, 'active', '2026-03-15'::timestamptz, '2026-03-15'::timestamptz FROM generate_series(496, 499) i
+    UNION ALL SELECT c_kings, md5('p' || i)::uuid, 'player', 'active', true, false, 5, 0, c_owner, 'active', '2026-11-15'::timestamptz, '2026-11-15'::timestamptz FROM generate_series(500, 1300) i
+    UNION ALL SELECT md5('club3')::uuid, md5('p' || i)::uuid, 'player', 'active', true, false, 5, 0, c_owner, 'active', '2026-11-15'::timestamptz, '2026-11-15'::timestamptz FROM generate_series(1301, 2280) i
+    UNION ALL SELECT md5('club3')::uuid, md5('p' || i)::uuid, 'player', 'suspended', false, false, 0, 0, NULL::uuid, 'departed', '2026-04-09'::timestamptz, '2026-04-09'::timestamptz FROM generate_series(1, 1300) i
+    UNION ALL SELECT c_felt, c_owner, 'owner', 'active', true, false, 0, 0, NULL::uuid, 'active', '2026-01-01'::timestamptz, '2026-01-01'::timestamptz
+    UNION ALL SELECT c_kings, c_owner, 'owner', 'active', true, false, 0, 0, NULL::uuid, 'active', '2026-01-01'::timestamptz, '2026-01-01'::timestamptz;
   INSERT INTO public.ca_private_record_transport_state (singleton, supabase_enabled) VALUES (true, true) ON CONFLICT DO NOTHING;
   SET LOCAL session_replication_role = origin;
   ANALYZE public.club_members;
