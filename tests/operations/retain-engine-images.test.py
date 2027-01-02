@@ -172,7 +172,7 @@ fail(f'unexpected docker invocation: {args}')
 
 
 class RetainEngineImagesTests(unittest.TestCase):
-    def run_retention(self, *, desired_sha: str, leases: dict[str, str], docker_state: dict):
+    def run_retention(self, *, desired_sha: str, leases: dict[str, str], docker_state: dict, audit: str | None = None):
         with tempfile.TemporaryDirectory(prefix='retain-engine-images-') as tmp:
             root = Path(tmp).resolve()
             control = root / 'control'
@@ -231,6 +231,9 @@ class RetainEngineImagesTests(unittest.TestCase):
             env['ENGINE_BUILD_LOCK_FILE'] = str(root / 'build.lock')
             env['IMAGE_REPO'] = 'club-arena-engine'
             env['CONTAINER'] = 'club-arena-engine'
+            env['ENGINE_RELEASE_AUDIT_FILE'] = str(root / 'audit.jsonl')
+            if audit is not None:
+                (root / 'audit.jsonl').write_text(audit)
 
             proc = subprocess.run(
                 [BASH4, str(script_copy)],
@@ -410,6 +413,63 @@ class RetainEngineImagesTests(unittest.TestCase):
         self.assertEqual(final_state['removed'], [f'club-arena-engine:{obsolete}'])
         self.assertIn('retained sealed, running, leased, and 5 rollback engine tag(s); removed 1', proc.stdout)
         self.assertNotIn('skipped', proc.stdout)
+
+    def replaced_release_state(self, desired: str, replaced: str):
+        """The replaced release is older than five candidate builds that never served."""
+        candidates = [sha40(f'1111000{i}') for i in range(1, 6)]
+        obsolete = sha40('77770007')
+        return obsolete, {
+            'containers': [
+                {
+                    'name': 'club-arena-engine',
+                    'id': '111111111111' + ('0' * 52),
+                    'image': f'club-arena-engine:{desired}',
+                    'image_id': img_id('aaaa0001'),
+                    'status': 'Up 1 minute (healthy)',
+                    'release_sha': desired,
+                },
+            ],
+            'tags': [
+                {'ref': f'club-arena-engine:{desired}', 'id': img_id('aaaa0001')},
+                *[{'ref': f'club-arena-engine:{c}', 'id': img_id(f'1111000{i}')} for i, c in enumerate(candidates, 1)],
+                {'ref': f'club-arena-engine:{replaced}', 'id': img_id('6cc40001')},
+                {'ref': f'club-arena-engine:{obsolete}', 'id': img_id('77770007')},
+            ],
+            'dangling': [],
+        }
+
+    def test_keeps_the_release_the_last_seal_replaced(self):
+        desired, replaced = sha40('d1fd54b4'), sha40('2b8e61de')
+        obsolete, state = self.replaced_release_state(desired, replaced)
+
+        def record(event, previous, now):
+            return json.dumps(
+                {'event': event, 'previous': {'sha': previous}, 'desired': {'sha': now}},
+                separators=(',', ':'), sort_keys=True,
+            ) + '\n'
+
+        audit = (
+            record('commit', sha40('01dc0de0'), replaced)
+            + record('commit', replaced, desired)
+            + '{"desired":{"sha":"' + desired + '"},"event":"commit_attested"}\n'
+        )
+        proc, final_state = self.run_retention(
+            desired_sha=desired, leases={}, docker_state=state, audit=audit
+        )
+        self.assertEqual(proc.returncode, 0, f'stdout={proc.stdout}\nstderr={proc.stderr}')
+        self.assertEqual(final_state['removed'], [f'club-arena-engine:{obsolete}'])
+        self.assertIn(f'keeping rollback release {replaced}', proc.stdout)
+
+    def test_an_unreadable_audit_removes_nothing(self):
+        desired, replaced = sha40('d1fd54b4'), sha40('2b8e61de')
+        for audit in ('{"event":"commit","previous":\n', '{"event":"commit","previous":{"sha":"x"}}\n'):
+            _, state = self.replaced_release_state(desired, replaced)
+            proc, final_state = self.run_retention(
+                desired_sha=desired, leases={}, docker_state=state, audit=audit
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn('could not name the rollback release', proc.stderr)
+            self.assertEqual(final_state['removed'], [])
 
 
 if __name__ == '__main__':

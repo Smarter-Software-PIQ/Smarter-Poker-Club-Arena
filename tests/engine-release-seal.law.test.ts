@@ -2347,7 +2347,7 @@ describe('every host mutation path obeys the durable release authority', () => {
       { encoding: 'utf8', timeout: 30_000 }
     );
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stderr).toContain('Ran 2 tests');
+    expect(result.stderr).toContain('Ran 4 tests');
   }, 35_000);
 
   it('admits only generations compatible with the frozen release v1 wire contract', () => {
