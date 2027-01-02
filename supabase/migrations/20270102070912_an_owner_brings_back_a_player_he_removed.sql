@@ -49,11 +49,12 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Only Club Staff Can Bring Back A Member');
   END IF;
 
-  -- The lock order of fn_join_club: the player, the club's members, the club, the rows.
+  -- The lock order of fn_join_club: the player, the club's members, the club, the rows. The club is
+  -- only read, so a hand being saved there does not wait; a club closing now is refused by its guard.
   PERFORM public.fn_club_membership_lock(p_user_id);
   PERFORM pg_advisory_xact_lock(hashtextextended('cashier-hierarchy:' || p_club_id::text, 0));
   SELECT c.owner_id, c.lifecycle_status INTO v_owner, v_lifecycle
-    FROM public.clubs c WHERE c.id = p_club_id FOR UPDATE;
+    FROM public.clubs c WHERE c.id = p_club_id FOR KEY SHARE;
   PERFORM 1 FROM public.club_members cm
    WHERE cm.club_id = p_club_id AND cm.user_id IN (v_me, p_user_id)
    ORDER BY cm.user_id FOR UPDATE;
