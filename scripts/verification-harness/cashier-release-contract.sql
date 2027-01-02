@@ -40,6 +40,7 @@ DECLARE
   v_cashier_portrait_installed boolean;
   v_cashier_listed_installed boolean;
   v_roster_asks_once_installed boolean;
+  v_former_agent_ticket_installed boolean;
   v_membership_one_row_installed boolean;
   v_session_gate_installed boolean;
   v_dec11_session_gate_installed boolean;
@@ -399,6 +400,12 @@ BEGIN
      WHERE version = '20270102075828'
        AND name = 'a_roster_asks_about_its_viewer_once'
   ) INTO v_roster_asks_once_installed;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20270102111433'
+       AND name = 'a_former_agent_s_weekly_pay_reaches_the_player_wallet'
+  ) INTO v_former_agent_ticket_installed;
 
   SELECT EXISTS (
     SELECT FROM supabase_migrations.schema_migrations
@@ -813,6 +820,8 @@ BEGIN
       'signature', 'public.fn_cancel_tournament_ticket(uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
       'session_gate_successor_hash', 'f9bcd6d27c0d80fe1dd122ad45bddffe',
+      -- 20270102111433 refunds an issuer who is a player now to the player wallet; nothing else changes.
+      'former_agent_successor_hash', 'dc2cbe94b41b7f10f9cd224a7ae3e7bb',
       -- 20261112184950 booked the issuer refund to ticket_escrow (category
       -- refund); 20261112184216 (promo chips fund cashier tickets) then
       -- replaced the body from that preimage. Installed and read back live
@@ -986,6 +995,9 @@ BEGIN
     IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'session_gate_successor_hash');
       v_item := v_item - 'replacement_hash';
+    END IF;
+    IF v_former_agent_ticket_installed AND v_item ? 'former_agent_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'former_agent_successor_hash');
     END IF;
     IF v_send_refusals_installed AND v_item ? 'send_refusal_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'send_refusal_hash');
