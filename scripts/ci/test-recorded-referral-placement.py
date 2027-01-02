@@ -245,11 +245,17 @@ INSERT INTO club_invite_links(code,club_id,inviter_id,inviter_device_id,created_
 _next = [100]
 
 
-def player(name, referred_by=None, verified=False):
+# The signup bonus for everyone ran from December 3, 2026 to 11:30 PM on January 1, 2027, Chicago, and is over by
+# design. These proofs signed their players up on the day they ran, so every one of them failed from that minute on.
+SIGNED_UP_IN_THE_OFFER = "'2026-12-20 18:00:00+00'::timestamptz"
+
+
+def player(name, referred_by=None, verified=False, born=None):
     _next[0] += 1
     u = uid(_next[0])
-    q(f"INSERT INTO auth.users(id,email) VALUES('{u}','{name}@x.test');"
-      f"INSERT INTO profiles(id,username,player_number,phone_verified,referred_by) VALUES('{u}','{name}','{2000000 + _next[0]}',{str(verified).lower()},NULL);")
+    at = born or 'clock_timestamp()'
+    q(f"INSERT INTO auth.users(id,email,created_at) VALUES('{u}','{name}@x.test',{at});"
+      f"INSERT INTO profiles(id,username,player_number,phone_verified,referred_by,created_at) VALUES('{u}','{name}','{2000000 + _next[0]}',{str(verified).lower()},NULL,{at});")
     if referred_by:
         q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used) VALUES('{referred_by}','{u}','x'); UPDATE profiles SET referred_by='{referred_by}' WHERE id='{u}';")
     return u
@@ -455,13 +461,13 @@ try:
     check('a referral recorded just after the join places the player', member(p)['agent_id'] == AGENT)
 
     print('-- the signup chip doors')
-    p = player('bonusdoor', AGENT, verified=True)
+    p = player('bonusdoor', AGENT, verified=True, born=SIGNED_UP_IN_THE_OFFER)
     res = json.loads(q(f"SELECT fn_ca_signup_bonus('{p}')"))
     check('the signup bonus makes the player a member under the agent', res['success'] and member(p)['agent_id'] == AGENT, str(res))
     p = player('promodoor', AGENT, verified=True)
     res = json.loads(q(f"SELECT fn_sp_grant_promo_signup_chips('{p}',NULL)"))
     check('the promo signup makes the player a member under the agent', res['success'] and member(p)['agent_id'] == AGENT, str(res))
-    p = player('bonusnobody', verified=True)
+    p = player('bonusnobody', verified=True, born=SIGNED_UP_IN_THE_OFFER)
     q(f"SELECT fn_ca_signup_bonus('{p}')")
     check('the signup bonus with no referral still uses the owner', member(p)['agent_id'] == OWNER)
 
@@ -623,7 +629,7 @@ try:
     check('a distinct phone keeps the original automatic assignment', invite(p) == 'joined' and receipt(p) == AGENT and member(p)['agent_id'] == AGENT)
 
     for name, door in [('signup', 'fn_ca_signup_bonus'), ('promo', 'fn_sp_grant_promo_signup_chips')]:
-        p = player('placement-' + name, AGENT, verified=True)
+        p = player('placement-' + name, AGENT, verified=True, born=SIGNED_UP_IN_THE_OFFER)
         payout = q(f"UPDATE profiles SET phone_verified=true WHERE id='{p}'; SELECT {door}('{p}'" + (',NULL)' if name == 'promo' else ')'))
         check('an actual ' + name + ' membership insert records its source', receipt(p) == AGENT, payout)
         join(p, ref='1004114')
@@ -858,7 +864,7 @@ try:
     check('a new referral cannot manufacture a fresh signup notice for an established member',
           not emit(p) and notices(p) == 0 and pushes(p) == 0 and member(p) == before_member)
     for label, function, suffix in [('bonus', 'fn_ca_signup_bonus', ''), ('promo', 'fn_sp_grant_promo_signup_chips', ',NULL')]:
-        p = player('notification-' + label, AGENT, verified=True)
+        p = player('notification-' + label, AGENT, verified=True, born=SIGNED_UP_IN_THE_OFFER)
         q(f"SELECT {function}('{p}'{suffix})")
         check(label + ' membership door also records the notification', notices(p) == 1 and pushes(p) == 1)
 

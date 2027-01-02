@@ -6,6 +6,7 @@ import { UNKNOWN_STEP } from '../../scripts/ci/certification-failure-streak.mjs'
 import { BROWSERS, TIMES_ARTIFACT } from '../../scripts/ci/club-page-times.mjs';
 import { VISITS, playedDuring, timesOf, visit } from '../../scripts/ci/check-club-pages.mjs';
 import {
+  EXPECTED_ANSWERS,
   NOT_THE_OWNERS,
   OWNER_PAGES,
   openOwnerPages,
@@ -344,6 +345,148 @@ describe('a request the browser hides', () => {
     expect(seen.problems).toEqual([
       'a request failed: blocked GET /storage/v1/object/public/club-assets/a.webp',
     ]);
+  });
+});
+
+describe('a request lost by leaving the page', () => {
+  // What WebKit 26 said, in this order, measured on two local servers on
+  // January 2, 2027: a request the server refused, and one that the page still
+  // tried to make while the next page was on its way.
+  const API = 'https://x.supabase.co/rest/v1/rpc/fn_maintenance_break_state';
+  const WORDS =
+    '/x.supabase.co/rest/v1/rpc/fn_maintenance_break_state due to access control checks.';
+  type Say = (event: string, what?: unknown) => void;
+  const frame = { parentFrame: () => null };
+  const sent = (url: string, errorText = '', navigation = false) => ({
+    url: () => url,
+    method: () => 'GET',
+    failure: () => ({ errorText }),
+    isNavigationRequest: () => navigation,
+    frame: () => frame,
+  });
+  const document_ = (url: string) => sent(url, '', true);
+  const thrown = { message: WORDS };
+  const REFUSED = 'Origin https://smarter.poker is not allowed by Access-Control-Allow-Origin.';
+  const problemsOf = async (script: (say: Say) => void) => {
+    const on: Record<string, Array<(what: unknown) => void>> = {};
+    const say: Say = (event, what) => on[event]?.forEach((run) => run(what));
+    const part = () => ({
+      isVisible: async () => false,
+      innerText: async () => 'A page with plenty to say. '.repeat(20),
+      allInnerTexts: async () => ['Messenger'],
+      count: async () => 9,
+    });
+    let url = '';
+    const [seen] = await openOwnerPages({
+      page: {
+        on: (event: string, run: (what: unknown) => void) => void (on[event] ??= []).push(run),
+        goto: async (to: string) => {
+          url = to;
+          if (to === 'about:blank') return;
+          say('request', document_(to));
+          say('domcontentloaded');
+          script(say);
+        },
+        waitForTimeout: async () => {},
+        locator: part,
+        getByRole: part,
+        url: () => url,
+      },
+      origin: 'https://smarter.poker',
+      clubId: 'c',
+      ids: {},
+      pages: [{ path: '/messages', leads: null }],
+    });
+    return seen.problems;
+  };
+
+  it('is not a crash: nothing was sent, or what was sent was cancelled', async () => {
+    expect(
+      await problemsOf((say) => {
+        say('request', sent(API));
+        say('requestfailed', sent(API, 'Load request cancelled'));
+        say('request', document_('https://smarter.poker/hub/messenger'));
+        say('pageerror', thrown);
+        say('domcontentloaded');
+      })
+    ).toEqual([]);
+  });
+
+  it.each<[string, (say: Say) => void]>([
+    [
+      'on a page that stayed',
+      (say) => {
+        say('pageerror', thrown);
+        say('requestfailed', sent(API, REFUSED));
+      },
+    ],
+    [
+      'on a page that stayed, even when the request itself was never seen',
+      (say) => say('pageerror', thrown),
+    ],
+    [
+      'before the page was left',
+      (say) => {
+        say('pageerror', thrown);
+        say('requestfailed', sent(API, REFUSED));
+        say('request', document_('https://smarter.poker/hub/messenger'));
+        say('domcontentloaded');
+      },
+    ],
+    [
+      'by the next page while it was still opening',
+      (say) => {
+        say('request', document_('https://smarter.poker/hub/messenger'));
+        say('request', sent(API));
+        say('pageerror', thrown);
+        say('requestfailed', sent(API, REFUSED));
+        say('domcontentloaded');
+      },
+    ],
+    [
+      'after the page was left',
+      (say) => {
+        say('request', document_('https://smarter.poker/hub/messenger'));
+        say('domcontentloaded');
+        say('pageerror', thrown);
+      },
+    ],
+  ])('a refusal is still a crash %s', async (_when, script) => {
+    expect(await problemsOf(script)).toEqual([`it crashed: ${WORDS}`]);
+  });
+
+  it('any other error is a crash, whatever the page was doing', async () => {
+    expect(
+      await problemsOf((say) => {
+        say('request', document_('https://smarter.poker/hub/messenger'));
+        say('pageerror', { message: 'x is not a function' });
+        say('domcontentloaded');
+      })
+    ).toEqual(['it crashed: x is not a function']);
+  });
+});
+
+describe('an answer the app expects', () => {
+  it('is the quiet 404 of the HUD and nothing near it', () => {
+    const seen = {
+      path: '/rules',
+      landed: '/rules',
+      headings: ['Club Rules'],
+      text: 'Club Rules '.repeat(30),
+      loading: null,
+      crashes: [] as string[],
+    };
+    expect(EXPECTED_ANSWERS).toEqual(['404 POST /hud/table']);
+    expect(playerPageProblems({ ...seen, failed: ['404 POST /hud/table'] })).toEqual([]);
+    for (const failed of ['500 POST /hud/table', '404 POST /hud/me', '404 POST /action'])
+      expect(playerPageProblems({ ...seen, failed: [failed] })).toHaveLength(1);
+    // Right only while the engine answers so on purpose and the app stays quiet about it.
+    expect(readFileSync('server/src/handlers/playerHud.ts', 'utf8')).toContain(
+      'sendJSON(res, 404, NOT_FOUND);'
+    );
+    expect(readFileSync('src/services/playerHud/PlayerHudService.ts', 'utf8')).toMatch(
+      /response\.status === 404[\s\S]{0,250}status: 'unavailable'/
+    );
   });
 });
 

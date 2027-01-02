@@ -282,6 +282,13 @@
 [data-player-cards] [data-player-card] .player-game {
   font: inherit;
 }
+/* A tournament's buy-in and level: a line each, under its title. */
+.arena-workspace[data-player-cards] [data-player-card] .player-game > .player-term {
+  display: block;
+  margin-top: 2px;
+  font: 700 clamp(13px, 3.4vw, 16px)/1.14 var(--player-body);
+  color: #9fddff;
+}
 [data-player-cards] [data-player-card] .player-game:last-child {
   grid-column: 2/-1;
 }

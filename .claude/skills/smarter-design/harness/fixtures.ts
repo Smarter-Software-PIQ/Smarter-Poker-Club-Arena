@@ -800,6 +800,32 @@ export const rpcFixtures: Record<string, unknown> = {
   })),
   /* Club Settings, Show Where Members Are (owner switch). */
   fn_ca_club_show_locations: true,
+  fn_club_private_details: (args: unknown) =>
+    ((args as { p_club_ids?: string[] }).p_club_ids ?? []).map((club_id) => ({
+      club_id,
+      lobby_message: 'Welcome To Kings Club.',
+      settings: {},
+      updated_at: '2027-01-01T18:00:00Z',
+    })),
+  fn_club_horses_state: {
+    success: true,
+    available: true,
+    refusal: null,
+    enabled: true,
+    max_horses: 3,
+    max_chips: 1000,
+    stopped_reason: null,
+    playing: 2,
+    chips_out: 400,
+    at_risk: 460,
+    result: -60,
+    bank: 124940,
+    waiting_for: null,
+    lost_7_days: 60,
+    limit_days: 7,
+    owner_max_chips: 1000,
+    may_raise: true,
+  },
   fn_ca_set_club_show_locations: (args: unknown) => ({
     ok: true,
     show_locations: (args as { p_on?: boolean } | undefined)?.p_on === true,
