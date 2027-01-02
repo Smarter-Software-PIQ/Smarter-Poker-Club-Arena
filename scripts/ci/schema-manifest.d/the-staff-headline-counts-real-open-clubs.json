@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270102110211: the staff console asks the daily figures' own club rule.",
+  "tables": [],
+  "functions": ["fn_sp_headline_counts"]
+}

@@ -12,6 +12,10 @@
 -- agent wallet of each payee who is a player now to that person's own player wallet in the same club, in
 -- the same transaction, as one agent_send leg: the leg Agent Wallet Send writes for one's own wallets. Chips
 -- still reserved for another week stay. The notice says "your wallet".
+-- This is the last step of everybody's payout, so one person's move can never stop it. Each runs in its own
+-- subtransaction, with the ledger's commit-time checks asked inside it. One that fails is undone alone: those chips
+-- stay in the agent wallet, and the run files one finding that names every such person, through the door that every
+-- money finding takes to the owner (fn_ca_raise_drift_incident). Nothing tries again by itself.
 -- The one other door that can credit a former agent's wallet is fixed at its line: a ticket they issued
 -- from the agent wallet and cancel as a player is refunded to the player wallet.
 --
@@ -20,7 +24,7 @@
 -- @replaces-md5: smarter_private.weekly_payout_finalize(uuid)=5422cae0800ee17ff2889ab34373e187
 -- @replaces-md5: public.fn_cancel_tournament_ticket(uuid)=f9bcd6d27c0d80fe1dd122ad45bddffe
 -- @replaces-md5: smarter_private.former_agent_wallet_to_player(uuid,uuid,text,text)=none
--- @live-proof: md5(pg_get_functiondef('smarter_private.weekly_payout_finalize(uuid)'::regprocedure)) = 'ef436d1a2b1a760efc7815cd0751d092'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.weekly_payout_finalize(uuid)'::regprocedure)) = '033f6b704854dd09f2670051cd3137f9'
 -- @live-proof: md5(pg_get_functiondef('public.fn_cancel_tournament_ticket(uuid)'::regprocedure)) = 'dc2cbe94b41b7f10f9cd224a7ae3e7bb'
 -- @live-proof: NOT has_function_privilege('authenticated','smarter_private.former_agent_wallet_to_player(uuid,uuid,text,text)','EXECUTE') AND NOT has_function_privilege('service_role','smarter_private.former_agent_wallet_to_player(uuid,uuid,text,text)','EXECUTE')
 
@@ -96,6 +100,13 @@ BEGIN
   VALUES (p_club_id, p_user_id, p_user_id, v_amount, 'agent_wallet_send', p_note, v_agent_after,
     jsonb_build_object('destination', 'player_wallet', 'former_agent', true, 'ledger_id', v_leg, 'claimed_back', 0,
       'agent_wallet_before', v_before, 'agent_wallet_after', v_agent_after, 'recipient_balance_after', v_player_after));
+
+  -- The ledger's own checks wait for the commit. They are asked here, so that a caller can undo this one
+  -- movement; at the commit they could only undo everything around it.
+  SET CONSTRAINTS public.zz_ca_store_has_its_ledger_row, public.zz_ca_balance_has_its_ledger_row,
+    public.zz_ca_ledger_row_has_its_balance, public.zz_ca_agent_promo_exit IMMEDIATE;
+  SET CONSTRAINTS public.zz_ca_store_has_its_ledger_row, public.zz_ca_balance_has_its_ledger_row,
+    public.zz_ca_ledger_row_has_its_balance, public.zz_ca_agent_promo_exit DEFERRED;
   RETURN v_amount;
 END
 $function$;
@@ -114,21 +125,38 @@ BEGIN
     RAISE EXCEPTION 'FORMER_AGENT_WALLET: weekly_payout_finalize is not the definition this was proved against';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ($o0$ -- Rakeback Received: every player, agent and club owner that was paid.
-$o0$, $n0$ -- A FORMER AGENT (20270102111433): the rounds pay a retired agent in the agent wallet, which has to stand
+    ($o0$DECLARE left_reserve record;$o0$, $n0$DECLARE left_reserve record; held jsonb:='[]';$n0$),
+    ($o1$ -- Rakeback Received: every player, agent and club owner that was paid.
+$o1$, $n1$ -- A FORMER AGENT (20270102111433): the rounds pay a retired agent in the agent wallet, which has to stand
  -- until every player below is paid. It has; what is left goes to the wallet this person can use.
  FOR item IN SELECT DISTINCT jsonb_build_object('club',x.club_id,'user',x.user_id) FROM (
    SELECT a.club_id,a.user_id FROM public.agent_commission_settlements a WHERE a.period_start=r.period_start AND a.amount>0
    UNION SELECT pp.club_id,pp.user_id FROM public.rakeback_periods rp JOIN public.rakeback_period_payouts pp ON pp.rakeback_period_id=rp.id
     WHERE rp.period_start=d_from AND pp.payout_amount>0 AND pp.paid_at>=r.money_starts_at) x
    JOIN public.club_members m ON m.club_id=x.club_id AND m.user_id=x.user_id AND m.role='player' ORDER BY 1 LOOP
-  PERFORM smarter_private.former_agent_wallet_to_player((item->>'club')::uuid,(item->>'user')::uuid,'week:'||r.run_id,'Weekly Agent Rakeback Moved To Your Player Wallet');
+  -- One person's move never stops the payout: it is undone alone, their chips stay where they are, and it is filed.
+  BEGIN
+   PERFORM smarter_private.former_agent_wallet_to_player((item->>'club')::uuid,(item->>'user')::uuid,'week:'||r.run_id,'Weekly Agent Rakeback Moved To Your Player Wallet');
+  EXCEPTION WHEN OTHERS THEN
+   held:=held||jsonb_build_object('club_id',item->>'club','user_id',item->>'user','sqlstate',SQLSTATE,'error',left(SQLERRM,300),
+    'amount',(SELECT a.agent_wallet_balance FROM public.agents a WHERE a.club_id=(item->>'club')::uuid AND a.user_id=(item->>'user')::uuid));
+  END;
  END LOOP;
+ IF held<>'[]'::jsonb THEN
+  -- No club or union is named to the door: it files nothing about a club outside its own list.
+  PERFORM public.fn_ca_raise_drift_incident(p_source=>'weekly-close:former_agent_wallet',p_classification=>'settlement_error',p_severity=>'critical',
+   p_dedupe_key=>'weekly-close:former_agent_wallet:'||r.run_id,p_layer=>'settlement',p_entity_type=>'weekly_payout_run',p_entity_id=>r.run_id,
+   p_discrepancy=>(SELECT sum((h->>'amount')::numeric) FROM jsonb_array_elements(held) h),
+   p_suspected_cause=>'Monday close, former agents, '||label||': '||jsonb_array_length(held)||CASE WHEN jsonb_array_length(held)=1 THEN ' person was' ELSE ' people were' END
+    ||' paid, but the chips could not be moved from the agent wallet to the player wallet. They are safe in the agent wallet, and have to be moved by a written migration. First reason: '||(held->0->>'error'),
+   p_metadata=>jsonb_build_object('run_id',r.run_id,'period_start',r.period_start,'row_count',jsonb_array_length(held),'rows',held));
+ END IF;
  -- Rakeback Received: every player, agent and club owner that was paid.
-$n0$),
-    ($o1$') was added to your agent wallet.'
-$o1$, $n1$') was added to your '||CASE WHEN EXISTS(SELECT 1 FROM public.club_members m WHERE m.club_id=x.club_id AND m.user_id=x.user_id AND m.role='player') THEN 'wallet.' ELSE 'agent wallet.' END
-$n1$)
+$n1$),
+    ($o2$') was added to your agent wallet.'
+$o2$, $n2$') was added to your '||CASE WHEN EXISTS(SELECT 1 FROM public.club_members m WHERE m.club_id=x.club_id AND m.user_id=x.user_id AND m.role='player')
+     THEN CASE WHEN held@>jsonb_build_array(jsonb_build_object('club_id',x.club_id,'user_id',x.user_id)) THEN 'agent wallet. It will reach your player wallet after a check.' ELSE 'wallet.' END ELSE 'agent wallet.' END
+$n2$)
   ) AS x(was, now_is) LOOP
     IF (length(v_def) - length(replace(v_def, r.was, ''))) / length(r.was) <> 1 THEN
       RAISE EXCEPTION 'FORMER_AGENT_WALLET: a part of weekly_payout_finalize did not match exactly once: %', left(r.was, 80);
@@ -139,7 +167,7 @@ $n1$)
   IF (SELECT proacl FROM pg_proc WHERE oid = c_fn) IS DISTINCT FROM v_acl THEN
     RAISE EXCEPTION 'FORMER_AGENT_WALLET: weekly_payout_finalize changed who may call it';
   END IF;
-  IF md5(pg_get_functiondef(c_fn)) IS DISTINCT FROM 'ef436d1a2b1a760efc7815cd0751d092' THEN
+  IF md5(pg_get_functiondef(c_fn)) IS DISTINCT FROM '033f6b704854dd09f2670051cd3137f9' THEN
     RAISE EXCEPTION 'FORMER_AGENT_WALLET: weekly_payout_finalize post-image mismatch: %', md5(pg_get_functiondef(c_fn));
   END IF;
 END $patch$;
@@ -155,11 +183,11 @@ BEGIN
     RAISE EXCEPTION 'FORMER_AGENT_WALLET: fn_cancel_tournament_ticket is not the definition this was proved against';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ($o2$ AND ct.metadata->>'funding_source'='agent_wallet') THEN
-$o2$, $n2$ AND ct.metadata->>'funding_source'='agent_wallet')
+    ($o3$ AND ct.metadata->>'funding_source'='agent_wallet') THEN
+$o3$, $n3$ AND ct.metadata->>'funding_source'='agent_wallet')
     -- An issuer who is a player now cannot use an agent wallet: the chips come back to the player wallet.
     AND NOT EXISTS(SELECT 1 FROM public.club_members m WHERE m.club_id=v_t.club_id AND m.user_id=v_me AND m.role='player') THEN
-$n2$)
+$n3$)
   ) AS x(was, now_is) LOOP
     IF (length(v_def) - length(replace(v_def, r.was, ''))) / length(r.was) <> 1 THEN
       RAISE EXCEPTION 'FORMER_AGENT_WALLET: a part of fn_cancel_tournament_ticket did not match exactly once: %', left(r.was, 80);
@@ -191,6 +219,9 @@ BEGIN
     RAISE EXCEPTION 'FORMER_AGENT_WALLET: a movement without an occasion was accepted';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
+  -- The four checks it asks for exist under these names.
+  SET CONSTRAINTS public.zz_ca_store_has_its_ledger_row, public.zz_ca_balance_has_its_ledger_row,
+    public.zz_ca_ledger_row_has_its_balance, public.zz_ca_agent_promo_exit IMMEDIATE;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
