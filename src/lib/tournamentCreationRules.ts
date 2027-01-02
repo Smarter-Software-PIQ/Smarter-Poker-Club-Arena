@@ -364,6 +364,20 @@ export function startsInDailyHours(atMs: number): boolean {
   return t >= '06:00' && t <= '23:00';
 }
 
+/**
+ * Next quarter-hour timestamp strictly after `fromMs` that lands inside the
+ * 6:00 AM to 11:00 PM America/Chicago daily start window (DST-safe across CST/CDT).
+ */
+export function nextDailyOpenStartMs(fromMs: number = Date.now()): number {
+  const quarterMs = 15 * 60 * 1000;
+  let candidate = Math.ceil((fromMs + 60 * 1000) / quarterMs) * quarterMs;
+  for (let step = 0; step < 48; step++) {
+    if (startsInDailyHours(candidate)) return candidate;
+    candidate += quarterMs;
+  }
+  return candidate;
+}
+
 export function tournamentRpcConfigRefusal(
   p: Json | null | undefined,
   opts: { surface?: TournamentConfigSurface; nowMs?: number } = {}

@@ -36,6 +36,10 @@ export type SpinOwnerKind = 'club' | 'union';
 /** A canonical terminal refusal, distinct from an unknown transport outcome. */
 export class SpinCommandRefusedError extends Error {
   readonly requestResolved = true;
+  constructor(message?: string) {
+    super(message);
+    this.name = 'SpinCommandRefusedError';
+  }
 }
 
 /** Wallets an owner can seed from, by what kind of owner they are. */
