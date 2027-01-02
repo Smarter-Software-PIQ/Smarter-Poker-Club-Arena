@@ -6810,7 +6810,8 @@ export class TournamentRecurringService {
       if (arena) {
         clubIds = diamondArenaEntrantClubIds(hostClubId);
       } else {
-        /* A CLUB OUTSIDE A UNION BORROWS HORSES FOR ITS CASH TABLES ONLY (owner order, 2027-01-01). One on loan, or
+        /* A CLUB OUTSIDE A UNION BORROWS ITS HORSES, AND THE DATABASE SENDS THEM TO ITS EVENTS (owner orders, 2027-01-01
+           and 2027-01-02; fn_club_horses_arrive_at_events, asked by ClubHorseEvents). None is offered here. One on loan, or
            home again with its record kept, holds a member row there, and the database refuses its entry
            (AUTOMATED_PLAYER_HOUSE_BOARD_ONLY). Offered anyway, every Spin and Heads Up board of that club would be
            refused and reported stuck on every pass. This set is only ever used to choose Horses, so it is empty. A

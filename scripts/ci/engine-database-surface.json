@@ -275,6 +275,7 @@
     "fn_close_tournament_entry_window",
     "fn_close_uncommitted_tournament_terminal_request",
     "fn_club_horses_arrive",
+    "fn_club_horses_arrive_at_events",
     "fn_club_scope_ids",
     "fn_collect_bounty",
     "fn_collect_bounty_obligation",
