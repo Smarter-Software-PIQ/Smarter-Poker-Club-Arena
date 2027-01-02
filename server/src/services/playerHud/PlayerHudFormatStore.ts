@@ -167,6 +167,8 @@ export const PLAYER_HUD_DB_TIMEOUT_MS = 2_000;
 export const PLAYER_HUD_RETRY_MS = 15_000;
 export const PLAYER_HUD_PERSIST_MS = 30 * 60_000;
 export const PLAYER_HUD_REFRESH_MS = 30 * 60_000;
+export const PLAYER_HUD_DIRTY_HANDS_CHECKPOINT = 25;
+export const PLAYER_HUD_DIRTY_MIN_INTERVAL_MS = 2 * 60_000;
 /**
  * Rows per save call, and save calls in flight at once (review M2, M3). A row is about 2 KB and the database
  * function takes up to 200; 100 rows in 4 calls is 400 rows a round trip, so a fleet-sized unsaved set fits inside
@@ -291,6 +293,11 @@ export interface PlayerHudFormatStoreDeps {
   token?(): string;
   /** cache ceilings (tests); absent, PLAYER_HUD_FORMAT_CACHE_MAX and PLAYER_HUD_VERSUS_CACHE_MAX */
   cacheMax?: { format?: number; versus?: number; extra?: number };
+  /**
+   * Optional opportunistic dirty-deals checkpoint threshold for format rows (absent or <= 0: disabled, preserving the
+   * 30-minute `#sync` batch-only persistence contract in `PlayerHudEngineFix.test.ts`).
+   */
+  dirtyCheckpointHands?: number;
 }
 
 const USER_ID = /^[0-9a-f-]{8,64}$/i;
@@ -316,6 +323,8 @@ interface Entry<P extends PlayerHudCounters> {
   unknown: Map<string, P>;
   /** when `unsaved` last went from nothing to something (the save order: oldest first) */
   dirtyAt: number;
+  /** last time an opportunistic dirty-hand checkpoint was queued for this entry */
+  lastCheckpointAt: number;
   /**
    * THE CATCH-UP'S MEASURE OF THE STORED ROW: the newest hand time and the hand ids of the stored row as another
    * writer left it (a row whose watermark is not later than this arming). A caught-up hand is applied only when it
@@ -419,6 +428,7 @@ class CounterTable<P extends PlayerHudCounters> {
       saving: false,
       unknown: new Map(),
       dirtyAt: 0,
+      lastCheckpointAt: 0,
       gapWm: null,
       gapIds: null,
     };
@@ -609,8 +619,8 @@ class CounterTable<P extends PlayerHudCounters> {
     }
   }
 
-  /** Save every loaded profile with unsaved hands. Returns false when something stayed unsaved. */
-  async persist(): Promise<boolean> {
+  /** Save every loaded profile with unsaved hands (or only `onlyKeys` for targeted checkpoints). Returns false when something stayed unsaved. */
+  async persist(onlyKeys?: Iterable<string>): Promise<boolean> {
     if (this.deps.now() < this.disabledUntil) return false;
     let clean = true;
     const dirty = (keys?: Iterable<string>): string[] => {
@@ -708,7 +718,7 @@ class CounterTable<P extends PlayerHudCounters> {
       }
       return refusedKeys;
     };
-    let refused = await write(dirty());
+    let refused = await write(dirty(onlyKeys));
     for (let round = 0; refused.length && round < PLAYER_HUD_PERSIST_MERGE_ROUNDS; round++) {
       this.counters.refused += refused.length;
       for (let i = 0; i < refused.length; i += PLAYER_HUD_READ_BATCH)
@@ -784,6 +794,27 @@ class CounterTable<P extends PlayerHudCounters> {
     const cold: string[] = [];
     for (const [k, e] of this.cache) if (e.unsaved !== null && e.state !== 'ready') cold.push(k);
     if (cold.length) await this.loadNow(cold);
+  }
+
+  /** Keys among `candidateKeys` that have accumulated at least `minDirtyDeals` unsaved deals and 2 minutes since last DB read/save. */
+  takeDirtyCheckpointKeys(
+    candidateKeys: readonly string[],
+    now: number,
+    minDirtyDeals = PLAYER_HUD_DIRTY_HANDS_CHECKPOINT
+  ): string[] {
+    if (now < this.disabledUntil || !(minDirtyDeals > 0)) return [];
+    const due: string[] = [];
+    for (const k of candidateKeys) {
+      const e = this.cache.get(k);
+      if (!e || e.state !== 'ready' || e.saving || e.unsaved === null) continue;
+      const unsavedDeals = e.unsaved.hands;
+      if (unsavedDeals < minDirtyDeals) continue;
+      if (now - e.readAt < PLAYER_HUD_DIRTY_MIN_INTERVAL_MS) continue;
+      if (now - e.lastCheckpointAt < PLAYER_HUD_DIRTY_MIN_INTERVAL_MS) continue;
+      e.lastCheckpointAt = now;
+      due.push(k);
+    }
+    return due;
   }
 
   /** Past the ceiling by PLAYER_HUD_EARLY_SAVE_FACTOR: a save now would let clean entries go. */
@@ -1276,13 +1307,21 @@ export class PlayerHudFormatStore {
       hand ?? (lifetime ? extractHandDeltas(rec as HudHandRecord) : undefined)
     );
     let changed = 0;
+    const dirtyCheckpointLimit = this.deps.dirtyCheckpointHands ?? 0;
+    const touchedFormatKeys: string[] = [];
     for (const user of counts.keys()) {
       if (!USER_ID.test(user)) continue;
-      const e = this.formats.ensure(formatKey(rec.family, group, user), () =>
-        emptyPlayerHudFormatProfile(user, rec.family, group)
-      );
-      if (this.formats.count(e, (p) => applyPlayerHudFormatHand(p, rec, group, counts) === null))
+      const fk = formatKey(rec.family, group, user);
+      const e = this.formats.ensure(fk, () => emptyPlayerHudFormatProfile(user, rec.family, group));
+      if (this.formats.count(e, (p) => applyPlayerHudFormatHand(p, rec, group, counts) === null)) {
         changed += 1;
+        if (dirtyCheckpointLimit > 0) {
+          const unsavedDeals = e.unsaved ? e.unsaved.hands : 0;
+          if (unsavedDeals >= dirtyCheckpointLimit) {
+            touchedFormatKeys.push(fk);
+          }
+        }
+      }
     }
     // Versus You is kept for the lifetime families only: its definitions read postflop streets and the showdown,
     // which a format-only family (limit, hi-lo, six cards) is not counted on (PlayerHudGames.ts)
@@ -1308,6 +1347,17 @@ export class PlayerHudFormatStore {
     ) {
       if (!this.persistRun) this.counters.earlySaves += 1;
       void this.persist();
+    } else if (dirtyCheckpointLimit > 0 && touchedFormatKeys.length > 0 && !this.persistRun) {
+      const due = this.formats.takeDirtyCheckpointKeys(
+        touchedFormatKeys,
+        this.deps.now(),
+        dirtyCheckpointLimit
+      );
+      if (due.length > 0) {
+        void runInBackgroundDbLane('player_hud_store', () => this.formats.persist(due)).catch(
+          () => undefined
+        );
+      }
     }
     return changed;
   }
