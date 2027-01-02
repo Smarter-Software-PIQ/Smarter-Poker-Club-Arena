@@ -36,6 +36,7 @@
 -- No engine code reads or writes anything altered here.
 --
 -- @notification-audience: system=person
+-- @standalone-clubs: the union test only asks whether this club is already a member of the union it is joining, so an approval can be finished. Nobody is given less.
 -- @replaces-md5: public.fn_union_expel_club(uuid,uuid,text,boolean)=a10aacc32a59a2f8b7f67e0022ac90fb
 -- @replaces-md5: smarter_private.union_membership_notice(text,uuid,uuid,uuid,text)=none
 -- @replaces-md5: smarter_private.union_request_notice()=none
@@ -74,7 +75,8 @@ END $pre$;
 ALTER TABLE public.union_applications DROP CONSTRAINT union_applications_union_id_club_id_status_key;
 ALTER TABLE public.union_applications DROP CONSTRAINT union_applications_status_check;
 ALTER TABLE public.union_applications ADD CONSTRAINT union_applications_status_check
-  CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'withdrawn'::text]));
+  CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'withdrawn'::text])) NOT VALID;
+ALTER TABLE public.union_applications VALIDATE CONSTRAINT union_applications_status_check;
 
 -- A BROWSER ANSWERS NOTHING. Both tables are written by the server alone; an owner still reads his own.
 DROP POLICY "club_owner_can_apply" ON public.union_applications;

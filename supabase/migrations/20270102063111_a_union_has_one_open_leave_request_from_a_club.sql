@@ -31,6 +31,7 @@ END $pre$;
 
 ALTER TABLE public.union_leave_requests DROP CONSTRAINT union_leave_requests_status_check;
 ALTER TABLE public.union_leave_requests ADD CONSTRAINT union_leave_requests_status_check
-  CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'denied'::text, 'withdrawn'::text]));
+  CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'denied'::text, 'withdrawn'::text])) NOT VALID;
+ALTER TABLE public.union_leave_requests VALIDATE CONSTRAINT union_leave_requests_status_check;
 
 COMMIT;
