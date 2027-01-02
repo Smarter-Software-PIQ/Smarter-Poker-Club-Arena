@@ -23,3 +23,5 @@ would file the bell away unread.
 
 Migration `20270101213734`. Pinned by `tests/unit/anOwnerAlertIsLimitedPerGame.pg.test.ts`
 and `tests/a-real-alert-reaches-the-owner.law.test.ts`.
+
+Also here: three proofs of the alert route failed on main after #15790, because the page queue now calls `ca_owner_page_name` and they did not install its file. `tests/helpers/alertRouteToday.ts` installs it. And a draft run of the freeze rehearsal no longer cancels the run of the same commit once it is ready.

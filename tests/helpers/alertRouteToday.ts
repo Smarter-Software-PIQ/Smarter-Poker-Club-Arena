@@ -16,6 +16,7 @@ const FILES: [string, ((db: OwnerAlertRoute) => void)?][] = [
   ['_a_promo_leak_takes_the_one_door_to_the_owner.sql', installPromoAudit],
   ['_the_monday_close_is_judged_when_it_is_finished.sql', installMondayBooks],
   ['_one_frozen_event_is_one_message.sql'],
+  ['_a_closed_door_goes_at_once.sql'],
 ];
 
 /** `has` is the number of FILES the proof has installed itself. */
@@ -29,6 +30,7 @@ export function goOnToday(db: OwnerAlertRoute, has = 0) {
     '_a_resolve_never_waits_and_a_slow_hand_is_limited_per_game.sql',
     FILES[0][0],
     FILES[3][0],
+    FILES[4][0],
   ];
   // The promo audit and the Monday close are here for what the route calls; their own proofs play them.
   for (const file of route) goOn(db, file, [...route, ...FILES.map(([name]) => name)]);
