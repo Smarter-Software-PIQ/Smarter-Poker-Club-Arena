@@ -130,7 +130,7 @@ const given = new WeakMap<HTMLElement, Given>();
 /** A hero's bet is lifted off his cards by SeatSlot.css, except on a custom slot. */
 const HERO_BET_LIFT_PX = 30;
 /** One disc and the figure under it. */
-const BET_H_PX = 54;
+const BET_H_PX = 46;
 
 /** The room the dealer's own bet will need, before he has made it, so the
  *  button is out of its way from the start of the hand and does not hop.
@@ -159,10 +159,7 @@ function ownLane(
   const h = BET_H_PX * scale;
   const x = dx - number('--sp-opponent-x');
   const y =
-    dy -
-    number('--sp-opponent-y') -
-    (lifted ? HERO_BET_LIFT_PX : 0) +
-    number(shove ? '--sp-shove-drop' : '--sp-bet-drop');
+    dy - number('--sp-opponent-y') - (lifted ? HERO_BET_LIFT_PX : 0) + number('--sp-bet-drop');
   // Pushed off the name plate exactly as the bet itself will be.
   return clearWagerPosition(
     {

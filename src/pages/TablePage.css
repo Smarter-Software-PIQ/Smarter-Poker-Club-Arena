@@ -5036,6 +5036,8 @@ button.post-bb-overlay-button {
       calc(-50% + var(--bet-offset-x, 0px)),
       calc(-50% + var(--bet-offset-y, 0px))
     );
+    /* His longest total ends before the button beside it. */
+    margin-left: -7px;
   }
 }
 
@@ -5333,6 +5335,11 @@ button.post-bb-overlay-button {
   }
   .table-page--tournament[data-seats='9'][data-hero='false'] .table-container {
     --sp-action-reserve: var(--sp-seated-row-reserve);
+  }
+  /* A middle player's bet stands between the board and the print, and its
+     total is now the line beneath it. */
+  .table-page[data-seats='9']:not([data-boards]) .table-surface {
+    --sp-brand-top: 59.5%;
   }
 }
 @media (max-device-width: 480px) and (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
@@ -6118,7 +6125,7 @@ html.reduced-effects .table-page .seat__info,
   }
 
   .table-page .pot-display__main {
-    padding: 7px 22px;
+    padding: 5px 22px;
     gap: 10px;
   }
 
@@ -6301,7 +6308,7 @@ html.reduced-effects .table-page .seat__info,
   }
 
   .table-page.table-page--desktop-stage .pot-display__main {
-    padding: 7px 22px;
+    padding: 5px 22px;
     gap: 10px;
   }
 

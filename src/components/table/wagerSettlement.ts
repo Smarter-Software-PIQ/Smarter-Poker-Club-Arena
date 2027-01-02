@@ -204,7 +204,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
           ? onCompactFelt
           : undefined;
     // A landed phone stack stays put for a sliver: the pill's edge is not its figure.
-    const sliver = phone && !puck ? 4 * scale : 0.5;
+    const sliver = phone && !puck ? 4 * scale : desktop ? 0 : 0.5;
     const ownerMargin = phone && (touch || window.innerWidth <= 480) ? 0.5 : sliver;
     const seat = bet.closest('.seat');
     const button = seat?.classList.contains('seat--hero') ? heroButton : [];
@@ -249,7 +249,7 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
         : guardAmount
           ? (bet.querySelector('.cp-amount')?.getBoundingClientRect() ?? box)
           : null;
-    const underPot = !!figure && pot.some((pill) => meet(figure, pill, 0.5));
+    const underPot = !!figure && pot.some((pill) => meet(figure, pill, desktop ? 0 : 0.5));
     const from = (body: CardBox) => {
       const a = boxCentre(box);
       const b = boxCentre(body);
