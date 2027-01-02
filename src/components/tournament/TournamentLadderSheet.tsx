@@ -164,7 +164,9 @@ export function TournamentLadderSheet({
   const live = ranked.filter((r) => !r.out).length;
   const lead = ranked[0] && !ranked[0].out ? Number(ranked[0].entry.chips ?? 0) : 0;
   const prizeAt = (place: number) => places.find((p) => p.place === place)?.prize ?? 0;
-  const money = (amount: number) => (amount > 0 ? formatTournamentPrize(amount, unitCents) : '-');
+  // A whole prize is printed whole; cents show only where there are cents.
+  const money = (amount: number) =>
+    amount > 0 ? formatTournamentPrize(amount, unitCents).replace(/\.00$/, '') : '-';
   const stack = (entry: TournamentEntry) => Number(entry.chips ?? 0).toLocaleString('en-US');
   const inBlinds = (entry: TournamentEntry) =>
     bigBlind > 0 ? formatBigBlinds(Number(entry.chips ?? 0), bigBlind) : null;
