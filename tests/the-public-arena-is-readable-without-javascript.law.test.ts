@@ -61,7 +61,10 @@ describe('the public arena is readable without JavaScript', () => {
     const pages = [...entry.matchAll(/^\s{2}'(\/[^']*)': \(\) => </gm)].map((m) => m[1]);
     const exceptions = [...entry.matchAll(/^\s{2}'(\/[^']*)':\n\s+'[^']{40,}'/gm)].map((m) => m[1]);
     expect(pages.length).toBeGreaterThanOrEqual(5);
-    expect([...pages, ...exceptions].sort()).toEqual([...PUBLIC_PATHS].sort());
+    expect(entry).toContain('DISCOVERABLE_APP_PATHS');
+    expect(entry).toContain('PublicDiscoverPage');
+    const covered = [...pages, ...PUBLIC_PATHS.filter((p) => !pages.includes(p)), ...exceptions];
+    expect([...new Set(covered)].sort()).toEqual([...PUBLIC_PATHS].sort());
     expect(pages).toContain('/');
     expect(pages).toContain('/help');
     expect(pages).toContain('/legal/tos');

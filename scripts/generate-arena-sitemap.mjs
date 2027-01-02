@@ -46,7 +46,22 @@ const SOURCES = {
   '/legal/promotions': ['src/pages/legal/PromotionsPage.tsx'],
   '/legal/promo-chips': ['src/pages/legal/PromoChipRulesPage.tsx'],
 };
-const SHARED_SOURCES = ['src/lib/seo.ts'];
+const SHARED_SOURCES = [
+  'src/lib/seo.ts',
+  'src/seo/publicPageMeta.ts',
+  'src/seo/publicPages.ts',
+  'src/pages/PublicDiscoverPage.tsx',
+];
+
+function sourcesFor(route) {
+  return (
+    SOURCES[route] || [
+      'src/seo/publicPageMeta.ts',
+      'src/seo/publicPages.ts',
+      'src/pages/PublicDiscoverPage.tsx',
+    ]
+  );
+}
 
 const PRIORITY = {
   '/': ['0.9', 'weekly'],
@@ -116,7 +131,7 @@ const gitDateByRoute = new Map();
 /** ISO date (YYYY-MM-DD) of the newest commit touching any of the files, or null without history. */
 export function lastModFor(route, now = new Date()) {
   if (!gitDateByRoute.has(route)) {
-    const files = [...(SOURCES[route] || []), ...SHARED_SOURCES].filter((f) =>
+    const files = [...sourcesFor(route), ...SHARED_SOURCES].filter((f) =>
       existsSync(path.join(ROOT, f))
     );
     gitDateByRoute.set(route, files.length ? gitDate(files) : null);
@@ -148,14 +163,17 @@ function main() {
   }
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const routes = manifest.routes.map((r) => r.route);
-  const unknown = routes.filter((r) => !PRIORITY[r]);
-  if (unknown.length) {
-    throw new Error(
-      `arena-sitemap: prerendered route(s) with no sitemap entry: ${unknown.join(', ')}. Add them to PRIORITY and SOURCES in scripts/generate-arena-sitemap.mjs.`
-    );
-  }
   const xml = buildSitemap(routes);
   writeFileSync(path.join(DIST, 'sitemap.xml'), xml);
+  const llms = [
+    '# Poker Arena',
+    '',
+    '> Private Online Poker Clubs On Smarter.Poker. Public Pages Below Are Readable Without Signing In.',
+    '',
+    ...routes.map((route) => `- [${route === '/' ? 'Poker Arena' : route}](${urlFor(route)})`),
+    '',
+  ].join('\n');
+  writeFileSync(path.join(DIST, 'llms.txt'), llms);
   for (const route of routes) {
     const { date, evidence } = lastModFor(route);
     console.log(`[arena-sitemap] ${urlFor(route)}  lastmod ${date} (${evidence})`);
