@@ -5,7 +5,8 @@
  * DO IN THE TOURNAMENT LOBBY)" and "ALL THE PLAYER RANKINGS (WITH THE PLAYER AT
  * THE TOP)". He chose Option 3: Your Rank and Prize Pool on the bar open the
  * same sheet on its Ranking or Payouts tab, the player's own plate is pinned at
- * the top, and the money line is drawn across the rankings.
+ * the top, and the money line is drawn across the rankings. Payouts is the place
+ * and what it pays; a player appears on a place only after finishing there.
  *
  * It is a region, not a dialog: the hand keeps playing behind it. TournamentHUD
  * closes it when the decision reaches the player.
@@ -21,7 +22,7 @@ import { formatBigBlinds } from '../../utils/format';
 import { formatTournamentPrize } from '../../lib/tournamentFormatting';
 import { ordinal } from './details/types';
 import type { TournamentEntry } from './details/types';
-import { holderOfPlace, rankEntries } from './tournamentLadder';
+import { finisherOfPlace, rankEntries } from './tournamentLadder';
 import type { LadderPlace } from './placeLadder';
 import './TournamentLadderSheet.css';
 
@@ -84,7 +85,7 @@ const Face = ({ entry }: { entry: TournamentEntry }) => (
 
 interface RowProps {
   place: string;
-  entry: TournamentEntry | null;
+  entry: TournamentEntry;
   name: string;
   main: string;
   sub: string | null;
@@ -103,7 +104,7 @@ const Row = memo(
         data-out={out ? 'true' : undefined}
       >
         <span className="tournament-ladder__place">{place}</span>
-        {entry ? <Face entry={entry} /> : <span className="tournament-ladder__face" />}
+        <Face entry={entry} />
         <span className="tournament-ladder__name">{name}</span>
         <span className="tournament-ladder__figure">
           {main}
@@ -122,8 +123,8 @@ const Row = memo(
     a.pays === b.pays &&
     a.hero === b.hero &&
     a.out === b.out &&
-    a.entry?.user_id === b.entry?.user_id &&
-    a.entry?.avatar_url === b.entry?.avatar_url
+    a.entry.user_id === b.entry.user_id &&
+    a.entry.avatar_url === b.entry.avatar_url
 );
 
 export function TournamentLadderSheet({
@@ -287,38 +288,29 @@ export function TournamentLadderSheet({
         ) : (
           <>
             <div className="tournament-ladder__columns">
-              <span>In This Spot Now</span>
-              <span>{seats ? '' : 'Share'}</span>
+              <span>Place</span>
               <span>Pays</span>
             </div>
             <ol className="tournament-ladder__list">
               {(seats
-                ? Array.from({ length: seats.count }, (_, i) => ({
-                    place: i + 1,
-                    percentage: 0,
-                    prize: 0,
-                  }))
+                ? Array.from({ length: seats.count }, (_, i) => ({ place: i + 1, prize: 0 }))
                 : places
               ).map((p) => {
-                const holder = holderOfPlace(ranked, p.place);
-                const shown = holder && !holder.entry.unlisted ? holder.entry : null;
+                const finisher = finisherOfPlace(ranked, p.place);
+                const shown = finisher && !finisher.unlisted ? finisher : null;
                 return (
-                  <Row
+                  <li
                     key={p.place}
-                    place={ordinal(p.place)}
-                    entry={shown}
-                    name={shown ? shown.username : '-'}
-                    main={
-                      seats
-                        ? ''
-                        : `${p.percentage.toLocaleString('en-US', { maximumFractionDigits: 2 })}%`
-                    }
-                    sub={null}
-                    short={false}
-                    pays={seats ? 'Seat' : money(p.prize)}
-                    hero={!!shown && shown.user_id === userId}
-                    out={false}
-                  />
+                    className="tournament-ladder__entry"
+                    data-hero={shown && shown.user_id === userId ? 'true' : undefined}
+                  >
+                    <span className="tournament-ladder__place">{ordinal(p.place)}</span>
+                    {shown && <Face entry={shown} />}
+                    <span className="tournament-ladder__name">{shown?.username}</span>
+                    <span className="tournament-ladder__pays">
+                      {seats ? 'Seat' : money(p.prize)}
+                    </span>
+                  </li>
                 );
               })}
             </ol>

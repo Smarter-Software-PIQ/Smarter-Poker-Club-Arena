@@ -1,6 +1,6 @@
 /**
  * The rows behind the tournament bar's pop-up (Dan, 2027-01-01, "Option 3, One
- * Ladder"): who is ranked where, and who holds each place now. Pure, so the
+ * Ladder"): who is ranked where, and who finished in each place. Pure, so the
  * order can be tested without a table.
  */
 import type { TournamentEntry } from './details/types';
@@ -30,14 +30,13 @@ export function rankEntries(entries: readonly TournamentEntry[]): RankedEntry[] 
   ];
 }
 
-/** Who holds each place now: a live player by stack order while the field still
- * reaches that deep, otherwise whoever finished there. */
-export function holderOfPlace(
+/** Who finished in this place. A player still in the event holds no place yet,
+ * whatever the stack says (Dan, 2027-01-01), so a place nobody has finished in
+ * has no one. */
+export function finisherOfPlace(
   ranked: readonly RankedEntry[],
   place: number
-): RankedEntry | undefined {
-  const liveCount = ranked.findIndex((r) => r.out);
-  const live = liveCount < 0 ? ranked.length : liveCount;
-  if (place <= live) return ranked[place - 1];
-  return ranked.find((r) => r.out && r.entry.position === place);
+): TournamentEntry | undefined {
+  return ranked.find((r) => r.out && (r.rank ?? (r.entry.status === 'winner' ? 1 : null)) === place)
+    ?.entry;
 }

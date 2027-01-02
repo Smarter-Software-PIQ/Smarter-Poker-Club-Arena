@@ -25,7 +25,7 @@ vi.mock('../src/hooks/useTournamentEntries', () => ({
 }));
 
 import { placeLadder } from '../src/components/tournament/placeLadder';
-import { holderOfPlace, rankEntries } from '../src/components/tournament/tournamentLadder';
+import { finisherOfPlace, rankEntries } from '../src/components/tournament/tournamentLadder';
 import { TournamentLadderSheet } from '../src/components/tournament/TournamentLadderSheet';
 
 const entry = (id: string, chips: number, more: Partial<TournamentEntry> = {}) =>
@@ -71,9 +71,9 @@ describe('the figures', () => {
       ['bob', 4],
       ['dan', 5],
     ]);
-    expect(holderOfPlace(ranked, 1)?.entry.id).toBe('ann');
-    expect(holderOfPlace(ranked, 5)?.entry.id).toBe('dan');
-    expect(holderOfPlace(ranked, 6)).toBeUndefined();
+    expect(finisherOfPlace(ranked, 1)).toBeUndefined();
+    expect(finisherOfPlace(ranked, 5)?.id).toBe('dan');
+    expect(finisherOfPlace(ranked, 6)).toBeUndefined();
   });
 });
 
@@ -118,17 +118,36 @@ describe('the pop-up', () => {
     expect(lines.at(-1)).toContain('Out');
   });
 
-  it('shows who is in each paid spot now under Payouts', () => {
-    sheet({ tab: 'payouts' });
-    const lines = [...document.querySelectorAll('.tournament-ladder__list > li')].map(
-      (li) => li.textContent
-    );
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe('1stann70%700');
+  // Dan, 2027-01-01: "THE PRIZE POOL ONLY HAS A 'PLAYERS AVATAR AND NAME' WHEN
+  // THEY FINISH IN THAT PLACE, OTHERWISE IT SHOULD JUST HAVE THE PLACE NUMBER AND
+  // THE AMOUNT THAT PLACE WIN'S."
+  it('pays a place by its number and amount alone until somebody finishes there', () => {
+    const rows = () => [...document.querySelectorAll('.tournament-ladder__list > li')];
+    const { again } = sheet({ tab: 'payouts' });
+    expect(rows().map((li) => li.textContent)).toEqual(['1st700', '2nd300']);
+    expect(document.querySelectorAll('.tournament-ladder__list img')).toHaveLength(0);
+
+    roster.entries = [
+      entry('ann', 9000),
+      entry('bob', 0, { status: 'eliminated', position: 2, prize: 300 }),
+    ];
+    again({});
+    expect(rows().map((li) => li.textContent)).toEqual(['1st700', '2ndbob300']);
+    expect(rows()[1].querySelectorAll('img')).toHaveLength(1);
+
+    roster.entries = [
+      entry('ann', 9000, { status: 'winner', position: 1, prize: 700 }),
+      entry('bob', 0, { status: 'eliminated', position: 2, prize: 300 }),
+    ];
+    again({});
+    expect(rows()[0].textContent).toBe('1stann700');
   });
 
   it('never names a player who is not listed', () => {
-    const hidden = field.map((e) => (e.id === 'ann' ? { ...e, unlisted: true } : e));
+    const hidden = [
+      entry('ann', 0, { status: 'winner', position: 1, prize: 700, unlisted: true }),
+      entry('me', 0, { status: 'eliminated', position: 2, prize: 300 }),
+    ];
     const { again } = sheet();
     roster.entries = hidden;
     again({ tab: 'payouts' });
