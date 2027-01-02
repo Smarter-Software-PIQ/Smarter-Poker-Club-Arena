@@ -24,5 +24,5 @@ January 1, 2027:
 - Each page names its own World Hub share card (World Hub #5493).
 - `/unions` and `/advertise` are not public pages. The owner hid the union directory from players on
   September 5, and has not decided whether players see the sponsor door.
-- Player pages no longer talk about Club Commander or about Horses, and the VIP price reads as a price.
+- Player pages no longer talk about Club Commander or about Horses, and the VIP page names no price.
 - The web server change that serves each prerendered page is its own pull request.

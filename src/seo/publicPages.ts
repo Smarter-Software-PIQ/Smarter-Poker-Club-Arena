@@ -14,7 +14,6 @@
  * name every public route without downloading this catalog.
  */
 
-import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 import { PUBLIC_PAGE_META } from './publicPageMeta';
 
 export interface PublicFaq {
@@ -208,7 +207,7 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
     'VIP Is The Membership Track On Smarter.Poker. Every Player Gets 500+ Free Diamonds When They Sign Up. Live VIP Status Opens After Sign In.',
     [
       { label: 'Signup', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
-      { label: 'Price', value: `${vipUsd(1)} For The First Month, Then ${vipUsd(20)} A Month` },
+      { label: 'Benefits', value: 'Member Benefits Across Poker Arena And World Hub' },
     ],
     [
       {
