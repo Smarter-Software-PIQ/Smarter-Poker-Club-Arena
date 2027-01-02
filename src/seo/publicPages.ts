@@ -8,13 +8,13 @@
  *
  * Copy rules: Title Case headings, no hyphens between words, no em dashes,
  * no 18+, no "play chips", no BB amounts, no "no real money" (use
- * "No Buy In Necessary"), dollar signs for stakes, Club Commander is not
- * free for rooms, diamonds line is exact.
+ * "No Buy In Necessary"), dollar signs for stakes; the diamonds line is exact.
  *
  * Titles and descriptions live in publicPageMeta.ts so the entry chunk can
  * name every public route without downloading this catalog.
  */
 
+import { vipUsd } from '../lib/arenaDisplay/vipUsd';
 import { PUBLIC_PAGE_META } from './publicPageMeta';
 
 export interface PublicFaq {
@@ -76,14 +76,13 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
   '/features': page(
     '/features',
     'Poker Arena Tools And Features',
-    'Every Public Poker Arena Tool In One Place: Clubs, Cash Games, Tournaments, Cashier, Stats, VIP, Rewards, Unions, HUD And Fair Gaming.',
+    'Every Public Poker Arena Tool In One Place: Clubs, Cash Games, Tournaments, Cashier, Stats, VIP, Rewards, HUD And Fair Gaming.',
     'Poker Arena Tools And Features',
     'Poker Arena Is The Private Club Poker Product On Smarter.Poker. Every Tool Below Has Its Own Public Page A Visitor Can Read Before Signing In.',
     [
       { label: 'Product', value: 'Poker Arena On Smarter.Poker' },
       { label: 'Account', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
       { label: 'Play', value: 'No Buy In Necessary To Create An Account And Read The Rules' },
-      { label: 'Rooms', value: 'Club Commander Is Not Free For Rooms' },
     ],
     [
       {
@@ -91,22 +90,12 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
         answer:
           'The Home Page, Help Center, Legal Documents, This Features Index, And Every Tool Page Linked Here. Live Tables, Wallets And Club Dashboards Stay Private.',
       },
-      {
-        question: 'Does A Signed In Player See These Pages?',
-        answer:
-          'No. A Signed In Player Still Gets The Live App At The Same Address. These Words Are For Visitors And Crawlers.',
-      },
-    ],
-    [
-      { label: 'Cash Games', to: '/play' },
-      { label: 'Tournaments', to: '/tournaments' },
-      { label: 'Find Clubs', to: '/search' },
     ]
   ),
   '/play': page(
     '/play',
     'Poker Arena Cash Games',
-    'Play Real Time Cash Games In A Private Poker Club: Hold Them, Omaha, Short Deck And Pineapple, With Club Stakes Such As 2/5.',
+    "Play Real Time Cash Games In A Private Poker Club: Hold'em, Omaha, Short Deck And Pineapple, With Club Stakes Such As 2/5.",
     'Poker Arena Cash Games',
     'Cash Games In Poker Arena Run In Real Time Inside A Private Club. A Club Sets Its Own Stakes, Such As 2/5, And Players Sit From A Browser Or The Mobile App.',
     [
@@ -169,8 +158,7 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
     [
       {
         question: 'Who Appears On A Leaderboard?',
-        answer:
-          'Players Who Sat In Recorded Club Hands. Horses Count The Same Way Human Players Do.',
+        answer: 'Players Who Sat In Recorded Club Hands.',
       },
     ],
     [{ label: 'Player Stats', to: '/stats' }]
@@ -220,7 +208,7 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
     'VIP Is The Membership Track On Smarter.Poker. Every Player Gets 500+ Free Diamonds When They Sign Up. Live VIP Status Opens After Sign In.',
     [
       { label: 'Signup', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
-      { label: 'Prices', value: 'VIP Prices Are 1 And 20' },
+      { label: 'Price', value: `${vipUsd(1)} For The First Month, Then ${vipUsd(20)} A Month` },
     ],
     [
       {
@@ -309,25 +297,6 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
     ],
     [{ label: 'Find Clubs', to: '/search' }]
   ),
-  '/unions': page(
-    '/unions',
-    'Poker Arena Club Unions',
-    'A Union Links Private Poker Clubs So Members Can Share Tables And Tournaments While Each Club Keeps Its Own Cashier.',
-    'Poker Arena Club Unions',
-    'Unions Let Several Clubs Share Play. Each Club Keeps Its Own Cashier. Live Union Operations Stay With Signed In Overseers.',
-    [
-      { label: 'Purpose', value: 'Shared Tables And Tournaments Across Clubs' },
-      { label: 'Cashier', value: 'Each Club Keeps Its Own Chip Ledger' },
-    ],
-    [
-      {
-        question: 'Can Multiple Clubs Form A Union?',
-        answer:
-          'Yes. Clubs In A Union Share Tables And Tournaments, And Each Club Keeps Its Own Cashier.',
-      },
-    ],
-    [{ label: 'Features', to: '/features' }]
-  ),
   '/community': page(
     '/community',
     'Poker Arena Community',
@@ -342,24 +311,6 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
       {
         question: 'Are Messages Public?',
         answer: 'No. Messages, Friend Lists And Conversation Pages Are Private Account Surfaces.',
-      },
-    ]
-  ),
-  '/advertise': page(
-    '/advertise',
-    'Advertise On Poker Arena',
-    'Sponsors Can Book A Reviewed Picture That Sends Players To Their Own Site. Club Commander Is Not Free For Rooms.',
-    'Advertise On Poker Arena',
-    'An Outside Sponsor, Signed In, Books A Picture That Sends Players To Their Own Site. The House Reviews Every Flight. Club Commander Is Not Free For Rooms.',
-    [
-      { label: 'Review', value: 'The House Reviews Every Flight' },
-      { label: 'Rooms', value: 'Club Commander Is Not Free For Rooms' },
-    ],
-    [
-      {
-        question: 'Can Anyone Publish An Ad At Once?',
-        answer:
-          'No. A Signed In Sponsor Books A Flight And The House Reviews It Before Players See It.',
       },
     ]
   ),
@@ -484,6 +435,14 @@ export const PUBLIC_PAGES: Record<string, PublicPageContent> = {
     [{ label: 'Daily Challenges', to: '/challenges' }]
   ),
 };
+
+// The features page is the index: it links to every other public tool page.
+PUBLIC_PAGES['/features'].links = [
+  ...Object.values(PUBLIC_PAGES)
+    .filter((entry) => entry.path !== '/features')
+    .map((entry) => ({ label: entry.heading, to: entry.path })),
+  ...SHARED_LINKS,
+];
 
 export { DISCOVERABLE_APP_PATHS, isDiscoverableAppPath } from './publicPageMeta';
 

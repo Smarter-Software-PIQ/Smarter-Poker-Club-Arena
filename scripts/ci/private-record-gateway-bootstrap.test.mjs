@@ -200,9 +200,9 @@ test('reviewed preimage binds the exact origin bytes the publisher installs', ()
   const bytes = readFileSync(
     new URL('../../infra/ca-origin/private-record-gateway.caddy-preimage', import.meta.url)
   );
-  assert.equal(bytes.length, 6520);
+  assert.equal(bytes.length, 6289);
   assert.equal(
     createHash('sha256').update(bytes).digest('hex'),
-    '58fbb2a6435b0a731b3dcf4e5d29790b9c6aa283c247f6c50f93a671c2251e2a'
+    '4a55c5f155edb39f69a948a5a22644ded9250e119d01732894828221042c1b49'
   );
 });

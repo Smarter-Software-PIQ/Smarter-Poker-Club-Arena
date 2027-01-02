@@ -904,7 +904,14 @@ const sidePips = {
   K: 0,
 } as const;
 
-export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
+export function RiverPeelFace({
+  card,
+  deckStyle,
+  children,
+}: Pick<CardImageProps, 'card' | 'deckStyle'> & {
+  /** The robe down both edges of a royal card; drawn for J, Q and K only. */
+  children?: React.ReactNode;
+}) {
   const preferred = useDeckStyle();
   const finish = useTableFaceDeck();
   const deck = deckStyle ?? preferred;
@@ -925,11 +932,16 @@ export function RiverPeelFace({ card, deckStyle }: Pick<CardImageProps, 'card' |
       data-face-deck={finish}
       style={{ color }}
     >
+      {court && children}
       {(['left', 'right'] as const).map((side) =>
+        /* A suit mark in the corner of a royal card read as the pips of a 4 or
+           a 5. Only the colour-blind deck keeps its suit letter, on the robe. */
         court ? (
-          <span key={side} className="river-peel__index" data-side={side}>
-            {symbol}
-          </span>
+          deck === 'colorblind' && (
+            <span key={side} className="river-peel__index" data-side={side}>
+              {symbol}
+            </span>
+          )
         ) : count > 0 ? (
           <span key={side} className="river-peel__column" data-side={side}>
             {Array.from({ length: count }, (_, i) => (

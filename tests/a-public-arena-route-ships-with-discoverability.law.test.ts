@@ -69,14 +69,6 @@ describe('a public arena route ships with discoverability', () => {
     expect(sitemap).not.toContain('prerendered route(s) with no sitemap entry');
   });
 
-  it('the origin serves a prerendered document when the build wrote one', () => {
-    const caddy = read('infra/ca-origin/Caddyfile');
-    expect(caddy).toContain('try_files @route {path}/index.html /index.html');
-    expect(read('infra/ca-origin/private-record-gateway.caddy-preimage')).toContain(
-      'try_files @route {path}/index.html /index.html'
-    );
-  });
-
   it('signed-in play is unchanged: AuthGuard still renders children when a session exists', () => {
     const guard = read('src/components/auth/AuthGuard.tsx');
     expect(guard).toContain('isDiscoverableAppPath');

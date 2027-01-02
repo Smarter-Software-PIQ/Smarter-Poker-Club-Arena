@@ -24,10 +24,12 @@ import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   buildTableInviteTargetKey,
+  compareInvitableSource,
   fetchInvitableContacts,
   getTableInviteCooldownRemainingMs,
   sendInAppTableInvite,
   type InvitableContact,
+  type InvitableContactSource,
   type TableInviteKind,
 } from '../../services/TableInviteService';
 import './OnlineFriendInvitePicker.css';
@@ -64,6 +66,16 @@ export interface OnlineFriendInvitePickerProps {
   /** Optional callback fired after a confirmed in-app invite insert. */
   onInviteSent?: (contact: InvitableContact, actionUrl: string) => void;
 }
+
+const SOURCE_LABEL: Record<InvitableContactSource, string> = {
+  upline: 'Upline',
+  downline: 'Downline',
+  friend: 'Friend',
+  clubmate: 'Clubmate',
+};
+
+/** An owner's downline is the whole club: search finds the rest. */
+const MAX_ROWS = 60;
 
 interface EnrichedContact extends InvitableContact {
   isOnline: boolean;
@@ -113,6 +125,7 @@ export function OnlineFriendInvitePicker({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [onlineOnly, setOnlineOnly] = useState(false);
+  const [lineFilter, setLineFilter] = useState<'upline' | 'downline' | null>(null);
   const [sendingIds, setSendingIds] = useState<Set<string>>(() => new Set());
   const [invitedIds, setInvitedIds] = useState<Set<string>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
@@ -192,7 +205,7 @@ export function OnlineFriendInvitePicker({
     setLoadError(null);
     setActionError(null);
 
-    fetchInvitableContacts(effectiveSenderId, clubId)
+    fetchInvitableContacts(effectiveSenderId, clubId, tournamentId)
       .then((list) => {
         if (cancelled || !isMounted.current) return;
         setContacts(list);
@@ -217,7 +230,7 @@ export function OnlineFriendInvitePicker({
     return () => {
       cancelled = true;
     };
-  }, [isVisible, effectiveSenderId, clubId, targetKey, isMounted]);
+  }, [isVisible, effectiveSenderId, clubId, tournamentId, targetKey, isMounted]);
 
   const contactIds = useMemo(
     () => (isVisible ? contacts.map((c) => c.userId) : []),
@@ -233,7 +246,7 @@ export function OnlineFriendInvitePicker({
       }))
       .sort((a, b) => {
         if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
-        if (a.source !== b.source) return a.source === 'friend' ? -1 : 1;
+        if (a.source !== b.source) return compareInvitableSource(a, b);
         return a.displayName.localeCompare(b.displayName);
       });
   }, [contacts, livePresence]);
@@ -247,12 +260,15 @@ export function OnlineFriendInvitePicker({
     const q = searchQuery.trim().toLowerCase();
     return enrichedContacts.filter((contact) => {
       if (onlineOnly && !contact.isOnline) return false;
+      if (lineFilter && contact.source !== lineFilter) return false;
       if (!q) return true;
       return (
         contact.displayName.toLowerCase().includes(q) || contact.username.toLowerCase().includes(q)
       );
     });
-  }, [enrichedContacts, onlineOnly, searchQuery]);
+  }, [enrichedContacts, lineFilter, onlineOnly, searchQuery]);
+  const hasLine = contacts.some((c) => c.source === 'upline' || c.source === 'downline');
+  const shownContacts = filteredContacts.slice(0, MAX_ROWS);
 
   const handleInvite = useCallback(
     async (contact: EnrichedContact) => {
@@ -340,7 +356,9 @@ export function OnlineFriendInvitePicker({
       {mode === 'inline' && (
         <div className="friend-invite-picker__inline-header">
           <div className="friend-invite-picker__inline-title-group">
-            <h3 className="friend-invite-picker__inline-title">Invite Online Friends</h3>
+            <h3 className="friend-invite-picker__inline-title">
+              {kind === 'tournament' ? 'Share With Player' : 'Invite Online Friends'}
+            </h3>
             <span className="friend-invite-picker__online-pill">
               <span
                 className="friend-invite-picker__dot friend-invite-picker__dot--online"
@@ -393,6 +411,22 @@ export function OnlineFriendInvitePicker({
         </button>
       </div>
 
+      {hasLine && (
+        <div className="friend-invite-picker__line" role="group" aria-label="Your Line">
+          {(['upline', 'downline'] as const).map((side) => (
+            <button
+              key={side}
+              type="button"
+              className={`friend-invite-picker__toggle ${lineFilter === side ? 'friend-invite-picker__toggle--active' : ''}`}
+              aria-pressed={lineFilter === side}
+              onClick={() => setLineFilter((prev) => (prev === side ? null : side))}
+            >
+              {side === 'upline' ? 'My Upline' : 'My Downline'}
+            </button>
+          ))}
+        </div>
+      )}
+
       {loadError && (
         <div className="friend-invite-picker__error" role="alert">
           {loadError}
@@ -414,17 +448,19 @@ export function OnlineFriendInvitePicker({
           <div className="friend-invite-picker__state">
             {searchQuery.trim()
               ? 'No Players Match Your Search.'
-              : onlineOnly
-                ? 'No Friends Or Clubmates Are Online Right Now.'
-                : 'No Friends Or Clubmates Found Yet.'}
+              : lineFilter && !onlineOnly
+                ? `No ${SOURCE_LABEL[lineFilter]} In This Club Yet.`
+                : onlineOnly
+                  ? 'No Friends Or Clubmates Are Online Right Now.'
+                  : 'No Friends Or Clubmates Found Yet.'}
           </div>
         ) : (
-          filteredContacts.map((contact) => {
+          shownContacts.map((contact) => {
             const isSending = sendingIds.has(contact.userId);
             const isInvited =
               invitedIds.has(contact.userId) ||
               getTableInviteCooldownRemainingMs(contact.userId, targetKey) > 0;
-            const roleLabel = contact.source === 'friend' ? 'Friend' : 'Clubmate';
+            const roleLabel = SOURCE_LABEL[contact.source];
             const statusText = contact.isOnline ? 'Online Now' : 'Offline';
 
             return (
@@ -504,6 +540,11 @@ export function OnlineFriendInvitePicker({
           })
         )}
       </div>
+      {filteredContacts.length > shownContacts.length && (
+        <div className="friend-invite-picker__state">
+          {`Showing ${shownContacts.length} Of ${filteredContacts.length.toLocaleString()}. Search To Find Anyone Else.`}
+        </div>
+      )}
     </div>
   );
 

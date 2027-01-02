@@ -9,17 +9,17 @@ import { Link, useLocation } from 'react-router-dom';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import '../components/ops/ArenaOps.css';
 import { WEB_ORIGIN } from '../lib/appBase';
-import { signInUrl } from '../lib/signIn';
+import { signInUrl, toWebPath } from '../lib/signIn';
 import { normalisePath } from '../lib/seo';
 import { publicPageFor } from '../seo/publicPages';
 import styles from './PokerArenaLandingPage.module.css';
-
-const SIGN_UP_URL = `${WEB_ORIGIN}/auth/signup?redirect=${encodeURIComponent('/hub/club-arena')}`;
 
 export default function PublicDiscoverPage({ path }: { path?: string }) {
   const location = useLocation();
   const key = path || normalisePath(location.pathname);
   const page = publicPageFor(key);
+  // Signing in comes back to exactly the address that was asked for.
+  const back = key + location.search + location.hash;
 
   if (!page) {
     return (
@@ -40,28 +40,23 @@ export default function PublicDiscoverPage({ path }: { path?: string }) {
       <div className={`${styles.workspace} arena-workspace`}>
         <ArenaWorkspaceHeader
           area="dashboard"
-          context="Smarter.Poker"
+          context="Poker Arena"
           title={page.heading}
           summary={page.answer}
         />
 
         <section className="arena-case arena-ops-case">
+          <div className="arena-switch arena-ops-keys arena-ops-primary">
+            <a href={signInUrl(back)}>Sign In</a>
+            <a href={`${WEB_ORIGIN}/auth/signup?redirect=${encodeURIComponent(toWebPath(back))}`}>
+              Create Account
+            </a>
+          </div>
           <p className={styles.copy}>{page.answer}</p>
           <p className={styles.copy}>
-            Poker Arena Runs Private Club Games On Smarter.Poker. Sign In To Open The Live Tool.
             Every Player Gets 500+ Free Diamonds When They Sign Up. No Buy In Necessary To Create An
-            Account. Club Commander Is Not Free For Rooms. Public Pages Never Show A Wallet, A Seat
-            Or A Live Table. Read The Help Center And The Legal Center Before You Sit Down, Then
-            Create A Free Account When You Are Ready To Play With Your Club.
+            Account.
           </p>
-          <div className={styles.ctaRow}>
-            <div className="arena-switch arena-ops-keys">
-              <a href={signInUrl(page.path)}>Sign In</a>
-            </div>
-            <div className="arena-switch arena-ops-keys arena-ops-primary">
-              <a href={SIGN_UP_URL}>Create Account</a>
-            </div>
-          </div>
         </section>
 
         <section className="arena-case arena-ops-case" aria-labelledby="facts-heading">

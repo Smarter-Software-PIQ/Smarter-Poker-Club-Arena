@@ -57,8 +57,6 @@ SITE=ca-static.smarter.poker
 SUPERSEDED=(
   cbf77db44f27c7d3640362be6e8271218a85ec3ba808973b89930515f2931d79
   8e1db0be9ffd8c60f6a28b13b5ddc27efba3261855cc3818a5e987bfcc601e2c
-  4a55c5f155edb39f69a948a5a22644ded9250e119d01732894828221042c1b49
-  63cf953611a246993d950ad8f75ab2decf811bca7ed05367fc4f4423e0cf111d
 )
 # Host configs the successor (infra/ca-origin/Caddyfile) may replace: earlier
 # reviewed versions of that same gateway Caddyfile. Append the outgoing
@@ -74,7 +72,6 @@ SUPERSEDED_BY_SUCCESSOR=(
   e0193cd9856ad1cd925959343ff0309cb31ffc073c394b0406a3bd175c851d70
   93b3a31fb5eae7a99c3ab4f2d1557d55e17b1b4159c7466cfe8b01529fbcca70
   79c44ff03495ed655c0eeb237b78cc10d06e912305e0ebe349b26b12a4ad1556
-  52e1e9b1b6e85e59984591d05cefdc659253d055a51ca68eba4982e7c0aee822
 )
 
 verdict() { echo "ORIGIN_CONFIG=$1"; }

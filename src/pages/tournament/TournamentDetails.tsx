@@ -147,6 +147,7 @@ import { subscribeTournamentStandings } from '../../services/tournamentStandings
 import { openTableAsObserver } from '../../utils/observeTable';
 import { titleCase } from '../../utils/titleCase';
 import { gameInviteText, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
+import { useUserStore } from '../../stores/useUserStore';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { usePrivateSitAndGoHold } from '../../hooks/usePrivateSitAndGoHold';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
@@ -1900,6 +1901,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       return false;
     }
   }, [search]);
+  const enteredClubId = useUserStore((s) => s.currentClubId);
   const sitAndGoHold = usePrivateSitAndGoHold({
     tournament: tournament
       ? {
@@ -1917,6 +1919,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     inviteToken: sitAndGoInviteToken,
     heldParam: sitAndGoHeldParam,
     inviteCode: shareInviteCode,
+    clubId: enteredClubId ?? tournament?.club_id,
     onRegister: () => handleRegisterRef.current(false),
     notify: (kind, message) => {
       if (kind === 'success') toast?.success?.(message);
@@ -1952,11 +1955,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         buy_in_fee: tournament.buy_in_fee,
         started_at: (tournament as { started_at?: string | null }).started_at ?? null,
         alreadySeated: isRegistered,
+        inviteCode: shareInviteCode,
       }))
     )
       return;
     await shareTournament();
-  }, [tournament, privateInvite, isRegistered, shareTournament, sitAndGoHold]);
+  }, [tournament, privateInvite, isRegistered, shareTournament, shareInviteCode, sitAndGoHold]);
 
   /**
    * The stored structure spells the level length three ways, and one of them is

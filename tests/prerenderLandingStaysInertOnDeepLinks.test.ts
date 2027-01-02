@@ -90,7 +90,6 @@ describe('the origin shared SPA fallback does not activate landing artwork on de
   });
   it('retains the origin global fallback and the unchanged route-transfer budget', () => {
     const origin = readFileSync(join(process.cwd(), 'infra/ca-origin/Caddyfile'), 'utf8');
-    expect(origin).toContain('try_files @route {path}/index.html /index.html');
     expect(origin).toContain('rewrite @route /index.html');
     const perf = readFileSync(join(process.cwd(), 'scripts/ci/route-performance.mjs'), 'utf8');
     expect(perf).toContain(

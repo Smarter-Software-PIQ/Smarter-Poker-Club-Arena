@@ -18,14 +18,14 @@ export const PUBLIC_PAGE_META: Record<string, PublicPageMeta> = {
     path: '/features',
     title: 'Poker Arena Tools And Features',
     description:
-      'Every Public Poker Arena Tool In One Place: Clubs, Cash Games, Tournaments, Cashier, Stats, VIP, Rewards, Unions, HUD And Fair Gaming.',
+      'Every Public Poker Arena Tool In One Place: Clubs, Cash Games, Tournaments, Cashier, Stats, VIP, Rewards, HUD And Fair Gaming.',
     heading: 'Poker Arena Tools And Features',
   },
   '/play': {
     path: '/play',
     title: 'Poker Arena Cash Games',
     description:
-      'Play Real Time Cash Games In A Private Poker Club: Hold Them, Omaha, Short Deck And Pineapple, With Club Stakes Such As 2/5.',
+      "Play Real Time Cash Games In A Private Poker Club: Hold'em, Omaha, Short Deck And Pineapple, With Club Stakes Such As 2/5.",
     heading: 'Poker Arena Cash Games',
   },
   '/tournaments': {
@@ -91,26 +91,12 @@ export const PUBLIC_PAGE_META: Record<string, PublicPageMeta> = {
       'The Club Directory Lists Clubs A Signed In Player Can Browse. Public Club Identity Pages Stay Separate From Private Member Data.',
     heading: 'Poker Arena Club Directory',
   },
-  '/unions': {
-    path: '/unions',
-    title: 'Poker Arena Club Unions',
-    description:
-      'A Union Links Private Poker Clubs So Members Can Share Tables And Tournaments While Each Club Keeps Its Own Cashier.',
-    heading: 'Poker Arena Club Unions',
-  },
   '/community': {
     path: '/community',
     title: 'Poker Arena Community',
     description:
       'Community Tools Cover Friends, Messages And Club Conversation Inside Poker Arena. Live Inboxes Stay Private To The Signed In Player.',
     heading: 'Poker Arena Community',
-  },
-  '/advertise': {
-    path: '/advertise',
-    title: 'Advertise On Poker Arena',
-    description:
-      'Sponsors Can Book A Reviewed Picture That Sends Players To Their Own Site. Club Commander Is Not Free For Rooms.',
-    heading: 'Advertise On Poker Arena',
   },
   '/smarter-hud': {
     path: '/smarter-hud',

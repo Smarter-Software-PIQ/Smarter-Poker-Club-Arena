@@ -25,16 +25,8 @@ FAQ and internal links.
 landing canonical and landing prerender. Google could file the tool URL as an
 alternate of the arena root, the same defect `/legal` had on 2026-09-22.
 
-**Why.** The World Hub catch-all forwards `/hub/club-arena/<route>` to origin
-`/<route>`. Origin Caddy rewrote every extensionless path to `/index.html`,
-even when the build had written `/<route>/index.html`. World Hub named only
-the first eight prerender files explicitly. This change does not edit World
-Hub; origin `try_files` serves the prerendered document when it exists.
-
-**Guard.** The same law pins `try_files @route {path}/index.html /index.html`
-in both origin Caddy declarations. `tests/prerenderLandingStaysInertOnDeepLinks.test.ts`
-still requires the `/index.html` miss path so a private deep link keeps the
-SPA shell.
+**Fix.** The origin web server serves the prerendered file when the build wrote one. That is its own
+change, because it edits the server every Club Arena page is loaded from.
 
 ## 3. A New Public Route Could Miss The Sitemap
 
@@ -76,8 +68,8 @@ Public copy is Title Case, uses no hyphens between words, no em dashes, no
 `18+`, no `play chips`, no BB amounts, and no `no real money`. Account copy
 says `No Buy In Necessary`. Club Arena displayed text does not use a dollar
 sign; cash stakes are written as `2/5`. Diamonds copy is exactly
-`Every Player Gets 500+ Free Diamonds When They Sign Up`. Club Commander is
-not free for rooms.
+`Every Player Gets 500+ Free Diamonds When They Sign Up`. Pages for players do not
+name Club Commander or Horses.
 
 ## 7. The Discover Catalog Entered First Paint
 

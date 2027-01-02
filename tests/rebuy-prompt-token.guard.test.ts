@@ -15,6 +15,8 @@ import {
   createConfirmedAddOnStackHold,
 } from '../src/utils/confirmedAddOnStack';
 
+const REOPENS = 'Seats Reopen In About 2 Minutes.';
+
 const source = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
 
 const service = source('src/services/TournamentService.ts');
@@ -93,6 +95,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       TournamentPromoRefusal,
       TournamentPurchaseNotSubmittedError,
       platformFrozenMessage,
+      withFreezeTime: vi.fn(async () => REOPENS),
       classifyEntryRefusalCode,
       formatEntryRefusalCopy,
       serverNow: () => Date.now(),
@@ -112,7 +115,7 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
       setRebuyUnconfirmed: vi.fn(),
       setRebuyRefusal: vi.fn(),
       tournamentService: { processAddOn: vi.fn(), processRebuy: vi.fn() },
-      toast: { success: vi.fn(), error: vi.fn() },
+      toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
       addOnPresentationEpochRef: { current: 0 },
       addOnOfferRetiredRef: { current: false },
       setAddOnPeriod: vi.fn(),
@@ -286,7 +289,11 @@ describe('the mounted tournament purchase callbacks preserve unknown outcomes', 
     await tableCallback('onConfirmRebuy', f)();
     expect(f.rebuyPurchasePendingRef.current).toBe(false);
     expect(f.setRebuyUnconfirmed).not.toHaveBeenCalledWith(true);
-    expect(f.toast.error).toHaveBeenLastCalledWith(PLATFORM_FROZEN_MESSAGE);
+    // The refusal names the wait, and is a pause rather than a failure.
+    expect(f.withFreezeTime).toHaveBeenCalledWith(PLATFORM_FROZEN_MESSAGE);
+    expect(f.setRebuyRefusal).toHaveBeenLastCalledWith(REOPENS);
+    expect(f.toast.warning).toHaveBeenLastCalledWith(REOPENS);
+    expect(f.toast.error).not.toHaveBeenCalled();
 
     const g = fixture();
     g.tournamentService.processAddOn.mockRejectedValueOnce(frozen);

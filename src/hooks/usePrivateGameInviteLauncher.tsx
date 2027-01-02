@@ -23,7 +23,10 @@
  * honour held seats) the surface shares its ordinary link exactly as before.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useAppNavigate } from '../context/InTabLobbyContext';
+import { tournamentShareUrl } from '../lib/share';
+import { useUserStore } from '../stores/useUserStore';
 import { PrivateGameInviteModal } from '../components/table/PrivateGameInviteModal';
 import {
   inviteToPrivateGame,
@@ -52,6 +55,10 @@ export interface PrivateInviteRow {
   started_at?: string | null;
   /** The inviter already holds an entry here: their own seat is held in place, nothing is bought. */
   alreadySeated?: boolean;
+  /** The club this surface is inside, for Share With Player. Else the club the player is in. */
+  clubId?: string | null;
+  /** The sender's club invite code, carried by the plain link. */
+  inviteCode?: string | null;
 }
 
 interface Target {
@@ -63,6 +70,8 @@ interface Target {
   sitAndGo: boolean;
   maxHoldable: number;
   alreadySeated: boolean;
+  clubId: string | null;
+  inviteCode: string | null;
 }
 
 export function usePrivateGameInviteLauncher(
@@ -97,13 +106,17 @@ export function usePrivateGameInviteLauncher(
       seats,
       // Printed only when the surface knows the exact price; the charge is the seat door's.
       cost:
-        row.buy_in_amount === undefined ? NaN : Number(row.buy_in_amount ?? 0) + Number(row.buy_in_fee ?? 0),
+        row.buy_in_amount === undefined
+          ? NaN
+          : Number(row.buy_in_amount ?? 0) + Number(row.buy_in_fee ?? 0),
       spin: String(row.variant ?? '').toLowerCase() === 'spin',
       sitAndGo,
       maxHoldable: sitAndGo
         ? privateSeatsChoosable(seats, row.current_players ?? null, alreadySeated)
         : privateSeatsHoldable(seats),
       alreadySeated,
+      clubId: row.clubId ?? useUserStore.getState().currentClubId ?? null,
+      inviteCode: row.inviteCode ?? null,
     });
     return true;
   }, []);
@@ -119,7 +132,9 @@ export function usePrivateGameInviteLauncher(
           setTarget(null);
           notify?.(
             'success',
-            res.registered ? 'You Are Registered, Seats Held For Your Friends' : 'Seats Held For Your Friends'
+            res.registered
+              ? 'You Are Registered, Seats Held For Your Friends'
+              : 'Seats Held For Your Friends'
           );
           if (onSitAndGoHeld) onSitAndGoHeld(res.hold);
           else navigate(`/tournaments/${encodeURIComponent(res.hold.tournamentId)}?held=1`);
@@ -145,33 +160,55 @@ export function usePrivateGameInviteLauncher(
   );
 
   /* Wrapped so a tap inside the dialog never also reaches the card or
-     backdrop the surface rendered it in (their own click handlers). */
-  const element = target ? (
-    <span onClick={(e) => e.stopPropagation()}>
-    <PrivateGameInviteModal
-      isOpen
-      step="start"
-      formatLabel={
-        target.spin ? 'Spin' : target.seats === 2 ? 'Heads Up Sit N Go' : `${target.seats} Seat Sit N Go`
-      }
-      sitAndGo={target.sitAndGo}
-      tableName={target.name}
-      costLabel={Number.isFinite(target.cost) && target.cost > 0 ? target.cost.toLocaleString() : ''}
-      maxHoldable={target.maxHoldable}
-      alreadySeated={target.alreadySeated}
-      hold={null}
-      inviteUrl=""
-      busy={busy}
-      errorMessage={error}
-      onStart={(seats) => void start(seats)}
-      onCancelHold={() => undefined}
-      onTakeSeat={() => undefined}
-      onClose={() => {
-        if (!busy) setTarget(null);
-      }}
-    />
-    </span>
-  ) : null;
+     backdrop the surface rendered it in (their own click handlers). On the
+     body, not in the card (2027-01-01): inside a lobby row it inherited the
+     row's nowrap italics and its sentences ran off the popup's edge. */
+  const element = target
+    ? createPortal(
+        <span onClick={(e) => e.stopPropagation()}>
+          <PrivateGameInviteModal
+            isOpen
+            step="start"
+            formatLabel={
+              target.spin
+                ? 'Spin'
+                : target.seats === 2
+                  ? 'Heads Up Sit N Go'
+                  : `${target.seats} Seat Sit N Go`
+            }
+            sitAndGo={target.sitAndGo}
+            tableName={target.name}
+            costLabel={
+              Number.isFinite(target.cost) && target.cost > 0 ? target.cost.toLocaleString() : ''
+            }
+            maxHoldable={target.maxHoldable}
+            alreadySeated={target.alreadySeated}
+            hold={null}
+            inviteUrl=""
+            plainShareUrl={tournamentShareUrl(target.tournamentId, {
+              inviteCode: target.inviteCode,
+            })}
+            friendInviteTarget={{
+              tournamentId: target.tournamentId,
+              clubId: target.clubId,
+              inviteCode: target.inviteCode,
+            }}
+            onNotify={(kind, message) => {
+              if (kind === 'success') notify?.('success', message);
+            }}
+            busy={busy}
+            errorMessage={error}
+            onStart={(seats) => void start(seats)}
+            onCancelHold={() => undefined}
+            onTakeSeat={() => undefined}
+            onClose={() => {
+              if (!busy) setTarget(null);
+            }}
+          />
+        </span>,
+        document.body
+      )
+    : null;
 
   return { offer, element };
 }

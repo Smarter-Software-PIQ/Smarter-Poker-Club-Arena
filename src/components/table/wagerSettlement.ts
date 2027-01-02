@@ -152,6 +152,8 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
   const protectPot =
     desktop || (!phone && scaler.closest('[data-seats]')?.getAttribute('data-seats') === '2');
   const pills = measure('.pot-display');
+  const headsUp =
+    window.innerWidth > 640 && !!scaler.closest(".table-page--short-match[data-seats='2']");
   const pot = protectPot
     ? pills
     : pills.map((pill) => ({
@@ -214,6 +216,17 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
           other !== bet && (puck || (smallest && isPuck(other)) || other.closest('.seat') !== seat)
       )
       .map((other) => other.getBoundingClientRect() as CardBox);
+    // Heads up off the phone, the opponent's bet lies between his plate and the
+    // pot. Past the pot it reads as the other player's.
+    if (headsUp && !puck && bet.closest('.seat-wrapper--cap') && pills.length) {
+      const top = Math.min(...pills.map((pill) => pill.top));
+      others.push({
+        left: canvas.left,
+        top,
+        width: canvas.width,
+        height: Math.max(0, canvas.bottom - top),
+      });
+    }
     // What is drawn: a tall tower beside a low figure leaves an empty corner.
     const drawn = Array.from(
       bet.querySelectorAll('.cp-chip,.cp-amount'),

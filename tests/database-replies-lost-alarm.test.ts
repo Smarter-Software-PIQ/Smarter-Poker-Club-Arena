@@ -21,6 +21,7 @@ type Rule = {
   for?: string;
   keep_firing_for?: string;
   labels?: Record<string, string>;
+  annotations?: Record<string, string>;
 };
 const rules = (
   YAML.parse(readFileSync(join(ROOT, 'infra/monitoring/alert-rules.yml'), 'utf8')) as {
@@ -44,6 +45,14 @@ describe('the lost-database-reply alarm', () => {
       // A lost reply is never something the maintenance break schedules.
       expect(r.expr).not.toContain('poker_maintenance_break_active');
     }
+  });
+
+  it('carries the count of each kind, so the stored alert can be investigated later', () => {
+    // Ten stored alerts, November 17 to December 31, could not be traced: the
+    // kind was only in Prometheus, which the lane that reads them cannot reach.
+    const said = rule('DatabaseRepliesLost').annotations!.description;
+    expect(said).toContain('sum by (kind) (increase(poker_db_lost_replies_total[1m])) > 0');
+    expect(said).toContain('.Labels.kind');
   });
 
   it('warns while tables still ride out late replies on their second answer', () => {

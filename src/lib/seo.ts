@@ -25,6 +25,7 @@ import { arenaDisplayText } from './arenaDisplay/text';
  * Only DOM is touched here. No dependency, no context, no React import.
  */
 import { WEB_APP_URL, WEB_ORIGIN } from './appBase';
+
 export const DISCOVERABLE_APP_PATHS: readonly string[] = [
   '/features',
   '/play',
@@ -37,9 +38,7 @@ export const DISCOVERABLE_APP_PATHS: readonly string[] = [
   '/cashier',
   '/search',
   '/clubs-list',
-  '/unions',
   '/community',
-  '/advertise',
   '/smarter-hud',
   '/achievements',
   '/challenges',
@@ -291,6 +290,8 @@ export function registerDiscoverSeo(meta: Record<string, DiscoverSeoMeta>): void
       title: page.title,
       description: page.description,
       canonicalPath: path,
+      // World Hub's 'promotions' card is the legal rules page, so the offers page has its own key.
+      image: `${SHARE_CARD_URL}?page=${path === '/promotions' ? 'club-promotions' : path.slice(1)}`,
       jsonLd: [
         ORGANIZATION,
         POKER_ARENA_APP,

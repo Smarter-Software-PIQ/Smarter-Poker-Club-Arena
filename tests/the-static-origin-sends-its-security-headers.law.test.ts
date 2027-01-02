@@ -43,12 +43,8 @@ const INSTALLER = '.github/scripts/origin-config-install.sh';
 const READER = '.github/scripts/origin-security-headers.sh';
 const TARGET = 'infra/ca-origin/private-record-gateway.caddy-preimage';
 const SUCCESSOR = 'infra/ca-origin/Caddyfile';
-// The site config with the eight header lines removed. Until 2026-12-27 that
-// was the 2026-10-27 host bytes (cbf77db4...). The prerender try_files change
-// moved the site rewrite, so the predecessor the installer tests reconstruct
-// is the current target without those eight lines.
-const OBSERVED = '63cf953611a246993d950ad8f75ab2decf811bca7ed05367fc4f4423e0cf111d';
-const OBSERVED_2026_10_27 = 'cbf77db44f27c7d3640362be6e8271218a85ec3ba808973b89930515f2931d79';
+// The bytes observed on the origin on 2026-10-27, before the headers.
+const OBSERVED = 'cbf77db44f27c7d3640362be6e8271218a85ec3ba808973b89930515f2931d79';
 
 const HEADERS = [
   'header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"',
@@ -94,7 +90,6 @@ describe('LAW - the reviewed origin config declares the headers in both images',
       .join('\n');
     expect(sha(without)).toBe(OBSERVED);
     expect(read(INSTALLER)).toContain(OBSERVED);
-    expect(read(INSTALLER)).toContain(OBSERVED_2026_10_27);
   });
 
   it('sets SAMEORIGIN clickjacking protection and never DENY, preserving World Hub same-origin framing', () => {

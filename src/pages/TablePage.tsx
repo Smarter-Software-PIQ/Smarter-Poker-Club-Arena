@@ -606,7 +606,8 @@ import { type HandRecord } from '../components/table/HandHistoryPanel';
 // [MIGRATION] timeBankEngine removed — server-authoritative (Step 5). Time bank via GameServerAPI + DB.
 import { usePlayerStats } from '../hooks/usePlayerStats';
 import { useMaintenanceBreak } from '../hooks/useMaintenanceBreak';
-import { platformFrozenMessage } from '../utils/platformFrozen';
+import { PLATFORM_FROZEN_MESSAGE, platformFrozenMessage } from '../utils/platformFrozen';
+import { withFreezeTime } from '../hooks/useEntryFreeze';
 import {
   MaintenanceBreakScreen,
   MaintenanceBreakLine,
@@ -636,6 +637,7 @@ import {
   chipCollectOffsetPx,
   isHeroSeat,
   POT_ANCHOR_PCT,
+  headsUpRailTable,
   seatPodPx,
   fitTableSeats,
   tournamentPortraitSideLanes,
@@ -14256,7 +14258,7 @@ function LiveTablePage({
           if (frozenRebuy) {
             // Maintenance break refusal (2026-10-16): name the break. The
             // retry key is kept; a repeat after the break runs fresh.
-            toast?.error(frozenRebuy);
+            toast?.warning(await withFreezeTime(frozenRebuy));
           } else if (/BUYIN_BELOW_MINIMUM|Insufficient.*chips/i.test(failure.message || '')) {
             toast?.error(failure.message.replace(/^BUYIN_BELOW_MINIMUM:\s*/, ''));
           } else if (failure.message?.includes('FetchError') || !navigator.onLine) {
@@ -27236,6 +27238,17 @@ function LiveTablePage({
     portraitViewport: isPortraitViewport,
     canvas: scalerSize,
   });
+  /* Spins and heads-up Sit & Go's. */
+  const shortMatch =
+    tableState.isTournament &&
+    (tournamentFormat === 'spin' ||
+      (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2));
+  const headsUpRail = headsUpRailTable({
+    shortMatch,
+    seats: seatRotationMap.length,
+    viewportWidth: desktopFit.viewportWidth,
+    landscape: isDesktopLandscapeActive,
+  });
   const seatCanvasSize = useMemo(
     () => ({
       ...scalerSize,
@@ -27272,6 +27285,7 @@ function LiveTablePage({
       tournament: Boolean(tableState.isTournament),
       outboardSideLanes: outboardTournamentSideLanes,
       portraitTaper: tablePerspectiveTaper,
+      headsUpRail,
       heroAtBottomCenter: preferredVisualSlot === 0,
     });
   }, [
@@ -27285,6 +27299,7 @@ function LiveTablePage({
     desktopFit.fit.eligible,
     outboardTournamentSideLanes,
     tablePerspectiveTaper,
+    headsUpRail,
     preferredVisualSlot,
     canvasLeftPx,
   ]);
@@ -28093,11 +28108,20 @@ function LiveTablePage({
     const offer = liveCashSeatOffer(arrival, tableId, userId);
     const offerKey = offer ? cashSeatOfferKey(offer) : null;
     const freshOffer = offerKey !== null && !consumedSeatOffersRef.current.has(offerKey);
-    if (autoBuyInFiredRef.current && !freshOffer) return;
+    // A Join pressed in the lobby (cashSeatJoinArrival) is its own invitation,
+    // once per press. Pressing again while the chair is still held refreshes
+    // the SAME offer, which the listener never delivers twice.
+    const join = location.pathname.endsWith(`/table/${tableId}`)
+      ? location.state?.cashSeatJoin
+      : undefined;
+    const joinKey = typeof join === 'string' ? `join:${join}` : null;
+    const freshJoin = joinKey !== null && !consumedSeatOffersRef.current.has(joinKey);
+    const freshArrival = freshOffer || freshJoin;
+    if (autoBuyInFiredRef.current && !freshArrival) return;
     // A deep-link invitation was consumed by the seat we have now left.
-    // Only a new committed offer can authorize another automatic arrival.
-    if (leftSeatPendingRef.current && !freshOffer) return;
-    let wantsBuyIn = openBuyInOnArrival || acceptedChair > 0 || freshOffer;
+    // Only a new committed offer or Join can authorize another automatic arrival.
+    if (leftSeatPendingRef.current && !freshArrival) return;
+    let wantsBuyIn = openBuyInOnArrival || acceptedChair > 0 || freshArrival;
     try {
       wantsBuyIn ||=
         arrival === undefined &&
@@ -28135,8 +28159,9 @@ function LiveTablePage({
     );
     const openIdx = tableState.players.findIndex((p, index) => !p && !occupied.has(index + 1));
     if (openIdx < 0) return;
-    if (freshOffer && offerKey) {
-      consumedSeatOffersRef.current.add(offerKey);
+    if (freshArrival) {
+      if (offerKey) consumedSeatOffersRef.current.add(offerKey);
+      if (joinKey) consumedSeatOffersRef.current.add(joinKey);
       setShowMustMoveLobby(false);
     }
     autoBuyInFiredRef.current = true;
@@ -28309,7 +28334,7 @@ function LiveTablePage({
              row trigger. */
           const frozenMsg = platformFrozenMessage(error ?? res);
           if (frozenMsg) {
-            toast?.info?.(frozenMsg, { vital: true });
+            toast?.info?.(await withFreezeTime(frozenMsg), { vital: true });
             return;
           }
           /* The database's entry guard refused a seat held for an invited
@@ -29796,7 +29821,6 @@ function LiveTablePage({
   const hudSlotControl: 'timebank' | 'rabbit' | null = tableHudControl({
     heroPromptedToAct,
     handSettling,
-    handInProgress: tableState.isHandInProgress,
     rabbitAvailable: isRabbitAvailable && rabbitViewIsCurrent,
     // AUTO RUN RABBIT HUNT (Dan 2026-11-01): auto IS the player asking for
     // the runout, so it keeps the slot live even when the manual button is
@@ -33064,8 +33088,10 @@ function LiveTablePage({
       if (frozenRebuy) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
-        setRebuyRefusal(frozenRebuy);
-        toast?.error(frozenRebuy);
+        const reopens = await withFreezeTime(frozenRebuy);
+        if (!isCurrentPurchase()) return;
+        setRebuyRefusal(reopens);
+        toast?.warning(reopens);
         return;
       }
       // Definitive database business refusal (e.g. rebuy_period_closed,
@@ -37285,7 +37311,7 @@ function LiveTablePage({
 
          Embedded instances now fill their slot instead of the viewport; the
          route case is untouched. */
-      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}${raisePanelOpen ? ' ca-raising' : ''}`}
+      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${shortMatch ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}${raisePanelOpen ? ' ca-raising' : ''}`}
       data-desktop-high-contrast={desktopPrefs.highContrastDeck ? '1' : undefined}
       data-desktop-stage-compact={
         desktopFit.fit.active && desktopFit.fit.scale < 0.78 ? '1' : undefined
@@ -38599,7 +38625,10 @@ function LiveTablePage({
                 handleOpenWaitlist();
                 return false;
               }
-              toast.error(message);
+              /* The buy-in sheet answers a maintenance refusal itself, with a
+                 countdown to the reopening. A red "Try Again In A Few Minutes"
+                 on top of it named no time (2026-12-31). */
+              if (message !== PLATFORM_FROZEN_MESSAGE) toast.error(message);
               if (cashBuyInSeatConflictText(outcome.error)) {
                 // A proven seat collision moved no chips. Release only this
                 // failed selection, and refresh the authoritative roster.

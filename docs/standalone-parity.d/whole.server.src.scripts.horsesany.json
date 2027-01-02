@@ -1,5 +1,5 @@
 {
   "path": "server/src/scripts/horses*",
-  "why": "Horses play only in Midway clubs (owner).",
-  "standaloneGets": "Real players only, which is the rule."
+  "why": "Midway's Horses are run by the platform. A club outside a union borrows them instead (owner, 2027-01-01).",
+  "standaloneGets": "Its owner may turn on Horses in Club Settings: lent by the club's own bank, inside a limit, only where a person is playing (20270101202711)."
 }

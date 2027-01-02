@@ -70,14 +70,11 @@ ca-static.smarter.poker {
 		# becomes "an edge node remembers X".
 		header /build-info.json Cache-Control "no-store, no-cache, must-revalidate"
 		header /sw-bus.js Service-Worker-Allowed "/hub/club-arena"
-		# SPA: a path with no extension is a client route. If the build wrote
-		# a prerendered document at <route>/index.html, serve that file so a
-		# crawler reads the public page. Otherwise fall back to index.html.
-		# A path WITH an extension that does not exist is a real 404 (never
+		# SPA: a path with no extension is a client route and gets index.html;
+		# a path WITH an extension that does not exist is a real 404 (never
 		# index.html, which the browser would reject as the wrong MIME type).
-		# rewrite @route /index.html remains the miss path inside try_files.
 		@route not path *.*
-		try_files @route {path}/index.html /index.html
+		rewrite @route /index.html
 		file_server
 	}
 

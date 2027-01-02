@@ -90,7 +90,6 @@ const LANDING_FACTS = [
   { label: 'Product', value: 'Private Online Poker Clubs On Smarter.Poker' },
   { label: 'Signup', value: 'Every Player Gets 500+ Free Diamonds When They Sign Up' },
   { label: 'Account', value: 'No Buy In Necessary To Create An Account' },
-  { label: 'Rooms', value: 'Club Commander Is Not Free For Rooms' },
 ];
 
 const LANDING_VIEWED = 'landing_viewed';

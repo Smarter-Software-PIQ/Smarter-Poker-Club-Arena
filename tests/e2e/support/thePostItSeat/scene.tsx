@@ -155,6 +155,7 @@ function Scene() {
     tournament: false,
     outboardSideLanes: false,
     portraitTaper: undefined,
+    headsUpRail: false,
   });
   const facing = scene.action === 'facing';
   const facingNow = facing;

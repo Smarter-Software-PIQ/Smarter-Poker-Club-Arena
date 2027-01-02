@@ -171,6 +171,10 @@ try:
     check('it has exactly the grants of the close', run(acl % 'fn_cash_hourly_table_withdraw'), run(acl % 'fn_cash_hourly_table_close'))
     check('a browser is refused', withdraw(op(1), "SET t.browser = 'yes';").answer(), '42501')
 
+    # tests/a-fix-is-proved-on-the-body-the-migrations-leave.law.test.ts gives a body to play instead: the newest, or a broken one.
+    if os.environ.get('PLAY_BODY'):
+        run(Path(os.environ['PLAY_BODY']).read_text())
+
     fresh()
     first = close(op(2), "SET t.slow = '2';")
     in_progress(op(2))
