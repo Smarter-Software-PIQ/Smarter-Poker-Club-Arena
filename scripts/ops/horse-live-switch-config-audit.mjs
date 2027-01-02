@@ -10,8 +10,10 @@
  *       - is registered in the live option switch registry,
  *       - is NOT `off-only` (`OPTION_SWITCH_OFF_ONLY` or pattern hold),
  *       - is NOT `hard-forbidden` (`OPTION_SWITCH_REFUSED`, pattern hold, or `OPTION_SWITCH_NOT_A_SWITCH`),
- *       - declares non-empty acted telemetry receipts (`keys` or `prefixes`), unless on the closed
- *         legacy/style/timing/plumbing exemption list (`LEGACY_ACTED_RECEIPT_EXEMPTIONS`),
+ *       - declares non-empty acted telemetry receipts (`keys` or `prefixes`), or is a declared input option
+ *         carrying non-empty per-decision `handReceipts.ruleReceipts` with an explicit `actedReceipts.none`
+ *         explanation, unless on the closed legacy/style/timing/plumbing exemption list
+ *         (`LEGACY_ACTED_RECEIPT_EXEMPTIONS`),
  *       - does NOT rely on a required runtime row/setting list that is empty, unless intentionally empty
  *         and explicitly documented (`INTENTIONALLY_EMPTY_RUNTIME_LIST_OPTIONS`, such as
  *         `omahaBlanketRowsOffInPlo45Cash`, whose `horse.blanketRowOffInPlo45Cash.*` rows default to 0 so
@@ -473,6 +475,23 @@ export function loadLiveSwitchAuditInputs(repoRoot = REPO_ROOT) {
   }
 
   const actedReceipts = readActedReceiptsTable(repoRoot);
+  const declaredInputRuleReceipts = {};
+  for (const d of declaredOpts) {
+    const ruleReceipts = d.handReceipts?.ruleReceipts;
+    const noneReason = d.actedReceipts?.none;
+    if (
+      Array.isArray(ruleReceipts) &&
+      ruleReceipts.length > 0 &&
+      ruleReceipts.every((r) => typeof r === 'string' && r.trim().length > 0) &&
+      typeof noneReason === 'string' &&
+      noneReason.trim().length > 0
+    ) {
+      declaredInputRuleReceipts[d.name] = {
+        ruleReceipts: [...ruleReceipts],
+        none: noneReason,
+      };
+    }
+  }
   const runtimeRegistryPath = join(repoRoot, RUNTIME_SETTINGS_REGISTRY_PATH);
   const readOpt = (rel) => {
     const p = join(repoRoot, rel);
@@ -506,6 +525,7 @@ export function loadLiveSwitchAuditInputs(repoRoot = REPO_ROOT) {
     isHardForbidden,
     isOffOnly,
     actedReceipts,
+    declaredInputRuleReceipts,
     runtimeSettingValues: compiledRuntimeValues,
     measuredRegistry,
     declaredTables,
@@ -523,6 +543,7 @@ export function auditLiveSwitchConfigAndPriors(inputs) {
     refusedNames = new Set(),
     notASwitchNames = new Set(),
     actedReceipts = {},
+    declaredInputRuleReceipts = {},
     runtimeSettingValues = {},
     measuredRegistry = { frozen: [], tables: {} },
     declaredTables = {},
@@ -598,16 +619,22 @@ export function auditLiveSwitchConfigAndPriors(inputs) {
     }
 
     const receiptEntry = actedReceipts[option];
+    const inputRuleEntry = declaredInputRuleReceipts[option];
     const hasDeclaredReceipts =
-      Boolean(receiptEntry) &&
-      ((Array.isArray(receiptEntry.keys) && receiptEntry.keys.length > 0) ||
-        (Array.isArray(receiptEntry.prefixes) && receiptEntry.prefixes.length > 0));
+      (Boolean(receiptEntry) &&
+        ((Array.isArray(receiptEntry.keys) && receiptEntry.keys.length > 0) ||
+          (Array.isArray(receiptEntry.prefixes) && receiptEntry.prefixes.length > 0))) ||
+      (Boolean(inputRuleEntry) &&
+        Array.isArray(inputRuleEntry.ruleReceipts) &&
+        inputRuleEntry.ruleReceipts.length > 0 &&
+        typeof inputRuleEntry.none === 'string' &&
+        inputRuleEntry.none.trim().length > 0);
     if (!hasDeclaredReceipts && !Object.hasOwn(legacyActedExemptions, option)) {
       violations.push({
         category: 'missing_acted_receipts',
         option,
         state,
-        message: `${option} is marked "${state}" in ${SWITCH_STATE_PATH} without declared acted receipt keys/prefixes (and is not on the closed legacy exemption list)`,
+        message: `${option} is marked "${state}" in ${SWITCH_STATE_PATH} without declared acted receipt keys/prefixes or declared input handReceipts.ruleReceipts (and is not on the closed legacy exemption list)`,
       });
     }
 
