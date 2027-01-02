@@ -26,7 +26,7 @@
 -- @replaces-md5: public.fn_ca_gdpr_financial_precheck(uuid)=d2ddae3b6a49bddd66d6670811d17182
 -- @replaces-md5: smarter_private.agent_commission_open(uuid,uuid)=none
 -- @replaces-md5: smarter_private.agent_record_open(uuid,uuid,boolean)=none
--- @live-proof: md5(pg_get_functiondef('public.fn_close_account(uuid)'::regprocedure)) = '4060a8d3238333a13edb7beaa0da069c'
+-- @live-proof: md5(pg_get_functiondef('public.fn_close_account(uuid)'::regprocedure)) = '7e4adc59a6738cd4b4f3fca98be38ee2'
 -- @live-proof: md5(pg_get_functiondef('public.fn_remove_settled_club_member(uuid,uuid)'::regprocedure)) = 'db78871d83572dc62e2fd805dab830aa'
 -- @live-proof: md5(pg_get_functiondef('public.fn_agent_unsettled_commission(uuid,uuid)'::regprocedure)) = '817dc8121ac16a5bdc756a226488b0bb'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_gdpr_financial_precheck(uuid)'::regprocedure)) = 'cbe98b8c57741153b8e832ae0542eeda'
@@ -255,6 +255,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'no_user');
   END IF;
 
+  -- @lifecycle-exclusive-lock: closing ends the account, so anything that would give this person a new club, seat or wallet waits here and then meets a closed account.
   SELECT p.status INTO v_status FROM public.profiles p WHERE p.id = p_user_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'profile_not_found');
@@ -513,7 +514,7 @@ GRANT EXECUTE ON FUNCTION public.fn_close_account(uuid) TO service_role;
 DO $probe$
 DECLARE v jsonb;
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_close_account(uuid)'::regprocedure)) IS DISTINCT FROM '4060a8d3238333a13edb7beaa0da069c' THEN
+  IF md5(pg_get_functiondef('public.fn_close_account(uuid)'::regprocedure)) IS DISTINCT FROM '7e4adc59a6738cd4b4f3fca98be38ee2' THEN
     RAISE EXCEPTION 'CLOSE_ACCOUNT: fn_close_account post-image mismatch';
   END IF;
   IF smarter_private.agent_commission_open(gen_random_uuid(), gen_random_uuid()) IS DISTINCT FROM 0
