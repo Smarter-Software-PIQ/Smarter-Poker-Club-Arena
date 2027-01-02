@@ -61,6 +61,14 @@ describe('who sees it', () => {
   });
 });
 
+it('the guide is folded until the owner opens it', async () => {
+  answers(STATE);
+  await open();
+  const guide = screen.getByText('How Horses Work').closest('details')!;
+  expect(guide.open).toBe(false);
+  expect(guide.textContent).toContain('Your Club Bank Lends Each Horse Its Buy-In');
+});
+
 describe('turning Horses on', () => {
   it('needs a limit first, then sends exactly what was typed', async () => {
     answers(STATE);
@@ -135,6 +143,36 @@ describe('while they are on', () => {
       expect.objectContaining({ p_enabled: false })
     );
     expect(screen.getByRole('status').textContent).toContain('Finish Their Hand');
+  });
+  it('the seven day count is told only when the database keeps one', async () => {
+    answers(ON);
+    await open();
+    expect(screen.getByText(/Have Lost Since You Turned Them On\. Now: 460/)).toBeTruthy();
+    cleanup();
+    answers({ ...ON, lost_7_days: 60, limit_days: 7, owner_max_chips: 1000, may_raise: true });
+    await open();
+    const hint = screen.getByText(/Now: 460 Of 1,000\./).textContent;
+    expect(hint).toContain('Lost In The Last 7 Days. Turning Them Off And On Does Not Start It');
+    expect(hint).toContain('Lost In The Last 7 Days: 60.');
+    expect(hint).not.toContain('Only The Owner');
+    cleanup();
+    answers({ ...ON, lost_7_days: 0, limit_days: 7, owner_max_chips: 1000, may_raise: false });
+    await open();
+    const coOwner = screen.getByText(/Now: 460 Of 1,000\./).textContent;
+    expect(coOwner).toContain('Only The Owner Can Set More Than 1,000.');
+    expect(coOwner).not.toContain('Days: 0');
+  });
+  it('says who turned them off, when it was not the owner', async () => {
+    for (const [reason, words] of [
+      ['platform', 'Turned Off By Smarter.Poker.'],
+      ['owner_changed', 'The Club Has A New Owner'],
+      ['staff_changed', 'No Longer Runs This Club'],
+    ]) {
+      answers({ ...STATE, stopped_reason: reason });
+      await open();
+      expect(screen.getByRole('status').textContent).toContain(words);
+      cleanup();
+    }
   });
   it('a changed limit is saved with its own key', async () => {
     answers(ON);
