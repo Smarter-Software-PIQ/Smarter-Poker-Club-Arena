@@ -208,8 +208,9 @@ BEGIN
   END IF;
   UPDATE public.engine_maintenance_break
      SET announced_at = clock_timestamp() - interval '8 minutes';
-  IF public.fn_entry_purchases_frozen() THEN
-    RAISE EXCEPTION 'expired last-hand state froze entry';
+  -- Production's rule since 20260909180615: only the thaw that clears the row reopens entry, never the clock.
+  IF NOT public.fn_entry_purchases_frozen() THEN
+    RAISE EXCEPTION 'an uncleared last-hand state reopened entry by the clock';
   END IF;
   UPDATE public.engine_maintenance_break
      SET announced_at = clock_timestamp() + interval '1 minute';
@@ -218,20 +219,27 @@ BEGIN
   END IF;
   UPDATE public.engine_maintenance_break
      SET phase = 'counting_down',
-         announced_at = clock_timestamp(),
+         announced_at = clock_timestamp() - interval '2 minutes',
+         break_started_at = clock_timestamp(),
          break_ends_at = clock_timestamp() + interval '5 minutes';
   IF NOT public.fn_entry_purchases_frozen() THEN
     RAISE EXCEPTION 'active countdown did not freeze entry';
   END IF;
   UPDATE public.engine_maintenance_break
-     SET break_ends_at = clock_timestamp() - interval '1 second';
-  IF public.fn_entry_purchases_frozen() THEN
-    RAISE EXCEPTION 'expired countdown froze entry';
+     SET announced_at = clock_timestamp() - interval '8 minutes',
+         break_started_at = clock_timestamp() - interval '6 minutes',
+         break_ends_at = clock_timestamp() - interval '1 second';
+  IF NOT public.fn_entry_purchases_frozen() THEN
+    RAISE EXCEPTION 'an uncleared countdown reopened entry before its thaw finished';
   END IF;
   UPDATE public.engine_maintenance_break
-     SET break_ends_at = clock_timestamp() + interval '16 minutes';
+     SET break_ends_at = announced_at + interval '16 minutes';
   IF public.fn_entry_purchases_frozen() THEN
-    RAISE EXCEPTION 'unbounded future countdown froze entry';
+    RAISE EXCEPTION 'unbounded countdown froze entry';
+  END IF;
+  DELETE FROM public.engine_maintenance_break;
+  IF public.fn_entry_purchases_frozen() THEN
+    RAISE EXCEPTION 'a cleared break still froze entry';
   END IF;
 END $verify$;
 ROLLBACK;
@@ -249,8 +257,8 @@ INSERT INTO clubs(id) VALUES({club});
 INSERT INTO tables(id,club_id) VALUES({table},{club});
 INSERT INTO club_members(id,user_id,club_id) VALUES({member},{user},{club});
 INSERT INTO table_seats VALUES({table},{user},1,10,false,NULL);
-INSERT INTO public.engine_maintenance_break(id,phase,announced_at,break_ends_at)
-VALUES(true,'counting_down',clock_timestamp(),clock_timestamp()+interval '5 minutes');
+INSERT INTO public.engine_maintenance_break(id,phase,announced_at,break_started_at,break_ends_at)
+VALUES(true,'counting_down',clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '5 minutes');
 DO $verify$
 DECLARE v_result jsonb;
 BEGIN
@@ -303,9 +311,9 @@ BEGIN
   END IF;
 
   INSERT INTO public.engine_maintenance_break(
-    id, phase, announced_at, break_ends_at
+    id, phase, announced_at, break_started_at, break_ends_at
   ) VALUES (
-    true, 'counting_down', clock_timestamp(),
+    true, 'counting_down', clock_timestamp(), clock_timestamp(),
     clock_timestamp() + interval '5 minutes'
   );
   SELECT jsonb_build_array(

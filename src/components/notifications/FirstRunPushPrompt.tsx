@@ -156,6 +156,10 @@ const COPY: Record<NudgeMoment, { title: string; body: string }> = {
     title: 'You Have Played Your First Hands',
     body: 'Turn On Notifications And We Will Tell You When A Seat Opens, A Tournament You Registered For Starts, Or Chips Land In Your Wallet. You Can Change This Any Time In Settings.',
   },
+  game_invite: {
+    title: 'Never Miss A Game Invite',
+    body: 'Turn On Notifications And We Will Tell You The Moment Someone Invites You To A Game, Even When Club Arena Is Closed. You Can Change This Any Time In Settings.',
+  },
   invoice_workspace: {
     title: 'Get Invoice Updates On This Device',
     body: 'Turn On Notifications And We Will Tell You When A New Invoice Or Club Statement Arrives. You Can Change This Any Time In Settings.',

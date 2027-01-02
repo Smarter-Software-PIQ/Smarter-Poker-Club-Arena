@@ -116,21 +116,13 @@ import {
   parseHeadsUpInviteToken,
   toHeadsUpWaitModeDb,
 } from '../utils/headsUpWaitMode';
-import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
 import { useSenderInviteCode } from '../hooks/useSenderInviteCode';
 import {
   evaluateMustMoveRoutingTrigger,
   parseTableInviteParams,
   resolveMustMoveRoutingOutcome,
 } from '../lib/mustMoveInviteRouting';
-import {
-  copyText,
-  gameInviteText,
-  gameInviteUrl,
-  shareLink,
-  tableInviteTarget,
-  tableShareUrl,
-} from '../lib/share';
+import { copyText, gameInviteUrl, tableInviteTarget, tableShareUrl } from '../lib/share';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -7570,7 +7562,6 @@ function LiveTablePage({
   const [headsUpModeError, setHeadsUpModeError] = useState<string | null>(null);
   const [headsUpPromptOpen, setHeadsUpPromptOpen] = useState(false);
   const [headsUpPromptStep, setHeadsUpPromptStep] = useState<'choice' | 'invite'>('choice');
-  const [tableInviteFallbackUrl, setTableInviteFallbackUrl] = useState('');
   const [showFriendInvitePicker, setShowFriendInvitePicker] = useState(false);
   const [privateHold, setPrivateHold] = useState<PrivateGameHold | null>(null);
   const [privateStep, setPrivateStep] = useState<PrivateGameInviteStep | null>(null);
@@ -7593,7 +7584,6 @@ function LiveTablePage({
   );
 
   useEffect(() => {
-    setTableInviteFallbackUrl('');
     setShowFriendInvitePicker(false);
     setHeadsUpInviteToken(null);
     setHeadsUpHoldExpiresAtMs(null);
@@ -7763,31 +7753,9 @@ function LiveTablePage({
       setPrivateStep(held?.isCreator && held.live ? 'held' : 'start');
       return;
     }
-    const current = tableStateRef.current;
-    const lightning = lightningRoomRef.current;
-    const target = currentInviteTarget();
-    const isTournamentShare = target.kind === 'tournament';
-    const url = gameInviteUrl(target);
-    const gameTitle =
-      (isTournamentShare ? tournamentEventNameRef.current : '') ||
-      lightning?.meta?.name ||
-      current.tableName ||
-      'Club Arena Game';
-    setTableInviteFallbackUrl('');
-    const outcome = await shareLink({
-      source: 'TablePage.inviteToGame',
-      title: gameTitle,
-      text: gameInviteText(gameTitle),
-      url,
-    });
-    if (outcome === 'copied') {
-      toast?.success?.('Game Invite Link Copied');
-    } else if (outcome === 'shared') {
-      toast?.success?.('Game Invite Link Shared');
-    } else if (outcome === 'failed') {
-      setTableInviteFallbackUrl(url);
-    }
-  }, [tableId, toast, currentInviteTarget]);
+    // Every other game: its link and Share With Player, in one popup.
+    setShowFriendInvitePicker(true);
+  }, [tableId]);
   const handleInviteToGameRef = useRef(handleInviteToGame);
   handleInviteToGameRef.current = handleInviteToGame;
 
@@ -17962,9 +17930,6 @@ function LiveTablePage({
       case 'INVITE_TO_GAME':
         void handleInviteToGameRef.current();
         break;
-      case 'INVITE_ONLINE_FRIEND':
-        setShowFriendInvitePicker(true);
-        break;
       case 'COPY_DISPLAY_INFO': {
         const currentFit = desktopFitRef.current;
         const scalerEl = tableScalerRef.current;
@@ -27547,8 +27512,10 @@ function LiveTablePage({
         : null,
       tableHandLive: tableState.isHandInProgress,
       engineHudSnapshot,
+      heroToAct: isHeroTurnContext,
     }),
     [
+      isHeroTurnContext,
       setTournamentDockCollapsedForTable,
       effectiveShowStackInBB,
       tournamentDockStale,
@@ -36051,10 +36018,6 @@ function LiveTablePage({
               setPrivateStep(null);
               setPrivateError(null);
             }}
-            onNotify={(kind, msg) => {
-              if (kind === 'success') toast?.success?.(msg);
-              else toast?.info?.(msg);
-            }}
           />
         </Suspense>
       )}
@@ -36093,28 +36056,12 @@ function LiveTablePage({
             }
             inviteCode={senderInviteCode}
             inviteToken={headsUpWaitMode === 'specific' ? headsUpInviteToken : null}
-            onShareLink={() => {
-              setShowFriendInvitePicker(false);
-              void handleInviteToGame();
-            }}
-            onInviteSent={(contact) => {
-              toast?.success?.(`Invite Sent To ${contact.displayName}`);
+            share={{
+              url: gameInviteUrl(currentInviteTarget()),
+              source: 'TablePage.inviteToGame',
             }}
           />
         </Suspense>
-      )}
-      {tableInviteFallbackUrl && (
-        <div className="table-invite-fallback" role="region" aria-label="Game Invite Link">
-          <ShareLinkFallback url={tableInviteFallbackUrl} label="Game Invite Link" />
-          <button
-            type="button"
-            className="table-invite-fallback__close"
-            aria-label="Dismiss Game Invite Link"
-            onClick={() => setTableInviteFallbackUrl('')}
-          >
-            Dismiss
-          </button>
-        </div>
       )}
       {/* ═══════════════════════════════════════════════════════════════════════
           BOTTOM CONTROLS + ACTION PANEL

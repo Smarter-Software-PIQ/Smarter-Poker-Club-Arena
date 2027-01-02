@@ -76,6 +76,7 @@ const IN_APP_CLUB_ARENA_TOP_ROUTES = new Set([
   'diamond-staff-desk',
   'disputes',
   'engine',
+  'features',
   'financial-admin',
   'financial-alerts',
   'financial-health',

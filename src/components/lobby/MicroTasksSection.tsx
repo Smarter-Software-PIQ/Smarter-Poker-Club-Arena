@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EarnFeedState } from '../../lib/earnDiamondsFeed';
 import MicroTasksMenu, { type MicroTasksMenuProps } from './MicroTasksMenu';
 import MicroTasksConsent from './MicroTasksConsent';
+import MicroTasksPlayerPanel from './MicroTasksPlayerPanel';
+import MicroTasksReminders from './MicroTasksReminders';
 import { HowItWorks } from './MicroTasksGuide';
 import './ClubPromotions.css';
 import './MicroTasksGuide.css';
@@ -64,78 +66,84 @@ export default function MicroTasksSection({
           ? 'Your Started And Finished Tasks Could Not Be Read'
           : null;
   return (
-    <section
-      className="arena-case arena-ops-case club-offers-list"
-      aria-label="Micro Tasks"
-      aria-busy={feed.status === 'loading' || undefined}
-    >
-      <div className="micro-head">
-        <h2 className="arena-section-title">
-          Micro Tasks
-          {/* Tasks that could not be read are not zero tasks. */}
-          {((read && !feed.tasksUnread) || (count > 0 && feed.status !== 'loading')) && (
-            <small>{count}</small>
-          )}
-          {feed.streak && feed.streak.currentDays > 0 && (
-            <span className="micro-tasks-streak-pill">
-              <StreakFlameSvg />
-              <b>
-                Daily Streak: {feed.streak.currentDays}{' '}
-                {feed.streak.currentDays === 1 ? 'Day' : 'Days'}
-              </b>
-              {feed.streak.bestDays > 0 && (
-                <small>
-                  Best {feed.streak.bestDays} {feed.streak.bestDays === 1 ? 'Day' : 'Days'}
-                </small>
-              )}
-              {feed.streak.activeToday && (
-                <span className="micro-tasks-streak-pill__today">Active</span>
-              )}
-              {(feed.streak.nextDailyDiamonds ?? 0) > 0 && (
-                <small>
-                  +{(feed.streak.nextDailyDiamonds ?? 0).toLocaleString('en-US')} Diamonds Each
-                  Further Day
-                </small>
-              )}
-              {(feed.streak.nextBonusDiamonds ?? 0) > 0 &&
-                (feed.streak.nextMilestoneDays ?? 0) > 0 && (
+    <>
+      <section
+        className="arena-case arena-ops-case club-offers-list"
+        aria-label="Micro Tasks"
+        aria-busy={feed.status === 'loading' || undefined}
+      >
+        <div className="micro-head">
+          <h2 className="arena-section-title">
+            Micro Tasks
+            {/* Tasks that could not be read are not zero tasks. */}
+            {((read && !feed.tasksUnread) || (count > 0 && feed.status !== 'loading')) && (
+              <small>{count}</small>
+            )}
+            {feed.streak && feed.streak.currentDays > 0 && (
+              <span className="micro-tasks-streak-pill">
+                <StreakFlameSvg />
+                <b>
+                  Daily Streak: {feed.streak.currentDays}{' '}
+                  {feed.streak.currentDays === 1 ? 'Day' : 'Days'}
+                </b>
+                {feed.streak.bestDays > 0 && (
                   <small>
-                    +{(feed.streak.nextBonusDiamonds ?? 0).toLocaleString('en-US')} Diamonds At{' '}
-                    {feed.streak.nextMilestoneDays} Days
+                    Best {feed.streak.bestDays} {feed.streak.bestDays === 1 ? 'Day' : 'Days'}
                   </small>
                 )}
-            </span>
-          )}
-        </h2>
-        <button
-          type="button"
-          style={{ minWidth: 44 }}
-          aria-label="How It Works And Survey Settings"
-          aria-expanded={howOpen}
-          onClick={() => setHowOpen(!howOpen)}
-        >
-          ?
-        </button>
-      </div>
-      {howOpen && <HowItWorks />}
-      {howOpen && feed.status !== 'signed_out' && feed.status !== 'loading' && (
-        <MicroTasksConsent />
-      )}
-      {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
-      {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
-      {unread && (
-        <div className="club-offers-retry">
-          {unread}
-          <button type="button" onClick={onRetry}>
-            Try Again
+                {feed.streak.activeToday && (
+                  <span className="micro-tasks-streak-pill__today">Active</span>
+                )}
+                {(feed.streak.nextDailyDiamonds ?? 0) > 0 && (
+                  <small>
+                    +{(feed.streak.nextDailyDiamonds ?? 0).toLocaleString('en-US')} Diamonds Each
+                    Further Day
+                  </small>
+                )}
+                {(feed.streak.nextBonusDiamonds ?? 0) > 0 &&
+                  (feed.streak.nextMilestoneDays ?? 0) > 0 && (
+                    <small>
+                      +{(feed.streak.nextBonusDiamonds ?? 0).toLocaleString('en-US')} Diamonds At{' '}
+                      {feed.streak.nextMilestoneDays} Days
+                    </small>
+                  )}
+              </span>
+            )}
+          </h2>
+          <button
+            type="button"
+            style={{ minWidth: 44 }}
+            aria-label="How It Works And Survey Settings"
+            aria-expanded={howOpen}
+            onClick={() => setHowOpen(!howOpen)}
+          >
+            ?
           </button>
         </div>
-      )}
-      {read && count === 0 && !listed && <div role="status">No Micro Tasks Available Yet</div>}
-      {read && listed && (
-        <MicroTasksMenu feed={feed} surveysComing={pending && !lastRead} {...menu} />
-      )}
-      {children}
-    </section>
+        {howOpen && <HowItWorks />}
+        {howOpen && feed.status !== 'signed_out' && feed.status !== 'loading' && (
+          <>
+            <MicroTasksConsent />
+            <MicroTasksReminders />
+          </>
+        )}
+        {feed.status === 'loading' && <div role="status">Reading Micro Tasks</div>}
+        {feed.status === 'signed_out' && <div role="status">Sign In To See Micro Tasks</div>}
+        {unread && (
+          <div className="club-offers-retry">
+            {unread}
+            <button type="button" onClick={onRetry}>
+              Try Again
+            </button>
+          </div>
+        )}
+        {read && count === 0 && !listed && <div role="status">No Micro Tasks Available Yet</div>}
+        {read && listed && (
+          <MicroTasksMenu feed={feed} surveysComing={pending && !lastRead} {...menu} />
+        )}
+        {children}
+      </section>
+      {(read || unread) && <MicroTasksPlayerPanel userId={menu.userId} />}
+    </>
   );
 }

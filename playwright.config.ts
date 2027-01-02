@@ -113,7 +113,7 @@ export default defineConfig({
          The private match's waiting page is tapped here too (2027-01-01): the live proof's
          iPhone run could not press Close And Refund. */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat|the-chips-hold-still-on-the-felt|every-button-of-the-waiting-page-takes-a-tap)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat|the-chips-hold-still-on-the-felt|every-button-of-the-waiting-page-takes-a-tap|every-button-on-a-lobby-card-takes-a-tap)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

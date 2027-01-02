@@ -1686,12 +1686,10 @@ async function observeTournamentBoard(
   let preHudAttrition: Record<string, unknown> | undefined;
   const hudObservation = new AbortController();
   const hudLevelBadge = (target: Page) =>
-    target
-      .locator('.tournament-hud-bar')
-      .getByText('Level', { exact: true })
-      .locator('..')
-      .locator('span')
-      .nth(1);
+    // "Level 12", printed under the clock since 2027-01-01.
+    target.locator('.tournament-hud-bar .tournament-dock__seg--clock .tournament-dock__label');
+  const hudLevelNumber = async (target: Page) =>
+    Number(/^Level (\d+)$/.exec((await hudLevelBadge(target).innerText()).trim())?.[1]);
   let offline = false;
   const participationMutations: Array<{ method: string; path: string }> = [];
   page.on('request', (outgoing) => {
@@ -1813,8 +1811,8 @@ async function observeTournamentBoard(
       await expect
         .poll(
           async () => {
-            const primary = Number(await hudLevelBadge(page).innerText());
-            const peer = Number(await hudLevelBadge(peerPage!).innerText());
+            const primary = await hudLevelNumber(page);
+            const peer = await hudLevelNumber(peerPage!);
             return Number.isSafeInteger(primary) && primary > 0 && primary === peer ? primary : 0;
           },
           {
@@ -1827,34 +1825,32 @@ async function observeTournamentBoard(
       expect(paid.error, 'the actual finalized Paid authority could not be verified').toBeNull();
       const rendered = [];
       for (const [index, target] of [page, peerPage].entries()) {
-        const dock = target.locator('.tournament-hud-bar');
-        const label = dock.getByText('Paid', { exact: true });
-        if (paid.expected === null) {
-          await expect(label).toHaveCount(0);
-          rendered.push({ context: index, value: null });
-          const imagePath = testInfo.outputPath(`mobile-live-table-paid-context-${index}.png`);
-          await dock.screenshot({ path: imagePath });
-          await testInfo.attach(`mtt-paid-omission-context-${index}`, {
-            path: imagePath,
-            contentType: 'image/png',
-          });
-          continue;
-        }
-        await expect(label).toBeVisible();
-        const segment = label.locator('..');
-        const value = segment.locator('.tournament-dock__value');
-        await expect(value).toHaveText(paid.expected!.toLocaleString('en-US'));
-        // Paid immediately follows Left in the same live information strip.
-        await expect(
-          segment.locator('xpath=preceding-sibling::*[1]').getByText('Left', { exact: true })
-        ).toBeVisible();
-        rendered.push({ context: index, value: await value.innerText() });
-        const imagePath = testInfo.outputPath(`mobile-live-table-paid-context-${index}.png`);
-        await dock.screenshot({ path: imagePath });
-        await testInfo.attach(`mtt-paid-hud-context-${index}`, {
-          path: imagePath,
-          contentType: 'image/png',
+        // Places Paid is in the bar's own pop-up: open it, read it, shut it.
+        const key = target.getByRole('button', { name: /^(Prize Pool|Seats).*Show Payouts$/ });
+        const ladder = target.locator('.tournament-ladder');
+        await key.click();
+        await expect(ladder).toBeVisible();
+        const value = ladder
+          .locator('.tournament-ladder__facts > div')
+          .filter({ hasText: 'Places Paid' })
+          .locator('dd');
+        await expect(value).toHaveText(
+          paid.expected === null ? '-' : paid.expected.toLocaleString('en-US')
+        );
+        rendered.push({
+          context: index,
+          value: paid.expected === null ? null : await value.innerText(),
         });
+        const imagePath = testInfo.outputPath(`mobile-live-table-paid-context-${index}.png`);
+        await ladder.screenshot({ path: imagePath });
+        await testInfo.attach(
+          paid.expected === null
+            ? `mtt-paid-omission-context-${index}`
+            : `mtt-paid-hud-context-${index}`,
+          { path: imagePath, contentType: 'image/png' }
+        );
+        await key.click();
+        await expect(ladder).toBeHidden();
       }
       const authorityPath = testInfo.outputPath('mobile-live-table-paid-authority.json');
       writeFileSync(authorityPath, JSON.stringify({ ...hudScope, ...paid, rendered }, null, 2));
@@ -2139,7 +2135,7 @@ async function observeTournamentBoard(
         // TournamentHUD renders levelState.levelIndex + 1.
         await Promise.all(
           [page, peerPage].map((target) =>
-            expect(hudLevelBadge(target)).toHaveText(String(transition.levelIndex + 1), {
+            expect(hudLevelBadge(target)).toHaveText(`Level ${transition.levelIndex + 1}`, {
               timeout: 15_000,
             })
           )

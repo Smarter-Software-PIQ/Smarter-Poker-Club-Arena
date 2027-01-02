@@ -74,6 +74,9 @@ vi.mock('../../src/components/agent/ChipTransferModal', () => ({
     isOpen ? <button onClick={onTransferComplete}>Complete Transfer</button> : null,
 }));
 vi.mock('../../src/components/agent/AgentFollowUpCase', () => ({ AgentFollowUpCase: () => null }));
+vi.mock('../../src/components/agent/GameInviteResultsCase', () => ({
+  GameInviteResultsCase: () => null,
+}));
 vi.mock('../../src/components/agent/AgentReferralCases', () => ({
   AgentReferralCases: () => null,
 }));

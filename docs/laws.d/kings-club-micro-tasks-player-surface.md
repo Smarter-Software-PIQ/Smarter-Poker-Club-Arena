@@ -1,0 +1,3 @@
+# tests/kings-club-micro-tasks-player-surface.law.test.ts
+
+Kings Club Micro Tasks show the weekly top earners by arena alias with opt-out, open from the last screened feed while a live read drops offers the server no longer returns, spend Diamonds only on server-priced chips, Kings Club perks and prize tournament entries, never VIP, let a player stop task reminders, put the tasks above every other list, keep the 1,000 Diamond Player Survey above the featured daily offer, list chip milestones only from the server, claim those milestones on POST `/api/offerwall/chip-milestones`, purge every `sp_mt_feed_` key on sign-out, and put Problem With This Offer on every card with a reason World Hub accepts.
