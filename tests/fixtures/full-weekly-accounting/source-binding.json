@@ -448,7 +448,7 @@
     "tests/fixtures/cashier-document-authority/regression.sql": "77f954697140fd4cb0d04076da422a7a99ec70a47a20e938571bf4ceab565517",
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
-    "tests/components/agent-dashboard-durable-transfers.test.tsx": "441b8112dd09f4f528532836f928a5587d0b5ffb627440e822b4cd75e91910f6",
+    "tests/components/agent-dashboard-durable-transfers.test.tsx": "a8156e21a03e0029a21353c896cce7931c92abdf4f67509e558b6e4a28044e69",
     "tests/unit/CashoutRequestModal.test.tsx": "c5bfeea247e6afc1a8fde42e77b212ac9b46689cb0b2fe6f805a241fd95793ec",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",
@@ -481,7 +481,7 @@
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
     "tests/components/cashier-cashout-generations.test.tsx": "478ee2defe4e9878495c1e33ef4c571bad464d8c128ebadd30df1d2240d64649",
-    "tests/components/cashout-own-event-acknowledgment.test.tsx": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
+    "tests/components/cashout-own-event-acknowledgment.test.tsx": "964ddfe316c27d45831f4fe13033820182c97a785b0422500bfaa5fb8428de2a",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
     "tests/unit/discardedErrorReadRatchet.test.ts": "d6b62da2db1582e52323f8c04b8a2f115667fdd39195c975d6441ee6846a8d61",
     "tests/fixtures/correction-writer-authority/README.md": "9ac3f0c9954e25e93d357df32611e4cc08dd40d6b7a81df68537481a27c1a4b2",
@@ -9928,6 +9928,25 @@
         "kind": "sha256",
         "previous": "0366ab2f15fca414922e22b711412973d2584ca629aebc7f03eb721be5aba715",
         "current": "54fde9df52c43c6b32c9a1f92fe9ccddcbdd474aa8f8d4a6b8bc8717942a6f71"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "gameInviteResultsCaseIsStubbed_20270101": {
+    "reason": "Reviewed exact diff: agent-dashboard-durable-transfers.test.tsx and cashout-own-event-acknowledgment.test.tsx each stub the new GameInviteResultsCase beside the AgentFollowUpCase stub, so its own read is not counted. No case, assertion or financial source changes.",
+    "changes": [
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "kind": "sha256",
+        "previous": "441b8112dd09f4f528532836f928a5587d0b5ffb627440e822b4cd75e91910f6",
+        "current": "a8156e21a03e0029a21353c896cce7931c92abdf4f67509e558b6e4a28044e69"
+      },
+      {
+        "path": "tests/components/cashout-own-event-acknowledgment.test.tsx",
+        "kind": "sha256",
+        "previous": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
+        "current": "964ddfe316c27d45831f4fe13033820182c97a785b0422500bfaa5fb8428de2a"
       }
     ],
     "financialRecertification": false,
