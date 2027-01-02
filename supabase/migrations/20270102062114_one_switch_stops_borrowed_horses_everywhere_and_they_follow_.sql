@@ -392,7 +392,7 @@ END $probe$;
 -- @probe-for: public.fn_club_horses_set
 DO $probe$
 BEGIN
-  PERFORM set_config('request.jwt.claims', '{"role":"authenticated"}', true); PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true); PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   IF public.fn_club_horses_set(gen_random_uuid(), true, 3, 500) ->> 'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'nobody turned Horses on'; END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
