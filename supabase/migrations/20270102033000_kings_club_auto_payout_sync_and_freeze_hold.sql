@@ -3,6 +3,7 @@
 -- @replaces-md5: public.fn_claim_kings_club_ad_offer(uuid,text,text,text,text,text,text,text,boolean)=28dc70b4d0cb6b236003455cbe9c5121
 -- @replaces-md5: public.fn_sp_vip_signup_promo_claim_chips(uuid)=6a83f8d981022c71a7635b57e14fb449
 -- @replaces-md5: smarter_private.hold_signup_chips_for_break(uuid)=c6b86a9ca3ce63b622c13cfb034bffe2
+-- @live-proof: (SELECT pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure) LIKE '%ATOMIC_OFFER_AND_QUEUE_SYNC_20270102%') AND (SELECT pg_get_functiondef('public.fn_claim_kings_club_ad_offer(uuid,text,text,text,text,text,text,text,boolean)'::regprocedure) LIKE '%hold_signup_chips_for_break%') AND (SELECT pg_get_functiondef('smarter_private.fn_player_signup_offer_state(uuid)'::regprocedure) LIKE '%chip_dumping_disqualified%')
 -- Root-cause fix for KINGS CLUB auto-payout queue stall alerts & cross-table offer/queue drift:
 -- 1. fn_ca_signup_bonus immediately syncs club_invite_promo_offers and club_invite_ticket_queue
 --    in the same transaction on award or permanent denial (no 22-minute drift window).
@@ -15,6 +16,10 @@
 --    players report payout_status = 'denied' instead of looping in owed_ready.
 -- 5. Idempotent one-time reconciliation of existing drifted rows in club_invite_promo_offers
 --    and club_invite_ticket_queue.
+
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE OR REPLACE FUNCTION smarter_private.hold_signup_chips_for_break(p_user_id uuid)
  RETURNS void
@@ -1947,3 +1952,52 @@ UPDATE public.club_invite_ticket_queue q
         WHERE o.user_id = q.user_id AND o.status = 'declined'
      )
    );
+
+-- Explicit SECURITY DEFINER privilege hardening for all replaced functions
+REVOKE ALL ON FUNCTION smarter_private.hold_signup_chips_for_break(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.hold_signup_chips_for_break(uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_signup_bonus(uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_claim_kings_club_ad_offer(uuid, text, text, text, text, text, text, text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_claim_kings_club_ad_offer(uuid, text, text, text, text, text, text, text, boolean) TO service_role;
+
+REVOKE ALL ON FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION smarter_private.fn_player_signup_offer_state(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.fn_player_signup_offer_state(uuid) TO service_role;
+
+-- @probe-for: smarter_private.hold_signup_chips_for_break
+-- @probe-for: public.fn_ca_signup_bonus
+-- @probe-for: public.fn_claim_kings_club_ad_offer
+-- @probe-for: public.fn_sp_vip_signup_promo_claim_chips
+-- @probe-for: smarter_private.fn_player_signup_offer_state
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  PERFORM smarter_private.hold_signup_chips_for_break(NULL::uuid);
+  v_res := public.fn_ca_signup_bonus(NULL::uuid);
+  IF COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
+    RAISE EXCEPTION 'fn_ca_signup_bonus probe failed: %', v_res;
+  END IF;
+  v_res := public.fn_claim_kings_club_ad_offer(NULL::uuid);
+  IF COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
+    RAISE EXCEPTION 'fn_claim_kings_club_ad_offer probe failed: %', v_res;
+  END IF;
+  v_res := public.fn_sp_vip_signup_promo_claim_chips(NULL::uuid);
+  IF COALESCE(v_res ->> 'status', '') <> 'vip_signup_required' THEN
+    RAISE EXCEPTION 'fn_sp_vip_signup_promo_claim_chips probe failed: %', v_res;
+  END IF;
+  v_res := smarter_private.fn_player_signup_offer_state(NULL::uuid);
+  IF COALESCE(v_res ->> 'offer_kind', '') <> 'ineligible' THEN
+    RAISE EXCEPTION 'fn_player_signup_offer_state probe failed: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+COMMIT;
