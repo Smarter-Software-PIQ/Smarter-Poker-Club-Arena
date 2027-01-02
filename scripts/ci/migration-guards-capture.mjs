@@ -30,6 +30,8 @@
  */
 export const CATALOG_SQL_CATALOG_PATH = `
 SET search_path = pg_catalog;
+SET statement_timeout = '15s';
+SET max_parallel_workers_per_gather = 0;
 SELECT p.oid, p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid))
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname IN ('public', 'smarter_private') AND p.prokind IN ('f', 'p')
@@ -38,6 +40,8 @@ SELECT p.oid, p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid))
 
 export const CATALOG_SQL_PUBLIC_PATH = `
 SET search_path = public;
+SET statement_timeout = '15s';
+SET max_parallel_workers_per_gather = 0;
 SELECT p.oid, pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid))
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
  WHERE n.nspname IN ('public', 'smarter_private') AND p.prokind IN ('f', 'p')
@@ -56,6 +60,8 @@ SELECT p.oid, pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid))
 const pinsSQL = (path, pinner) =>
   `
 SET search_path = ${path};
+SET statement_timeout = '15s';
+SET max_parallel_workers_per_gather = 0;
 WITH cur AS (
   SELECT DISTINCT pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid)) AS m
     FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -81,6 +87,8 @@ export const PINS_SQL_PUBLIC_PATH = pinsSQL('public', "'oid:' || runs.oid::text"
 
 export const EVENT_TRIGGERS_SQL = `
 SET search_path = pg_catalog;
+SET statement_timeout = '15s';
+SET max_parallel_workers_per_gather = 0;
 SELECT e.evtname, e.evtevent, e.evtfoid::regprocedure::text, n.nspname,
        COALESCE(array_to_string(e.evttags, '|'), '')
   FROM pg_catalog.pg_event_trigger e

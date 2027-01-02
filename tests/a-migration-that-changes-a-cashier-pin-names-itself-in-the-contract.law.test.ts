@@ -49,6 +49,12 @@ export function pinsRedefinedBy(sql: string, pins: ReturnType<typeof pinnedByThe
     /\b(?:create\s+(?:or\s+replace\s+)?function|alter\s+function|drop\s+function(?:\s+if\s+exists)?)\s+(?:public\.)?"?([a-z0-9_]+)"?\s*\(/gi
   ))
     if (pins.functions.has(m[1])) hits.add(`function ${m[1]}`);
+  if (/\bexecute\b/i.test(code)) {
+    for (const m of code.matchAll(
+      /pg_get_functiondef\s*\(\s*'(?:public\.)?"?([a-z0-9_]+)"?\s*\(/gi
+    ))
+      if (pins.functions.has(m[1])) hits.add(`function ${m[1]}`);
+  }
   return [...hits].sort();
 }
 
@@ -104,6 +110,18 @@ describe('a migration that changes a cashier pin names itself in the contract', 
         sample
       )
     ).toEqual(['function fn_promo_disburse']);
+    expect(
+      pinsRedefinedBy(
+        "DO $$ DECLARE d text := pg_get_functiondef('public.fn_promo_disburse(uuid)'::regprocedure); BEGIN EXECUTE d; END $$;",
+        sample
+      )
+    ).toEqual(['function fn_promo_disburse']);
+    expect(
+      pinsRedefinedBy(
+        "SELECT md5(pg_get_functiondef('public.fn_promo_disburse(uuid)'::regprocedure));",
+        sample
+      )
+    ).toEqual([]);
     expect(
       pinsRedefinedBy('-- ALTER POLICY "cashier_downline_read" ON x\nSELECT 1;', sample)
     ).toEqual([]);
