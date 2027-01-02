@@ -42,8 +42,10 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
             expect(container.querySelectorAll('.river-peel__court')).toHaveLength(court ? 1 : 0);
             expect(face.textContent).toBe(symbol.repeat(count * 2));
             const paper = container.querySelector('.river-peel__paper')!;
-            firstHint ??= paper.outerHTML;
-            expect(paper.outerHTML).toBe(firstHint);
+            // React numbers the drawing's clip path per mount; the number is not about the card.
+            const hint = paper.outerHTML.replace(/(id="|url\(#)[^")]+/g, '$1clip');
+            firstHint ??= hint;
+            expect(hint).toBe(firstHint);
             expect(container.querySelector('img,canvas,[data-rank],[title],[alt]')).toBeNull();
             expect(container.querySelector('.river-peel')?.getAttribute('aria-hidden')).toBe(
               'true'
