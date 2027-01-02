@@ -48,6 +48,8 @@ const h = vi.hoisted(() => ({
   clubName: 'Test Club',
   marked: true,
   steps: null as unknown,
+  horses: null as unknown,
+  horsesCalls: 0,
   stepsCalls: 0,
 }));
 
@@ -183,12 +185,18 @@ beforeEach(() => {
   h.marked = true;
   h.steps = null;
   h.stepsCalls = 0;
+  h.horses = null;
+  h.horsesCalls = 0;
   h.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     if (name === 'fn_club_money_panel')
       return Promise.resolve({ data: { authorized: true, club_treasury: 100000 }, error: null });
     if (name === 'fn_club_first_steps') {
       h.stepsCalls += 1;
       return Promise.resolve({ data: h.steps, error: null });
+    }
+    if (name === 'fn_club_horses_state') {
+      h.horsesCalls += 1;
+      return Promise.resolve({ data: h.horses, error: null });
     }
     if (name === 'fn_club_opening_checklist_state') {
       h.stateCalls += 1;
@@ -539,5 +547,42 @@ describe('the owner strips on the lobby', () => {
     await mountLobby();
     expect(h.stepsCalls).toBe(0);
     expect(screen.queryByText('Get Your Club Playing')).toBeNull();
+  });
+
+  const MAY_HAVE_HORSES = {
+    success: true,
+    available: true,
+    refusal: null,
+    enabled: false,
+    max_horses: null,
+    max_chips: null,
+    playing: 0,
+    chips_out: 0,
+    at_risk: 0,
+    result: 0,
+    bank: 1000,
+  };
+
+  it('tells an owner the club may have Horses, under the steps and outside their count', async () => {
+    h.steps = NONE_DONE;
+    h.horses = MAY_HAVE_HORSES;
+    await mountLobby();
+    const news = screen.getByText('Nobody To Play With? Add Horses');
+    expect(screen.getByText('0 Of 3 Done')).toBeTruthy();
+    expect(
+      screen.getByText('Get Your Club Playing').compareDocumentPosition(news) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText('Not Now'));
+    expect(screen.queryByText('Nobody To Play With? Add Horses')).toBeNull();
+    expect(screen.getByText('Get Your Club Playing')).toBeTruthy();
+  });
+
+  it.each(['admin', 'agent', 'player'])('never asks about Horses for a %s', async (role) => {
+    h.ownerId = 'club-owner';
+    h.role = role;
+    h.horses = MAY_HAVE_HORSES;
+    await mountLobby();
+    expect(h.horsesCalls).toBe(0);
   });
 });
