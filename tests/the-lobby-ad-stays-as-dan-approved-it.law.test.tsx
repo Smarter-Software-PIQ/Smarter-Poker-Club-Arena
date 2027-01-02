@@ -64,7 +64,7 @@ const APPROVED: Record<string, string> = {
 };
 const PAGES = [
   ['daily-trivia', '/hub/trivia/daily'],
-  ['magazine', '/hub/magazine/2026-12'],
+  ['magazine', '/hub/magazine/2026-12?view=reader'],
   ['poker-near-me', '/hub/poker-near-me/lobby'],
   ['training-games', '/hub/training'],
   ['bankroll-manager', '/hub/bankroll-manager'],
@@ -333,7 +333,7 @@ describe('what each ad says is current', () => {
     };
     keep([row('magazine', january)]);
     render(<SmarterPokerAd userId="me" />);
-    expect(ad().getAttribute('href')).toBe(location.origin + '/hub/magazine/2027-01');
+    expect(ad().getAttribute('href')).toBe(location.origin + '/hub/magazine/2027-01?view=reader');
     expect(ad().getAttribute('aria-label')).toBe('Magazine: Read The January Issue');
     fireEvent.error(ad().querySelector('.smarter-poker-ad__cover')!);
     expect(ad().querySelector('.smarter-poker-ad__cover')).toBeNull();
@@ -342,7 +342,10 @@ describe('what each ad says is current', () => {
 
   it.each([null, '2027-13'])('keeps the built-in December ad when the issue is %s', (issue) => {
     const entry = only('magazine', { issue, path: '/hub/magazine' });
-    expect([entry.path, entry.line]).toEqual(['/hub/magazine/2026-12', 'Read The December Issue']);
+    expect([entry.path, entry.line]).toEqual([
+      '/hub/magazine/2026-12?view=reader',
+      'Read The December Issue',
+    ]);
   });
 
   it('shows a picture staff uploaded without printing over it, and never one from elsewhere', () => {
