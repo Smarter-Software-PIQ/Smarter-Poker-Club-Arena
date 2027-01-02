@@ -684,3 +684,16 @@ export async function readGameInviteResults(clubId: string): Promise<GameInviteR
     })),
   };
 }
+
+/** Everyone else who was in a game that starts when it fills: nine at most. */
+export async function readTablemates(tournamentId: string, userId: string): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('tournament_players')
+    .select('user_id')
+    .eq('tournament_id', tournamentId)
+    .limit(10);
+  if (error) throw error;
+  return [...new Set((data ?? []).map((row) => cleanText(row.user_id)))].filter(
+    (id) => id && id !== userId
+  );
+}
