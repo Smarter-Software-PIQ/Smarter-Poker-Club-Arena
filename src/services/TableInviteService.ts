@@ -204,8 +204,10 @@ function invitedGameArgs(game: InviteGame) {
  */
 export async function fetchInvitableContacts(
   game: InviteGame,
-  clubId?: string | null
-): Promise<InvitableContact[]> {
+  clubId?: string | null,
+  /** Looks through everybody by arena name, for a list that came back cut. */
+  search?: string
+): Promise<{ contacts: InvitableContact[]; more: boolean }> {
   // A lobby names its club by slug or number; the line is read by the club's id.
   const givenClubId = cleanText(clubId);
   const clubUuid = givenClubId
@@ -215,6 +217,7 @@ export async function fetchInvitableContacts(
     ...invitedGameArgs(game),
     p_club_id: clubUuid,
     p_held: Boolean(normalizeInviteToken(game.inviteToken)),
+    p_search: cleanText(search) || null,
   });
   if (error) {
     reportError(error, 'TableInviteService.fetchInvitableContacts');
@@ -224,11 +227,12 @@ export async function fetchInvitableContacts(
     ok?: boolean;
     reason?: string;
     contacts?: unknown;
+    more?: unknown;
   };
   if (answer.ok !== true || !Array.isArray(answer.contacts)) {
     throw new GameInviteRefused(answer.reason);
   }
-  return answer.contacts.flatMap((raw: unknown) => {
+  const contacts = answer.contacts.flatMap((raw: unknown): InvitableContact[] => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const id = cleanText(row.id);
     if (!id) return [];
@@ -251,6 +255,7 @@ export async function fetchInvitableContacts(
       },
     ];
   });
+  return { contacts, more: answer.more === true };
 }
 
 /** The server answered, and the answer was no. */

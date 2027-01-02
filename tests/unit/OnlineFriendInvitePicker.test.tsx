@@ -41,6 +41,8 @@ vi.mock('../../src/lib/share', async (importOriginal) => ({
   shareLink: (...args: unknown[]) => mockShareLink(...args),
 }));
 
+const listed = (contacts: InvitableContact[], more = false) => ({ contacts, more });
+
 const answered = (
   statuses: Record<string, GameInviteStatus>,
   seenLater = 0
@@ -82,7 +84,7 @@ describe('OnlineFriendInvitePicker', () => {
     mockPresenceMap.set('u-offline-friend', false);
     mockPresenceMap.set('u-online-clubmate', true);
     mockPresenceMap.set('u-online-friend', true);
-    mockFetchInvitableContacts.mockResolvedValue(CONTACTS);
+    mockFetchInvitableContacts.mockResolvedValue(listed(CONTACTS));
   });
 
   it('sorts online contacts first (friends before clubmates) and renders zero em-dashes', async () => {
@@ -107,11 +109,13 @@ describe('OnlineFriendInvitePicker', () => {
   });
 
   it('Share With Player filters to the upline or the downline', async () => {
-    mockFetchInvitableContacts.mockResolvedValue([
-      { ...CONTACTS[0], userId: 'u-up', displayName: 'Agent Ace', source: 'upline' },
-      { ...CONTACTS[0], userId: 'u-down', displayName: 'River Rita', source: 'downline' },
-      ...CONTACTS,
-    ]);
+    mockFetchInvitableContacts.mockResolvedValue(
+      listed([
+        { ...CONTACTS[0], userId: 'u-up', displayName: 'Agent Ace', source: 'upline' },
+        { ...CONTACTS[0], userId: 'u-down', displayName: 'River Rita', source: 'downline' },
+        ...CONTACTS,
+      ])
+    );
     render(
       <OnlineFriendInvitePicker
         mode="inline"
@@ -205,10 +209,18 @@ describe('OnlineFriendInvitePicker', () => {
   });
 
   it('invites everyone online in one tap, leaving out players already in the game', async () => {
-    mockFetchInvitableContacts.mockResolvedValue([
-      ...CONTACTS,
-      { ...CONTACTS[2], userId: 'u-in', displayName: 'Seated Sam', online: true, here: 'playing' },
-    ]);
+    mockFetchInvitableContacts.mockResolvedValue(
+      listed([
+        ...CONTACTS,
+        {
+          ...CONTACTS[2],
+          userId: 'u-in',
+          displayName: 'Seated Sam',
+          online: true,
+          here: 'playing',
+        },
+      ])
+    );
     mockSendGameInvites.mockResolvedValue(
       answered({ 'u-online-friend': 'sent', 'u-online-clubmate': 'recipient_busy' })
     );
@@ -237,12 +249,14 @@ describe('OnlineFriendInvitePicker', () => {
 
   it('a hundred players at most in one tap, and it says which', async () => {
     mockFetchInvitableContacts.mockResolvedValue(
-      Array.from({ length: 130 }, (_, n) => ({
-        ...CONTACTS[2],
-        userId: `p${n}`,
-        displayName: `P${n}`,
-        online: true,
-      }))
+      listed(
+        Array.from({ length: 130 }, (_, n) => ({
+          ...CONTACTS[2],
+          userId: `p${n}`,
+          displayName: `P${n}`,
+          online: true,
+        }))
+      )
     );
     mockSendGameInvites.mockResolvedValue(answered({ p0: 'sent' }));
     await open();
@@ -251,11 +265,22 @@ describe('OnlineFriendInvitePicker', () => {
     expect(sentTo()[0]).toHaveLength(100);
   });
 
+  it('a search asks the server for players the list left out', async () => {
+    mockFetchInvitableContacts
+      .mockReset()
+      .mockResolvedValueOnce(listed([CONTACTS[0]], true))
+      .mockResolvedValue(listed([{ ...CONTACTS[1], userId: 'u-far', displayName: 'Far Fred' }]));
+    await open();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'fred' } });
+    expect(await screen.findByText('Far Fred')).toBeTruthy();
+    expect(mockFetchInvitableContacts).toHaveBeenCalledTimes(2);
+    expect(mockFetchInvitableContacts.mock.calls[1][2]).toBe('fred');
+  });
+
   it('players invited lately come before the rest', async () => {
-    mockFetchInvitableContacts.mockResolvedValue([
-      CONTACTS[2],
-      { ...CONTACTS[1], lastInvitedAtMs: 5 },
-    ]);
+    mockFetchInvitableContacts.mockResolvedValue(
+      listed([CONTACTS[2], { ...CONTACTS[1], lastInvitedAtMs: 5 }])
+    );
     await open();
     expect(screen.getAllByRole('listitem')[0].getAttribute('data-user-id')).toBe(
       'u-online-clubmate'

@@ -125,6 +125,8 @@ export function OnlineFriendInvitePicker({
   );
 
   const [contacts, setContacts] = useState<InvitableContact[]>([]);
+  /** The server left somebody out: a search asks it, not only the rows here. */
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -220,7 +222,8 @@ export function OnlineFriendInvitePicker({
     fetchInvitableContacts(game, clubId)
       .then((list) => {
         if (cancelled || !isMounted.current) return;
-        setContacts(list);
+        setContacts(list.contacts);
+        setMore(list.more);
         setLoading(false);
       })
       .catch((error: unknown) => {
@@ -238,6 +241,28 @@ export function OnlineFriendInvitePicker({
       cancelled = true;
     };
   }, [isVisible, effectiveSenderId, clubId, game, isMounted]);
+
+  const searchFor = searchQuery.trim();
+  useEffect(() => {
+    if (!isVisible || !more || searchFor.length < 2) return undefined;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      fetchInvitableContacts(game, clubId, searchFor)
+        .then(({ contacts: found }) => {
+          if (!current) return;
+          setContacts((prev) => {
+            const known = new Set(prev.map((c) => c.userId));
+            return [...prev, ...found.filter((c) => !known.has(c.userId))];
+          });
+        })
+        // Reported by the reader; the players already listed stay searchable.
+        .catch(() => undefined);
+    }, 300);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [isVisible, more, searchFor, game, clubId]);
 
   // The list arrives online first, so the watched ones are those who matter.
   const contactIds = useMemo(

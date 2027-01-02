@@ -353,6 +353,7 @@ describe('TableInviteService', () => {
       mockRpc.mockResolvedValue({
         data: {
           ok: true,
+          more: true,
           contacts: [
             {
               id: FRIEND_1,
@@ -372,7 +373,12 @@ describe('TableInviteService', () => {
         },
         error: null,
       });
-      const contacts = await fetchInvitableContacts({ kind: 'cash', tableId: TABLE_A }, TABLE_B);
+      const { contacts, more } = await fetchInvitableContacts(
+        { kind: 'cash', tableId: TABLE_A },
+        TABLE_B,
+        ' ace '
+      );
+      expect(more).toBe(true);
       expect(mockRpc).toHaveBeenCalledTimes(1);
       expect(mockRpc).toHaveBeenCalledWith('fn_game_invite_contacts', {
         p_kind: 'cash',
@@ -381,6 +387,7 @@ describe('TableInviteService', () => {
         p_cluster_id: null,
         p_club_id: TABLE_B,
         p_held: false,
+        p_search: 'ace',
       });
       expect(mockFrom).not.toHaveBeenCalled();
       expect(contacts).toHaveLength(2);
