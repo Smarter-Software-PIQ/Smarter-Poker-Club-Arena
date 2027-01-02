@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   observe,
+  observeSuccessor,
+  HANDSHAKE_BUDGET_MS,
+  HANDSHAKE_RETRY_MS,
+  WITNESS_BUDGET_MS,
   deadlineCase,
   namedFailure,
   fixtureAuthRequest,
@@ -280,4 +285,122 @@ test('a seat never seen ends at its own limit and says so', async () => {
     never.message,
     /^player snapshot deadline: the player was not at the seat on the predecessor \(0 of \d+ snapshots\)$/
   );
+});
+
+// 2026-12-31, run 52970549144: the engine turned one handshake away, which it does
+// for a table that is not ready yet, and a build whose swap had passed was refused.
+async function successor({ statuses = [], onConnection, retry = {} }) {
+  globalThis.WebSocket ??= WebSocket;
+  const http = createServer();
+  const sockets = new WebSocketServer({ noServer: true });
+  let asked = 0;
+  http.on('upgrade', (request, socket, head) => {
+    const status = statuses[Math.min(asked, statuses.length - 1)];
+    asked++;
+    if (status) {
+      socket.end(
+        'HTTP/1.1 ' + status + ' Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+      );
+      return;
+    }
+    sockets.handleUpgrade(request, socket, head, onConnection);
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  try {
+    const refused = await observeSuccessor(
+      {
+        table: 'table-secret-id',
+        user: 'user-secret-id',
+        seat: 3,
+        token: 'fixture-session',
+        deadline: from(5000),
+        url: 'ws://127.0.0.1:' + http.address().port,
+      },
+      { budgetMs: 2000, retryMs: 10, ...retry }
+    );
+    return { asked, refused, message: null };
+  } catch (error) {
+    return { asked, refused: null, message: error.message };
+  } finally {
+    for (const client of sockets.clients) client.terminate();
+    http.closeAllConnections();
+    await new Promise((resolve) => http.close(resolve));
+  }
+}
+const dealsOn = (socket) => {
+  socket.send(JSON.stringify(frame(12, [me])));
+  socket.send(JSON.stringify(frame(13, [me])));
+};
+
+test('a handshake the successor refuses at first is asked again, and counted', async () => {
+  const seen = await successor({ statuses: [404, 503, null], onConnection: dealsOn });
+  assert.deepEqual(seen, { asked: 3, refused: 2, message: null });
+});
+
+test('a successor that takes the player back at once reports no refusal', async () => {
+  const seen = await successor({ statuses: [null], onConnection: dealsOn });
+  assert.deepEqual(seen, { asked: 1, refused: 0, message: null });
+});
+
+test('a successor that never takes the player back is still refused, by name', async () => {
+  const never = await successor({ statuses: [503], retry: { budgetMs: 100 } });
+  assert.ok(never.asked >= 2);
+  assert.match(never.message, /^successor refused the connection before the handshake, \d+ times$/);
+  assert.equal(namedFailure(Error(never.message)), never.message);
+});
+
+test('a connection that opened and then dropped is never tried again', async () => {
+  for (const before of [[], [frame(12, [me])]]) {
+    const dropped = await successor({
+      statuses: [null],
+      onConnection: (socket) => {
+        for (const sent of before) socket.send(JSON.stringify(sent));
+        // The answer to a ping proves the player's side is open.
+        socket.once('pong', () => socket.terminate());
+        socket.ping();
+      },
+    });
+    assert.equal(dropped.asked, 1);
+    assert.match(
+      dropped.message,
+      /^(Backup table socket error|socket closed before player snapshot)$/
+    );
+  }
+});
+
+// Node 24 reports a dropped connection as an error before the close; Node 22 only
+// closes. A scripted socket gives the error on either.
+test('an error after the connection opened is not a refused handshake', async () => {
+  const real = globalThis.WebSocket;
+  let asked = 0;
+  globalThis.WebSocket = class {
+    constructor() {
+      asked++;
+      queueMicrotask(() => {
+        this.onopen?.();
+        this.onerror?.();
+      });
+    }
+    send() {}
+    close() {}
+  };
+  try {
+    await assert.rejects(
+      observeSuccessor(
+        { table: 't', user: 'u', seat: 3, token: 'x', deadline: from(5000), url: 'ws://x' },
+        { budgetMs: 200, retryMs: 10 }
+      ),
+      /^Error: Backup table socket error$/
+    );
+    assert.equal(asked, 1);
+  } finally {
+    globalThis.WebSocket = real;
+  }
+});
+
+test('the handshake wait fits inside the break and the witness budget', () => {
+  assert.ok(HANDSHAKE_RETRY_MS < HANDSHAKE_BUDGET_MS);
+  assert.ok(HANDSHAKE_BUDGET_MS < 300000);
+  assert.ok(HANDSHAKE_BUDGET_MS < WITNESS_BUDGET_MS);
 });

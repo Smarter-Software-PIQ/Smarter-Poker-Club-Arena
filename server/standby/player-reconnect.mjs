@@ -22,6 +22,16 @@ const deadline = Date.now() + WITNESS_BUDGET_MS;
 // fresh snapshot every two seconds and, at this limit, says what it saw.
 export const FIRST_SEAT_BUDGET_MS = 30000;
 export const FIRST_SEAT_RESYNC_MS = 2000;
+// A REFUSED HANDSHAKE IS ASKED AGAIN, AS A PLAYER'S BROWSER DOES (2026-12-31, run
+// 52970549144). The engine answers 404 or 503 before the handshake when a table is
+// not ready to be watched yet (EngineWebSocketServer.ts), and the client keeps
+// asking. The witness asked once, so one early answer refused a build whose swap
+// had passed. It now asks again for this long, counted from the first refusal and
+// well inside the five-minute break a real player has to come back in. A build
+// that keeps refusing still fails, and a connection that opened and then dropped
+// is never tried again: that is a player losing their table.
+export const HANDSHAKE_BUDGET_MS = 60000;
+export const HANDSHAKE_RETRY_MS = 2000;
 
 // THE FIXTURE SIGN-IN OUTLASTS AN AUTH SERVICE THAT IS STILL WARMING (2026-11-29).
 // Run 46307999770 certified on a copy restored two minutes earlier. The engine
@@ -116,6 +126,7 @@ export function deadlineCase({
 const NAMED_FAILURES = [
   'player snapshot deadline',
   'Backup table socket error',
+  'successor refused the connection',
   'socket closed before player snapshot',
   'predecessor unavailable',
   'successor unavailable',
@@ -146,6 +157,7 @@ export async function observe({
 }) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, ['bearer', token]);
+    let opened = false;
     let proved = false;
     let firstHand;
     let lastResync = 0;
@@ -175,11 +187,17 @@ export async function observe({
     function finish(error) {
       clearTimeout(timer);
       seatSeen();
+      // Closing a socket that never opened reports another error at once, from
+      // inside close(): with the handler still set, finish() calls itself.
+      socket.onerror = null;
       socket.onclose = null;
       socket.close();
       if (error) reject(error);
       else resolve();
     }
+    socket.onopen = () => {
+      opened = true;
+    };
     socket.onmessage = ({ data }) => {
       try {
         const frame = JSON.parse(data);
@@ -222,7 +240,10 @@ export async function observe({
     // The predecessor's connection is meant to die once its seat is seen, and Node 24
     // reports that as an error just before the close. The close is the answer then.
     socket.onerror = () => {
-      if (!(predecessor && proved)) finish(Error('Backup table socket error'));
+      if (predecessor && proved) return;
+      const error = Error('Backup table socket error');
+      error.beforeHandshake = !opened;
+      finish(error);
     };
     socket.onclose = () => {
       clearTimeout(timer);
@@ -231,6 +252,34 @@ export async function observe({
       else reject(Error('socket closed before player snapshot'));
     };
   });
+}
+
+// Resolves with how many handshakes the successor refused first (normally 0).
+export async function observeSuccessor(
+  connection,
+  {
+    observeImpl = observe,
+    wait = delay,
+    now = Date.now,
+    budgetMs = HANDSHAKE_BUDGET_MS,
+    retryMs = HANDSHAKE_RETRY_MS,
+  } = {}
+) {
+  let refused = 0;
+  let firstRefusedAt;
+  for (;;) {
+    try {
+      await observeImpl({ ...connection, predecessor: false });
+      return refused;
+    } catch (error) {
+      if (error?.beforeHandshake !== true) throw error;
+      refused++;
+      firstRefusedAt ??= now();
+      if (now() + retryMs >= Math.min(firstRefusedAt + budgetMs, connection.deadline))
+        throw Error('successor refused the connection before the handshake, ' + refused + ' times');
+      await wait(retryMs);
+    }
+  }
 }
 
 async function witness() {
@@ -254,10 +303,17 @@ async function witness() {
       /* Engine is changing. */
     }
     if (active === to) {
-      await observe({ ...connection, predecessor: false });
+      const refusedHandshakes = await observeSuccessor(connection);
       if ((await identity()) !== to) throw Error('successor changed during snapshot');
       console.log(
-        JSON.stringify({ from, to, sameSession: true, seatRecovered: true, nextHandObserved: true })
+        JSON.stringify({
+          from,
+          to,
+          sameSession: true,
+          seatRecovered: true,
+          nextHandObserved: true,
+          refusedHandshakes,
+        })
       );
       return;
     }
