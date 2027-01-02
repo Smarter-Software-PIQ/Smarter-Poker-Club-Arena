@@ -27,6 +27,14 @@ const FIXTURE = ['before', 'schema', 'functions', 'triggers']
 const MIGRATION = read(
   'supabase/migrations/20270101042049_a_club_crosses_a_union_with_its_week_whole.sql'
 );
+// Production's CHECK rules and the two request tables, and the one door in and out (2027-01-02).
+const DOORS = ['checks', 'doors']
+  .map((name) => read(`tests/fixtures/union-crossing-db/${name}.sql`))
+  .join('\n');
+const ONE_DOOR = [
+  '20270102063111_a_union_has_one_open_leave_request_from_a_club',
+  '20270102063118_one_door_into_and_out_of_a_union',
+].map((name) => read(`supabase/migrations/${name}.sql`));
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const [OWNER, HOST, PLAYER, HORSE, AGENT, OTHER] = [1, 2, 3, 4, 5, 6].map(id);
 const [UNION, CLUB, SIBLING] = [11, 21, 22].map(id);
@@ -103,7 +111,7 @@ const seed = (db: Db) =>
     UPDATE public.clubs SET chip_treasury = 700 WHERE id = '${SIBLING}';
     INSERT INTO public.club_members(club_id, user_id, role, chip_balance, is_bot) VALUES
       ('${CLUB}','${HOST}','owner',0,false),('${CLUB}','${PLAYER}','player',0,false),
-      ('${CLUB}','${AGENT}','agent',0,false),('${CLUB}','${HORSE}','player',412.35,true);
+      ('${CLUB}','${AGENT}','agent',0,false),('${CLUB}','${HORSE}','player',412.35,false);
     INSERT INTO public.agents(id, club_id, user_id, role, status, commission_rate)
       VALUES ('${id(51)}','${CLUB}','${AGENT}','agent','active',0.5);
     INSERT INTO public.bbj_pools(club_id, main_balance, backup_balance, promo_balance, status)
@@ -184,6 +192,9 @@ beforeAll(() => {
   admin.sql('CREATE DATABASE now TEMPLATE was');
   // Installed as production installs it.
   on('now').sql(`SET SESSION AUTHORIZATION postgres;\n${MIGRATION}`);
+  on('now').sql(DOORS);
+  admin.sql('CREATE DATABASE refused TEMPLATE now');
+  for (const file of ONE_DOOR) on('now').sql(`SET SESSION AUTHORIZATION postgres;\n${file}`);
 }, 120_000);
 
 afterAll(() => {
@@ -195,7 +206,7 @@ afterAll(() => {
 
 let made = 0;
 /** One case, one database, so no case leans on another. */
-const world = (from: 'was' | 'now') => {
+const world = (from: 'was' | 'refused' | 'now') => {
   const name = `case_${(made += 1)}`;
   on('postgres').sql(`CREATE DATABASE ${name} TEMPLATE ${from}`);
   const db = on(name);
@@ -203,7 +214,7 @@ const world = (from: 'was' | 'now') => {
   return db;
 };
 /** A club already inside: its own game is off, as the join leaves it. */
-const inside = (from: 'was' | 'now', joined = `${WEEK} - interval '20 days'`) => {
+const inside = (from: 'was' | 'refused' | 'now', joined = `${WEEK} - interval '20 days'`) => {
   const db = world(from);
   db.sql(`UPDATE public.cash_games SET enabled = false, state = 'dormant' WHERE id = '${GAME}'`);
   join(db, joined);
@@ -477,5 +488,269 @@ describe('after: the migration', () => {
     expect(expel(db).success).toBe(true);
     expect(standing(db)).toBe('departed');
     expect(chips(db)).toBe(total);
+  });
+});
+
+/** The people of the story can sign in, and none of them is a test account. */
+const people = (db: Db) =>
+  db.sql(
+    `INSERT INTO auth.users(id, email) SELECT id, username || '@example.com' FROM public.profiles`
+  );
+const json = (db: Db, call: string) => JSON.parse(last(db.one(`SELECT ${call}`))) as Answer;
+interface Answer {
+  success: boolean;
+  error?: string;
+  message?: string;
+  steps?: string[];
+  already_member?: boolean;
+  tables_closed?: number;
+}
+const apply = (db: Db, union = UNION) =>
+  db.one(`INSERT INTO public.union_applications(union_id, club_id, applicant_user_id, club_name)
+    VALUES ('${union}','${CLUB}','${HOST}','Crossing') RETURNING id`);
+const askToLeave = (db: Db) =>
+  db.one(`INSERT INTO public.union_leave_requests(union_id, club_id, club_name, requester_user_id)
+    VALUES ('${UNION}','${CLUB}','Crossing','${HOST}') RETURNING id`);
+const admit = (db: Db, application: string | null) =>
+  json(
+    db,
+    `public.fn_union_admit_club('${UNION}','${CLUB}',0.85,'${OWNER}',${application ? `'${application}'` : 'NULL'})`
+  );
+const answer = (db: Db, request: string, yes: boolean, note = 'NULL') =>
+  json(db, `public.fn_union_decide_leave('${request}',${yes},'${OWNER}',${note})`);
+const release = (db: Db, force = false) =>
+  json(db, `public.fn_union_release_club('${UNION}','${CLUB}','${OWNER}','test',${force})`);
+/** Who was told what, in order. */
+const told = (db: Db) =>
+  db
+    .one(
+      `SELECT string_agg((data->>'event') || ':' || CASE user_id WHEN '${OWNER}' THEN 'union' WHEN '${HOST}' THEN 'club' ELSE 'other' END, ' '
+         ORDER BY data->>'event', user_id) FROM public.notifications WHERE data->>'kind' = 'union_membership'`
+    )
+    .split(' ')
+    .filter(Boolean)
+    .sort();
+const state = (db: Db, table: string) =>
+  db.one(`SELECT string_agg(status, ' ' ORDER BY status) FROM public.${table}`);
+
+describe('before one door: what production refused, and what it let through', () => {
+  it('could never save the removal of a club, or a request to leave', () => {
+    const db = inside('refused');
+    people(db);
+    expect(() => expel(db)).toThrow(/audit_trail_actor_role_check/);
+    // Exactly what the World Hub sent: no requester.
+    expect(() =>
+      db.sql(
+        `INSERT INTO public.union_leave_requests(union_id, club_id, club_name) VALUES ('${UNION}','${CLUB}','Crossing')`
+      )
+    ).toThrow(/requester_user_id/);
+  });
+
+  it('let the approval of a leave take a club out of a raked week', () => {
+    const db = inside('refused');
+    rake(db, UNION, WEEK);
+    db.sql(`DELETE FROM public.union_clubs WHERE club_id = '${CLUB}'`);
+    expect(db.one(`SELECT union_id IS NULL FROM public.clubs WHERE id='${CLUB}'`)).toBe('t');
+  });
+
+  it('could not save a second refusal, and let an applicant approve himself', () => {
+    const db = world('refused');
+    people(db);
+    const refuse = () => {
+      apply(db);
+      db.sql(`UPDATE public.union_applications SET status = 'rejected' WHERE status = 'pending'`);
+    };
+    refuse();
+    expect(refuse).toThrow(/union_applications_union_id_club_id_status_key/);
+    const mine = world('refused');
+    people(mine);
+    apply(mine);
+    const asHost = `SET request.jwt.claims = '{"sub":"${HOST}","role":"authenticated"}'; SET ROLE authenticated;`;
+    mine.sql(
+      `GRANT USAGE ON SCHEMA public, auth TO authenticated; ${asHost} UPDATE public.union_applications SET status = 'approved';`
+    );
+    expect(state(mine, 'union_applications')).toBe('approved');
+  });
+});
+
+describe('one door in, one door out', () => {
+  it('admits a club whole, and tells each side once', () => {
+    const db = world('now');
+    people(db);
+    const total = chips(db);
+    const application = apply(db);
+    expect(() => apply(db)).toThrow(/union_applications_one_open/);
+    // A chip in the bank, so the first answer is no, and nothing has moved.
+    db.sql(`UPDATE public.clubs SET chip_treasury = 5 WHERE id = '${CLUB}'`);
+    const was = stranded(db);
+    const refused = admit(db, application);
+    expect(refused).toMatchObject({ success: false, error: 'still_holds_chips' });
+    expect(refused.message).toContain('Crossing Still Holds Chips And Cannot Join A Union Yet.');
+    expect(stranded(db)).toBe(was);
+    expect(state(db, 'union_applications')).toBe('pending');
+    expect(told(db)).toEqual(['applied:club', 'applied:union']);
+
+    db.sql(`UPDATE public.clubs SET chip_treasury = 0 WHERE id = '${CLUB}'`);
+    expect(admit(db, application)).toMatchObject({
+      success: true,
+      already_member: false,
+      tables_closed: 1,
+    });
+    expect(chips(db)).toBe(total);
+    expect(stranded(db)).toBe('0|0|0|0|0');
+    expect(
+      db.one(`SELECT union_id || '|' || club_commission_rate FROM public.clubs WHERE id='${CLUB}'`)
+    ).toBe(`${UNION}|0.8500`);
+    expect(state(db, 'union_applications')).toBe('approved');
+    expect(admit(db, application)).toMatchObject({ success: false, error: 'already_answered' });
+    expect(admit(db, null)).toMatchObject({ success: true, already_member: true });
+    expect(told(db)).toEqual(['applied:club', 'applied:union', 'joined:club', 'joined:union']);
+  });
+
+  it('refuses a raked week in words, and what the guards refuse changes nothing', () => {
+    const db = world('now');
+    people(db);
+    const application = apply(db);
+    rake(db, null, WEEK);
+    const raked = admit(db, application);
+    expect(raked.success).toBe(false);
+    expect(raked.message).toMatch(/taken rake of its own this week/i);
+    const running = world('now');
+    people(running);
+    running.sql(
+      `INSERT INTO public.tournament_players(tournament_id, user_id, club_id, status) VALUES ('${EVENT}','${PLAYER}','${CLUB}','registered');`
+    );
+    const open = apply(running);
+    const was = stranded(running);
+    const no = admit(running, open);
+    expect(no).toMatchObject({ success: false, error: 'refused' });
+    expect(no.message).toMatch(/tournaments with players.*Nothing Was Changed/);
+    expect(stranded(running)).toBe(was);
+    expect(state(running, 'union_applications')).toBe('pending');
+  });
+
+  it('lets a refused club, and one that left, ask again', () => {
+    const db = world('now');
+    people(db);
+    for (const note of ['first', 'second']) {
+      apply(db);
+      db.sql(
+        `UPDATE public.union_applications SET status = 'rejected', review_note = '${note}' WHERE status = 'pending'`
+      );
+    }
+    expect(
+      db.one(
+        `SELECT count(*) FROM public.notifications WHERE data->>'event'='refused' AND message LIKE '%Reason: second'`
+      )
+    ).toBe('2');
+    expect(admit(db, apply(db)).success).toBe(true);
+    db.sql(`INSERT INTO public.union_accounting_runs(union_id, period_start, period_end, status)
+      SELECT '${UNION}', s, public.fn_union_week_start(s + interval '8 days'), 'complete'
+        FROM public.fn_union_week_start(now() - interval '14 days') s`);
+    expect(answer(db, askToLeave(db), true).success).toBe(true);
+    // The Spins pool it joined with is in its bank, and leaves that before it joins again.
+    db.sql(`UPDATE public.clubs SET chip_treasury = 0 WHERE id = '${CLUB}'`);
+    expect(admit(db, apply(db)).success).toBe(true);
+    expect(state(db, 'union_applications')).toBe('approved approved rejected rejected');
+  });
+
+  it('ends what a club asked of any other union when it joins one', () => {
+    const db = world('now');
+    people(db);
+    const other = id(12);
+    db.sql(`INSERT INTO public.clubs(id, name, owner_id, is_union, asset, chip_treasury) VALUES ('${other}','Other House','${OTHER}',true,'chips',0);
+      INSERT INTO public.unions(id, name, owner_id) VALUES ('${other}','Other','${OTHER}');`);
+    apply(db, other);
+    expect(admit(db, apply(db)).success).toBe(true);
+    expect(state(db, 'union_applications')).toBe('approved withdrawn');
+  });
+
+  it('gives every way out the same answer, and a refused leave stays open', () => {
+    const db = inside('now');
+    people(db);
+    rake(db, UNION, WEEK);
+    const request = askToLeave(db);
+    expect(() => askToLeave(db)).toThrow(/union_leave_requests_one_open/);
+    const ways = [answer(db, request, true), release(db, true), expel(db, true) as Answer];
+    for (const way of ways) {
+      expect(way).toMatchObject({ success: false, error: 'club_week_open' });
+      expect(way.message).toBe(ways[0].message);
+      expect(way.message).toContain('Its Players Have Paid Rake In The Union This Week.');
+    }
+    expect(state(db, 'union_leave_requests')).toBe('pending');
+    expect(db.one(`SELECT union_id FROM public.clubs WHERE id='${CLUB}'`)).toBe(UNION);
+    expect(told(db)).toEqual(['leave_asked:club', 'leave_asked:union']);
+  });
+
+  it('lets a club that asked go with its agents credit, and a removed one only by Force', () => {
+    const asked = inside('now');
+    people(asked);
+    asked.sql(`UPDATE public.agents SET credit_used = 75 WHERE club_id='${CLUB}'`);
+    const total = chips(asked);
+    const request = askToLeave(asked);
+    expect(answer(asked, request, true)).toMatchObject({ success: true });
+    expect(answer(asked, request, true)).toMatchObject({ error: 'already_answered' });
+    expect(chips(asked)).toBe(total);
+    expect(state(asked, 'union_leave_requests')).toBe('approved');
+    expect(asked.one(`SELECT club_commission_rate FROM public.clubs WHERE id='${CLUB}'`)).toBe(
+      '0.9000'
+    );
+    expect(
+      asked.one(
+        `SELECT action || '|' || actor_role FROM public.audit_trail WHERE actor_id='${OWNER}' AND target_id='${CLUB}'`
+      )
+    ).toBe('club_leaves_union|union_admin');
+    expect(told(asked)).toEqual([
+      'leave_asked:club',
+      'leave_asked:union',
+      'left:club',
+      'left:union',
+    ]);
+
+    const removed = inside('now');
+    people(removed);
+    removed.sql(`UPDATE public.agents SET credit_used = 75 WHERE club_id='${CLUB}'`);
+    const open = askToLeave(removed);
+    const first = release(removed);
+    expect(first).toMatchObject({ success: false, error: 'club_not_quiet' });
+    expect(first.message).toContain('Its Agents Still Owe 75.00 Chips Of Credit');
+    expect(release(removed, true).success).toBe(true);
+    // However it went, its own request has its answer.
+    expect(answer(removed, open, true)).toMatchObject({ error: 'already_answered' });
+    expect(release(removed)).toMatchObject({ error: 'club_not_in_union' });
+  });
+
+  it('says no to a leave with a reason, once', () => {
+    const db = inside('now');
+    people(db);
+    const request = askToLeave(db);
+    expect(answer(db, request, false, `'After The Series'`)).toMatchObject({ success: true });
+    expect(state(db, 'union_leave_requests')).toBe('denied');
+    expect(
+      db.one(
+        `SELECT message FROM public.notifications WHERE data->>'event'='leave_refused' AND user_id='${HOST}'`
+      )
+    ).toBe('Crossing Is Still In The Union. Reason: After The Series');
+    expect(answer(db, request, false)).toMatchObject({ error: 'already_answered' });
+    expect(askToLeave(db)).toBeTruthy();
+  });
+
+  it('is written by the server alone, and never writes to a certification account', () => {
+    const db = world('now');
+    people(db);
+    db.sql(`GRANT USAGE ON SCHEMA public, auth TO authenticated`);
+    const asHost = `SET request.jwt.claims = '{"sub":"${HOST}","role":"authenticated"}'; SET ROLE authenticated;`;
+    for (const statement of [
+      `INSERT INTO public.union_applications(union_id, club_id, applicant_user_id, club_name, status) VALUES ('${UNION}','${CLUB}','${HOST}','Crossing','approved')`,
+      `UPDATE public.union_applications SET status = 'approved'`,
+      `UPDATE public.union_leave_requests SET status = 'approved'`,
+      `SELECT public.fn_union_release_club('${UNION}','${CLUB}','${HOST}')`,
+      `SELECT public.fn_union_admit_club('${UNION}','${CLUB}',1,'${HOST}')`,
+      `SELECT public.fn_union_decide_leave('${id(99)}',true,'${HOST}')`,
+    ])
+      expect(() => db.sql(`${asHost} ${statement};`), statement).toThrow(/permission denied/);
+    db.sql(`UPDATE auth.users SET email = 'cert@example.invalid' WHERE id = '${HOST}'`);
+    apply(db);
+    expect(told(db)).toEqual([]);
   });
 });
