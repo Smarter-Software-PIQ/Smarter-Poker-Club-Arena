@@ -606,7 +606,8 @@ import { type HandRecord } from '../components/table/HandHistoryPanel';
 // [MIGRATION] timeBankEngine removed — server-authoritative (Step 5). Time bank via GameServerAPI + DB.
 import { usePlayerStats } from '../hooks/usePlayerStats';
 import { useMaintenanceBreak } from '../hooks/useMaintenanceBreak';
-import { platformFrozenMessage } from '../utils/platformFrozen';
+import { PLATFORM_FROZEN_MESSAGE, platformFrozenMessage } from '../utils/platformFrozen';
+import { withFreezeTime } from '../hooks/useEntryFreeze';
 import {
   MaintenanceBreakScreen,
   MaintenanceBreakLine,
@@ -14257,7 +14258,7 @@ function LiveTablePage({
           if (frozenRebuy) {
             // Maintenance break refusal (2026-10-16): name the break. The
             // retry key is kept; a repeat after the break runs fresh.
-            toast?.error(frozenRebuy);
+            toast?.warning(await withFreezeTime(frozenRebuy));
           } else if (/BUYIN_BELOW_MINIMUM|Insufficient.*chips/i.test(failure.message || '')) {
             toast?.error(failure.message.replace(/^BUYIN_BELOW_MINIMUM:\s*/, ''));
           } else if (failure.message?.includes('FetchError') || !navigator.onLine) {
@@ -28333,7 +28334,7 @@ function LiveTablePage({
              row trigger. */
           const frozenMsg = platformFrozenMessage(error ?? res);
           if (frozenMsg) {
-            toast?.info?.(frozenMsg, { vital: true });
+            toast?.info?.(await withFreezeTime(frozenMsg), { vital: true });
             return;
           }
           /* The database's entry guard refused a seat held for an invited
@@ -33087,8 +33088,10 @@ function LiveTablePage({
       if (frozenRebuy) {
         rebuyPurchasePendingRef.current = false;
         setRebuyUnconfirmed(false);
-        setRebuyRefusal(frozenRebuy);
-        toast?.error(frozenRebuy);
+        const reopens = await withFreezeTime(frozenRebuy);
+        if (!isCurrentPurchase()) return;
+        setRebuyRefusal(reopens);
+        toast?.warning(reopens);
         return;
       }
       // Definitive database business refusal (e.g. rebuy_period_closed,
@@ -38622,7 +38625,10 @@ function LiveTablePage({
                 handleOpenWaitlist();
                 return false;
               }
-              toast.error(message);
+              /* The buy-in sheet answers a maintenance refusal itself, with a
+                 countdown to the reopening. A red "Try Again In A Few Minutes"
+                 on top of it named no time (2026-12-31). */
+              if (message !== PLATFORM_FROZEN_MESSAGE) toast.error(message);
               if (cashBuyInSeatConflictText(outcome.error)) {
                 // A proven seat collision moved no chips. Release only this
                 // failed selection, and refresh the authoritative roster.
