@@ -147,27 +147,25 @@ $n4$),
   END IF;
 END $patch$;
 
--- fn_sp_daily_metrics_compute is not called: it reads a whole day of the ledger and would not fit this
--- file's budget. Its changed sections run in the law test, and the install compares its whole text.
--- @probe-for: smarter_private.sp_counted_club_ids, public.fn_ca_promo_daily_digest
+-- Neither daily report is called: each reads a whole day and would not fit this file's budget. Their
+-- changed sections run in the law test, and the install compares the whole text of both.
+-- @probe-exempt: public.fn_sp_daily_metrics_compute reads a whole day of the ledger; exact post-image compared above, changed sections run on PostgreSQL in the law test
+-- @probe-exempt: public.fn_ca_promo_daily_digest reads a whole day of promo chips; exact post-image compared above, changed sections run on PostgreSQL in the law test
+-- @probe-for: smarter_private.sp_counted_club_ids
 DO $probe$
-DECLARE v_ids uuid[]; v_digest jsonb; v_day date := (now() AT TIME ZONE 'America/Chicago')::date - 1;
+DECLARE v_ids uuid[];
 BEGIN
   v_ids := smarter_private.sp_counted_club_ids();
-  IF cardinality(v_ids) = 0 OR EXISTS (SELECT 1 FROM public.clubs c
-       WHERE c.id = ANY(v_ids) AND NOT coalesce(c.is_union, false)
-         AND coalesce(public.fn_ca_is_fixture_account(c.owner_id), false)) THEN
+  -- Every club is on exactly one side. A copy of the schema with no clubs in it passes with none.
+  IF v_ids IS NULL OR EXISTS (SELECT 1 FROM public.clubs c
+       WHERE NOT EXISTS (SELECT 1 FROM public.unions u WHERE u.id = c.id)
+         AND (c.id = ANY(v_ids)) = coalesce(public.fn_ca_is_fixture_account(c.owner_id), false)) THEN
     RAISE EXCEPTION 'DAILY_TEST_CLUBS: the counted clubs are not the real ones';
   END IF;
-  v_digest := public.fn_ca_promo_daily_digest(v_day);
-  IF jsonb_typeof(v_digest -> 'clubs') IS DISTINCT FROM 'array' OR EXISTS (
-       SELECT 1 FROM jsonb_array_elements(v_digest -> 'clubs') x
-        WHERE (x ->> 'club_id')::uuid <> ALL (v_ids)) THEN
-    RAISE EXCEPTION 'DAILY_TEST_CLUBS: the promo figures still name a club that is not counted';
+  -- The stuck-Horse figure and its run rule (20261215) are still in the text.
+  IF position('max_degraded_run' IN pg_get_functiondef('public.fn_sp_daily_metrics_compute(date)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'DAILY_TEST_CLUBS: the stuck Horse measurement was lost';
   END IF;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
 COMMIT;
