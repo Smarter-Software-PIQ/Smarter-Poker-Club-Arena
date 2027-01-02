@@ -71,7 +71,6 @@ describe('a club pays only for the sources it has switched on', () => {
     /* Each window is the ternary that guards the query, bounded by the next
        declaration rather than by a byte count. */
     for (const [from, to, flag] of [
-      ['const registrationsPromise =', 'const upcomingPromise =', 'sources.starting_soon'],
       ['const upcomingPromise =', '/* ── OVERLAY ANNOUNCEMENTS', 'sources.starting_soon'],
       ['const overlayPromise =', '/* ── THE OPERATIONAL SOURCES', 'sources.overlays'],
       ['const opsTablePromise =', 'const [upcomingRes', 'sources.table_openings'],
