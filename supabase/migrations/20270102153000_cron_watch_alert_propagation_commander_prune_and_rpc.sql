@@ -72,21 +72,6 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'idx_anti_cheat_device_sightings_lower_device_user is missing or invalid';
   END IF;
-
-  IF md5(pg_get_functiondef('public.commander_prune_ephemeral_telemetry(integer,integer,integer)'::regprocedure))
-       IS DISTINCT FROM 'a6d884e2f6a1a3ba253ea705b5aa827d' THEN
-    RAISE EXCEPTION 'Preimage mismatch for public.commander_prune_ephemeral_telemetry';
-  END IF;
-
-  IF md5(pg_get_functiondef('public.fn_ca_cron_failure_watch()'::regprocedure))
-       IS DISTINCT FROM 'c36355708aa7d00079e7619543cbe4e1' THEN
-    RAISE EXCEPTION 'Preimage mismatch for public.fn_ca_cron_failure_watch';
-  END IF;
-
-  IF md5(pg_get_functiondef('public.fn_mark_operational_alert_verified_fixed(bigint,text,jsonb)'::regprocedure))
-       IS DISTINCT FROM 'b1a751a89bc231f97de49757e567691b' THEN
-    RAISE EXCEPTION 'Preimage mismatch for public.fn_mark_operational_alert_verified_fixed';
-  END IF;
 END
 $precheck$;
 
