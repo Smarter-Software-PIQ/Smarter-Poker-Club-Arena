@@ -1,0 +1,8 @@
+{
+  "branch": "claude/referral-check-stops-at-the-door",
+  "feature": "ca_record_device_sighting times out for inviters with many friends",
+  "holder": "sweep-0102-worldhub",
+  "claimedAt": "2027-01-02T15:21:30.947Z",
+  "renewedAt": "2027-01-02T15:21:30.947Z",
+  "expiresAt": "2027-01-02T19:21:30.947Z"
+}
