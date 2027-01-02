@@ -254,6 +254,9 @@ it('what later migrations make of the route is what every test below runs', () =
     const now = carriedPast('20261231203636', name, installed);
     if (now !== installed) db.sql(`${now};`);
   }
+  // A name mapped later has had its silent day too. How a day runs is the test of BrandNewAlert.
+  db.sql(`INSERT INTO smarter_private.ca_owner_alert_trials (source, alertname, kind, graduated_at)
+    SELECT a.source, a.alertname, a.kind, now() FROM smarter_private.ca_owner_page_alerts() a ON CONFLICT DO NOTHING;`);
 });
 
 it('another frozen tournament pages at once, however many pages there were today', () => {
@@ -414,6 +417,45 @@ it('alerts about the whole floor share one subject, and hold no game', () => {
   expect(sent()).toBe(start + 1);
   stopped(601);
   expect(sent()).toBe(start + 2);
+});
+
+it('one restart is called one restart, and a number is the one the detector sent', () => {
+  // The list that keeps these bells off the phone, by title.
+  const MIGRATION_OF_THE_TITLES = migration('_a_restart_is_named_for_what_happened.sql').match(
+    /\$n3\$(.*?)\$n3\$/s
+  )![1];
+  const headline = (name: string, payload: object, source = 'alertmanager') => {
+    fresh();
+    const before = sent();
+    fire(source, name, payload);
+    expect(sent()).toBe(before + 1);
+    expect(MIGRATION_OF_THE_TITLES).toContain(
+      `'${db.one('SELECT title FROM public.notifications ORDER BY created_at DESC LIMIT 1')}',`
+    );
+    return last().split('\n')[0];
+  };
+  const restarted = (restarts?: string) =>
+    headline('EngineRestartedOutsideTheBreak', {
+      alert: { annotations: { summary: 'The engine restarted', ...(restarts && { restarts }) } },
+    });
+  expect(restarted()).toBe('THE ENGINE RESTARTED');
+  for (const odd of ['1', '0', 'many', '1.5']) expect(restarted(odd)).toBe('THE ENGINE RESTARTED');
+  expect(restarted('3')).toBe('THE ENGINE RESTARTED 3 TIMES');
+  const storm = (summary: string) =>
+    headline('ClubArenaEngineKillStorm', { original_event: { summary } }, 'engine-alerts-backfill');
+  expect(storm('63 engine kills in 15min on 63 tables across 9 tournaments')).toBe(
+    '63 TABLE RESTARTS IN 15 MINUTES'
+  );
+  expect(storm('Kills are high')).toBe('TABLES KEEP RESTARTING');
+  expect(headline('TablesAreReloadingThemselves', { summary: 'x' })).toBe(
+    'TABLES ARE RELOADING THEMSELVES'
+  );
+  // The same limit as before: the kind is told once.
+  const told = sent();
+  fire('alertmanager', 'EngineRestartedOutsideTheBreak', {
+    alert: { annotations: { summary: 'The engine restarted', restarts: '2' } },
+  });
+  expect(sent()).toBe(told);
 });
 
 it('a late start is sent once until the 12 hour reminder, and another late event at once', () => {

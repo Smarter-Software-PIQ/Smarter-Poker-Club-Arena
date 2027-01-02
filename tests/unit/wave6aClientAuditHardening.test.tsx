@@ -892,7 +892,7 @@ describe('Wave 6A behavioral hardening', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(screen.getByText('50 / 100')).toBeTruthy();
+      expect(screen.getByText('50/100')).toBeTruthy();
 
       // At t=20s: bubble_burst updates paint.left to 2 remaining AND refreshes fieldUpdatedAt
       // WITHOUT touching rowUpdatedAt (which stays stamped at t=0).
@@ -913,8 +913,8 @@ describe('Wave 6A behavioral hardening', () => {
       fx.hudTournamentAnswer.mockReturnValueOnce(slowRow1.promise);
       fx.hudStandingsAnswer.mockReturnValueOnce(slowField1.promise);
       const second = render(<TournamentHUD tournamentId="tourney-hud-6a" />);
-      expect(screen.getByText('50 / 100')).toBeTruthy();
-      expect(screen.getByText('Left').nextElementSibling?.textContent).toBe('2');
+      expect(screen.getByText('50/100')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Players Left 2,|Of 2,/ })).toBeTruthy();
       second.unmount();
 
       // At t=35s (>30s since rowUpdatedAt=0, <30s since fieldUpdatedAt=20s):

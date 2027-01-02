@@ -9,7 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PUBLIC_PATHS, attachDiscoverFaq, resolveSeo, canonicalUrl } from '../src/lib/seo';
+import { PUBLIC_PATHS, resolveSeo, canonicalUrl } from '../src/lib/seo';
+import { attachDiscoverFaq } from '../src/seo/faqSchema';
 import { PUBLIC_PAGES } from '../src/seo/publicPages';
 import { PUBLIC_PAGE_META } from '../src/seo/publicPageMeta';
 

@@ -145,8 +145,11 @@ describe('index.html', () => {
 
 describe('the Help Center FAQPage schema', () => {
   it('is built from the questions the page renders, and only those', async () => {
-    const { FAQ_ITEMS } = await import('../src/pages/helpContent');
-    const entry = resolveSeo('/help');
+    const { FAQ_ITEMS, withHelpFaqSchema } = await import('../src/pages/helpContent');
+    const seoSource = readFileSync(join(__dirname, '..', 'src/lib/seo.ts'), 'utf8');
+    expect(seoSource).not.toMatch(/from ['"]\.\.\/pages\/helpContent['"]/);
+    expect(seoSource).not.toContain('FAQPage');
+    const entry = withHelpFaqSchema(resolveSeo('/help'), FAQ_ITEMS);
     const graph = Array.isArray(entry.jsonLd) ? entry.jsonLd : [entry.jsonLd];
     const faq = graph.find((n) => n && (n as { '@type'?: string })['@type'] === 'FAQPage') as
       | { mainEntity: Array<{ name: string; acceptedAnswer: { text: string } }> }
@@ -154,6 +157,11 @@ describe('the Help Center FAQPage schema', () => {
     expect(faq).toBeDefined();
     expect(faq!.mainEntity.map((q) => q.name)).toEqual(FAQ_ITEMS.map((i) => i.question));
     expect(faq!.mainEntity.every((q) => q.acceptedAnswer.text.length > 20)).toBe(true);
+    const prerender = readFileSync(join(__dirname, '..', 'src/prerender/entry-server.tsx'), 'utf8');
+    expect(prerender).toContain('withHelpFaqSchema(resolveSeo(path))');
+    const routeSeo = readFileSync(join(__dirname, '..', 'src/components/seo/RouteSeo.tsx'), 'utf8');
+    expect(routeSeo).toContain("import('../../pages/helpContent')");
+    expect(routeSeo).toContain('withHelpFaqSchema');
   });
 
   it('gives each public page the title its component sets, so the title never changes after hydration', () => {

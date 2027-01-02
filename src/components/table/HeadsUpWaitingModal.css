@@ -15,10 +15,10 @@
   overflow-y: auto;
 }
 
+/* Centred by the shell's own margins: `align-items: center` put the top of a popup
+   taller than the screen, its close key included, where no scroll could reach. */
 .hu-waiting-dialog[open] {
   display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* Mandatory scroll containment so modal gestures never chain to the felt. */
@@ -34,6 +34,7 @@
 
 .hu-waiting-dialog__shell {
   width: 100%;
+  margin: auto;
 }
 
 .hu-waiting-dialog__prompt {
@@ -111,6 +112,17 @@
 .hu-waiting-dialog__fallback {
   margin-top: 10px;
 }
+
+.hu-waiting-dialog__outcome {
+  margin: 8px 0 0;
+  color: #d8efff;
+  font:
+    600 0.82rem/1.4 Inter,
+    system-ui,
+    sans-serif;
+  text-align: center;
+}
+
 .hu-waiting-dialog__share-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -118,7 +130,7 @@
 }
 
 .hu-waiting-dialog__friends-section {
-  margin-top: 12px;
+  margin: 12px 0;
   display: flex;
   flex-direction: column;
   gap: 8px;

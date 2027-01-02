@@ -44,7 +44,12 @@ vi.mock('../../src/lib/supabase', () => ({
           name === 'ca_listed_profiles'
             ? Promise.resolve({ data: null, error: null })
             : mocks.query('origin'),
-        then: (resolve: any, reject: any) => mocks.query('siblings').then(resolve, reject),
+        // Invite Back asks who was in the game; it never looks for another seat.
+        then: (resolve: any, reject: any) =>
+          (name === 'tournament_players'
+            ? Promise.resolve({ data: [], error: null })
+            : mocks.query('siblings')
+          ).then(resolve, reject),
       };
       return query;
     },

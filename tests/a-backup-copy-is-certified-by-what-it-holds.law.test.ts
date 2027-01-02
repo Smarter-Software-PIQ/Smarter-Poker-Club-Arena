@@ -125,7 +125,7 @@ describe('a Backup copy is certified by the migrations it holds', () => {
     // stale check passes $main_sha (origin/main) so a newly merged+installed Club
     // Arena migration is NOT filtered out as foreign under the older soaking control.
     expect(run.run).toMatch(
-      /certified-digest \\\n.*--sha "\$SHA" \\\n\s+--control "\$digest_control"\); then/
+      /certified-digest \\\n.*--sha "\$SHA" \\\n\s+--control "\$digest_control" --with-engine\); then/
     );
     expect(run.run).toMatch(
       /--copy-evidence-sha "\$evidence_sha" \\\n\s+--control "\$judge_control" --sha "\$SHA" 2> o1-copy-reason\.txt/
@@ -138,8 +138,11 @@ describe('a Backup copy is certified by the migrations it holds', () => {
     expect(HELPER_SOURCE).toContain("Path(__file__).resolve().parent / 'control-sha'");
     const publish = step(certify, (s) => /Publish the verdict/.test(s.name));
     expect(publish.env.INSTALLED).toBe('${{ steps.certify.outputs.installed }}');
-    expect(publish.run).toContain('[[ "$INSTALLED" =~ ^[0-9a-f]{64}$ ]]');
-    expect(publish.run).toContain('installed migrations $INSTALLED');
+    // <installed set>+<engine set> (2027-01-01); the ending every reader matches is unchanged.
+    expect(publish.run).toContain('[[ "$INSTALLED" =~ ^([0-9a-f]{64})(\\+([0-9a-f]{32}))?$ ]]');
+    expect(publish.run).toContain(
+      'desc="Certified${BASH_REMATCH[3]:+; engine ${BASH_REMATCH[3]}}; installed migrations ${BASH_REMATCH[1]}"'
+    );
   });
 
   it('the cutover re-reads production after the window doors and before the engine lock', () => {

@@ -33,15 +33,14 @@ import {
   PUBLIC_PATHS,
   KINGS_PREVIEW_PATHS,
   KINGS_CLUB_IMAGE,
-  attachDiscoverFaq,
   registerDiscoverSeo,
-  registerHelpFaq,
   resolveSeo,
   type SeoEntry,
 } from '../lib/seo';
+import { attachDiscoverFaq } from '../seo/faqSchema';
 import { PUBLIC_PAGE_META } from '../seo/publicPageMeta';
 import { LANDING_FAQ } from '../seo/landingFaq';
-import { FAQ_ITEMS } from '../pages/helpContent';
+import { withHelpFaqSchema } from '../pages/helpContent';
 import PokerArenaLandingPage from '../pages/PokerArenaLandingPage';
 import HelpPrerender from './HelpPrerender';
 import LegalPrerender from './LegalPrerender';
@@ -54,7 +53,6 @@ import PublicDiscoverPage from '../pages/PublicDiscoverPage';
 import { DISCOVERABLE_APP_PATHS, publicPageFor } from '../seo/publicPages';
 
 registerDiscoverSeo(PUBLIC_PAGE_META);
-registerHelpFaq(FAQ_ITEMS);
 
 const PAGES: Record<string, () => React.JSX.Element> = {
   '/': () => <PokerArenaLandingPage />,
@@ -158,7 +156,7 @@ export function renderPublicPage(path: string): PrerenderedPage {
       </ConsoleSkinProvider>
     </StrictMode>
   );
-  let seo = resolveSeo(path);
+  let seo = withHelpFaqSchema(resolveSeo(path));
   if (path === '/') seo = attachDiscoverFaq(seo, LANDING_FAQ);
   const page = publicPageFor(path);
   if (page) seo = attachDiscoverFaq(seo, page.faqs);

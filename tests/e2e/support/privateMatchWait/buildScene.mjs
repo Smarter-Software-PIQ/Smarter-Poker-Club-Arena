@@ -3,6 +3,9 @@
  * tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts, swapping only
  * src/lib/supabase.ts and src/hooks/useAuthUser.ts, with every stylesheet the
  * page imports in the app's cascade order. Same method as tableSurfaces.
+ *
+ * buildOfflineScene bundles any other fixture the same way: the fixture's folder holds its own
+ * supabaseStub.ts and authStub.ts (tests/e2e/support/lobbyInvite).
  */
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
@@ -11,14 +14,15 @@ import { fileURLToPath } from 'node:url';
 import { GLOBAL_SHEETS } from '../tableSurfaces/buildTableSurfaces.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const swaps = [
-  [/[\\/]src[\\/]lib[\\/]supabase(\.ts)?$/, resolve(HERE, 'supabaseStub.ts')],
-  [/[\\/]src[\\/]hooks[\\/]useAuthUser(\.ts)?$/, resolve(HERE, 'authStub.ts')],
-];
+export const buildPrivateMatchScene = (root) => buildOfflineScene(root, HERE);
 
-export async function buildPrivateMatchScene(root) {
+export async function buildOfflineScene(root, here) {
+  const swaps = [
+    [/[\\/]src[\\/]lib[\\/]supabase(\.ts)?$/, resolve(here, 'supabaseStub.ts')],
+    [/[\\/]src[\\/]hooks[\\/]useAuthUser(\.ts)?$/, resolve(here, 'authStub.ts')],
+  ];
   const built = await build({
-    entryPoints: [resolve(HERE, 'fixture.tsx')],
+    entryPoints: [resolve(here, 'fixture.tsx')],
     absWorkingDir: root,
     bundle: true,
     write: false,
@@ -43,7 +47,7 @@ export async function buildPrivateMatchScene(root) {
               'export default class { postMessage() {} terminate() {} addEventListener() {} removeEventListener() {} }',
           }));
           b.onResolve({ filter: /(supabase|useAuthUser)$/ }, (args) => {
-            if (args.importer.startsWith(HERE)) return undefined;
+            if (args.importer.startsWith(here)) return undefined;
             const full = args.path.startsWith('@/')
               ? resolve(root, 'src', args.path.slice(2))
               : resolve(args.resolveDir, args.path);

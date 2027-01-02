@@ -255,6 +255,32 @@ async function setDocumentHidden(value: boolean) {
 }
 
 const hudBar = () => document.querySelector('.tournament-hud-bar');
+/** A figure on the bar, by the label printed with it (2027-01-01: One Ladder). */
+const onBar = (label: string) =>
+  [...document.querySelectorAll('.tournament-dock__label')]
+    .find((el) => el.textContent?.trim() === label)
+    ?.parentElement?.querySelector('.tournament-dock__value')?.textContent;
+/** Level or Break, printed under the clock. */
+const underClock = () =>
+  document.querySelector('.tournament-dock__seg--clock .tournament-dock__label')?.textContent;
+/** "4th Of 18" -> "4"; undefined when the bar has no rank to give. */
+const barRank = () => onBar('Your Rank')?.match(/^\d+/)?.[0];
+/** Players left, from "4th Of 18" or from the Players Left key. */
+const barLeft = () => onBar('Your Rank')?.match(/Of ([\d,]+)$/)?.[1] ?? onBar('Players Left');
+/** Open the pop-up from the Prize Pool key and wait for its chunk. */
+const openSheet = async () => {
+  const key = [...document.querySelectorAll<HTMLElement>('.tournament-dock__key')].at(-1)!;
+  await act(async () => {
+    fireEvent.click(key);
+    await import('../../src/components/tournament/TournamentLadderSheet');
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+const fact = (label: string) =>
+  [...document.querySelectorAll('.tournament-ladder__facts dt')].find(
+    (el) => el.textContent === label
+  )?.nextElementSibling?.textContent;
+const notice = () => document.querySelector('.tournament-ladder__notice')?.textContent ?? '';
 const reportsFrom = (context: string) =>
   fx.reportError.mock.calls.filter((call) => call[1] === context).length;
 
@@ -309,39 +335,38 @@ describe('the tournament dock shows actual paid finishing places', () => {
         })
       );
     const { rerender } = await mount({ playersRemaining: 3 });
-    expect(hudBar()).toHaveTextContent('Min Cash 300');
-    expect(hudBar()).not.toHaveTextContent('Current Payout');
+    await openSheet();
+    expect(notice()).toContain('Min Cash 300');
+    expect(notice()).not.toContain('Current Payout');
     rerender(<TournamentHUD tournamentId="t1" playersRemaining={2} />);
-    expect(hudBar()).toHaveTextContent('Current Payout 300');
+    expect(notice()).toContain('Current Payout 300');
     rerender(<TournamentHUD tournamentId="t1" playersRemaining={1} />);
-    expect(hudBar()).toHaveTextContent('Current Payout 700');
+    expect(notice()).toContain('Current Payout 700');
   });
 
-  it('places the event-specific paid count between Left and Avg and refreshes from the event row', async () => {
+  it('prints the event-specific paid count in the pop-up and refreshes it from the event row', async () => {
     fx.tournamentAnswer = () =>
       ok(running({ prize_pool_finalized: true, payout_structure: JSON.stringify(payouts(11)) }));
     await mount({ playersRemaining: 13, averageStack: 143333 });
-    expect(screen.getByText('143K')).toHaveClass('tournament-dock__fit-text');
-    const value = () =>
-      screen.getByText('Paid').parentElement?.querySelector('.tournament-dock__value')?.textContent;
-    expect(value()).toBe('11');
-    const labels = [...document.querySelectorAll('.tournament-dock__label')].map(
-      (el) => el.textContent
-    );
-    expect(labels.slice(-3)).toEqual(['Left', 'Paid', 'Avg']);
+    expect(onBar('Avg Stack')).toBe('143,333');
+    await openSheet();
+    expect(fact('Places Paid')).toBe('11');
+    expect(
+      [...document.querySelectorAll('.tournament-ladder__facts dt')].map((el) => el.textContent)
+    ).toEqual(['Prize Pool', 'Places Paid', 'Players Left', 'Avg Stack']);
     fx.tournamentAnswer = () =>
       ok(running({ prize_pool_finalized: true, payout_structure: payouts(3) }));
     await broadcast('late_reg_closed');
-    expect(value()).toBe('3');
+    expect(fact('Places Paid')).toBe('3');
   });
   it.each([
-    [{ averageStack: 999 }, '999'],
-    [{ averageStack: 113000 }, '113K'],
-    [{ averageStack: 1123456 }, '1.1M'],
-    [{ averageStack: 1123456, spinPrizePool: 113000 }, '113,000'],
-  ] as const)('formats only the average compactly: %j', async (props, expected) => {
+    [{ averageStack: 999 }, 'Avg Stack', '999'],
+    [{ averageStack: 113000 }, 'Avg Stack', '113,000'],
+    [{ averageStack: 1123456 }, 'Avg Stack', '1.1M'],
+    [{ averageStack: 1123456, spinPrizePool: 113000 }, 'Prize Pool', '113,000'],
+  ] as const)('shortens only an average past a million: %j', async (props, label, expected) => {
     await mount(props);
-    expect(screen.getByText(expected)).toHaveClass('tournament-dock__fit-text');
+    expect(onBar(label)).toBe(expected);
   });
 
   it.each([null, [], 'invalid', [{ place: 1, percentage: 0 }]])(
@@ -360,14 +385,14 @@ describe('a failed read is a real failure, and the bar survives it', () => {
   it('keeps the last confirmed row on screen when a read errors', async () => {
     await mount();
     expect(hudBar()).toBeTruthy();
-    expect(screen.getByText('25 / 50')).toBeTruthy();
+    expect(screen.getByText('25/50')).toBeTruthy();
 
     fx.tournamentAnswer = () => failed();
     await broadcast('late_reg_closed');
     expect(fx.tournamentReads).toHaveLength(2);
 
     expect(hudBar(), 'a transient error must not take the bar away').toBeTruthy();
-    expect(screen.getByText('25 / 50')).toBeTruthy();
+    expect(screen.getByText('25/50')).toBeTruthy();
     // The HUD asked for the error (throwOnError), so the service did not
     // swallow it into a null and file its own report.
     expect(reportsFrom('TournamentService.Error_fetching_tournament')).toBe(0);
@@ -379,7 +404,7 @@ describe('a failed read is a real failure, and the bar survives it', () => {
     fx.tournamentAnswer = () => ok(null);
     await broadcast('late_reg_closed');
     expect(hudBar()).toBeTruthy();
-    expect(screen.getByText('25 / 50')).toBeTruthy();
+    expect(screen.getByText('25/50')).toBeTruthy();
     expect(reportsFrom('TournamentHUD.load')).toBe(1);
   });
 
@@ -483,8 +508,8 @@ describe('an answer for another tournament or account is never drawn', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(hudBar()).toBeTruthy();
-    expect(screen.getByText('50 / 100')).toBeTruthy();
-    expect(screen.queryByText('150 / 300')).toBeNull();
+    expect(screen.getByText('50/100')).toBeTruthy();
+    expect(screen.queryByText('150/300')).toBeNull();
   });
 
   it("drops a late field read after the account switches, so one player's rank is never another's", async () => {
@@ -512,14 +537,13 @@ describe('an answer for another tournament or account is never drawn', () => {
       gates.get('alice')!.resolve({ data: field, error: null });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.queryByText('Rank'), "alice's answer must not paint bob's bar").toBeNull();
+    expect(onBar('Your Rank'), "alice's answer must not paint bob's bar").toBeUndefined();
 
     await act(async () => {
       gates.get('bob')!.resolve({ data: field, error: null });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText('Rank')).toBeTruthy();
-    expect(screen.getByText('3')).toBeTruthy();
+    expect(barRank()).toBe('3');
   });
 });
 
@@ -617,7 +641,7 @@ describe('catch-up reads happen where a broadcast could have been missed', () =>
       ok(running({ current_level: 1, level_started_at: iso(Date.now()) }));
     await broadcast('level_up', { level: 1, smallBlind: 50, bigBlind: 100, ante: 0 });
     expect(fx.tournamentReads).toHaveLength(2);
-    expect(screen.getByText('50 / 100')).toBeTruthy();
+    expect(screen.getByText('50/100')).toBeTruthy();
     await advance(150_000);
     expect(fx.tournamentReads).toHaveLength(2);
   });
@@ -635,7 +659,7 @@ describe('catch-up reads happen where a broadcast could have been missed', () =>
     fx.tournamentAnswer = () => ok(running({ current_level: 4 }));
     await broadcast('level_up', { level: 4 });
     expect(fx.tournamentReads).toHaveLength(2);
-    expect(screen.getByText('150 / 300')).toBeTruthy();
+    expect(screen.getByText('150/300')).toBeTruthy();
 
     // The table socket delivers the next level first; the broadcast after it is free.
     fx.tournamentAnswer = () => ok(running({ current_level: 5 }));
@@ -684,14 +708,14 @@ describe('eliminations move the field, not the row', () => {
       return gate.promise;
     };
     await mount();
-    expect(screen.getByText('20')).toBeTruthy();
+    expect(barLeft()).toBe('20');
 
     await broadcast('player_eliminated', { userId: 'u-1', position: 19 });
     await advance(FIELD_READ_DELAY_MS);
     expect(fx.playerReads).toHaveLength(2); // in flight, begun before the bubble
 
     await broadcast('bubble_burst', { playersRemaining: 17 });
-    expect(screen.getByText('17')).toBeTruthy();
+    expect(barLeft()).toBe('17');
     expect(fx.tournamentReads).toHaveLength(1);
 
     // The read that began before the bubble answers 19; the bubble is newer.
@@ -699,15 +723,14 @@ describe('eliminations move the field, not the row', () => {
       gate.resolve({ data: new Array(19).fill({ user_id: 'x', chips: 100 }), error: null });
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText('17')).toBeTruthy();
+    expect(barLeft()).toBe('17');
   });
 });
 
 describe('players left is the recorded field (Nightly 35K, 2026-12-22)', () => {
   const bubbleState = () =>
     document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state') ?? null;
-  const left = () =>
-    screen.getByText('Left').parentElement?.querySelector('.tournament-dock__value')?.textContent;
+  const left = barLeft;
   const frame = (playersRemaining: number, playersRecorded?: boolean) => ({
     tournamentId: 't1',
     playersRemaining,
@@ -847,7 +870,7 @@ describe('a finished event retires every listener', () => {
     fx.tournamentAnswer = () => ok(running());
     await advance(25_000);
     expect(fx.tournamentReads).toHaveLength(2);
-    expect(screen.getByText('Next')).toBeTruthy();
+    expect(underClock()).toMatch(/^Level \d+$/);
     expect(screen.queryByText('--:--')).toBeNull();
   });
 
@@ -927,10 +950,8 @@ describe('a real break shows its own countdown', () => {
         })
       );
     await mount();
-    expect(screen.getByText('Break')).toBeTruthy();
-    expect(screen.getByText('Resumes')).toBeTruthy();
+    expect(underClock()).toBe('Break');
     expect(screen.getByText('3:00')).toBeTruthy();
-    expect(screen.queryByText('Next')).toBeNull();
     await advance(60_000);
     expect(screen.getByText('2:00')).toBeTruthy();
   });
@@ -958,7 +979,7 @@ describe('a real break shows its own countdown', () => {
       gate.resolve(ok(running()));
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText('Resumes'), 'the older answer must not end the break').toBeTruthy();
+    expect(underClock(), 'the older answer must not end the break').toBe('Break');
     expect(screen.getByText('4:00')).toBeTruthy();
   });
 
@@ -969,7 +990,7 @@ describe('a real break shows its own countdown', () => {
     fx.tournamentAnswer = () => ok(running({ level_started_at: iso(Date.now() - 100_000) }));
     await broadcast('break_ended', { level: 0 });
     expect(fx.tournamentReads).toHaveLength(2);
-    expect(screen.getByText('Next')).toBeTruthy();
+    expect(underClock()).toMatch(/^Level \d+$/);
     expect(screen.getByText('8:20')).toBeTruthy();
   });
 
@@ -994,7 +1015,7 @@ describe('a real break shows its own countdown', () => {
     // The next read shows the released level, and the clock is the level's again.
     fx.tournamentAnswer = () => ok(running({ level_started_at: iso(Date.now() - 60_000) }));
     await emit('TOURNAMENT_UPDATED', { tournamentId: 't1', status: 'late_reg_closed' });
-    expect(screen.getByText('Next')).toBeTruthy();
+    expect(underClock()).toMatch(/^Level \d+$/);
     expect(screen.getByText('9:00')).toBeTruthy();
   });
 
@@ -1009,8 +1030,8 @@ describe('a real break shows its own countdown', () => {
         })
       );
     await mount();
-    expect(screen.queryByText('Break')).toBeNull();
-    expect(screen.getByText('Next')).toBeTruthy();
+    expect(underClock()).not.toBe('Break');
+    expect(underClock()).toMatch(/^Level \d+$/);
   });
 
   it('shows the add-on break at the end of the persisted add-on window', async () => {
@@ -1025,7 +1046,7 @@ describe('a real break shows its own countdown', () => {
       );
     await mount();
     expect(screen.getByText('Add-On Period')).toBeTruthy();
-    expect(screen.getByText('Break')).toBeTruthy();
+    expect(underClock()).toBe('Break');
     expect(screen.getByText('0:45')).toBeTruthy();
   });
 });
@@ -1058,20 +1079,23 @@ describe('late registration and the add-on window', () => {
   it('shows late registration while the entry window is open', async () => {
     fx.tournamentAnswer = () => ok(running({ late_reg_levels: 3 }));
     await mount();
-    expect(screen.getByText('Late Reg Through Level 3')).toBeTruthy();
+    await openSheet();
+    expect(notice()).toContain('Late Reg Through Level 3');
   });
 
   it('shows nothing once the prize pool is finalized', async () => {
     fx.tournamentAnswer = () => ok(running({ late_reg_levels: 3, prize_pool_finalized: true }));
     await mount();
-    expect(screen.queryByText(/Late Reg/)).toBeNull();
+    await openSheet();
+    expect(notice()).not.toContain('Late Reg');
   });
 
   it('counts down a minutes window on the engine clock', async () => {
     fx.tournamentAnswer = () =>
       ok(running({ late_reg_mins: 30, started_at: iso(Date.now() - 600_000) }));
     await mount();
-    expect(screen.getByText('Late Reg Closes In 20:00')).toBeTruthy();
+    await openSheet();
+    expect(notice()).toContain('Late Reg Closes In 20:00');
   });
 
   it('does not call a level after the entry window an add-on period', async () => {
@@ -1086,7 +1110,8 @@ describe('late registration and the add-on window', () => {
 it('shows actual manager hand-for-hand state in the mounted table HUD without replacing rebuy timing', async () => {
   fx.tournamentAnswer = () => ok(running({ late_reg_levels: 1, rebuy_cost: 1 }));
   await mount();
-  expect(screen.getByText('Last Rebuy Level')).toBeTruthy();
+  await openSheet();
+  expect(notice()).toContain('Last Rebuy Level');
   act(() => {
     for (const listener of fx.presentation)
       listener({
@@ -1094,7 +1119,9 @@ it('shows actual manager hand-for-hand state in the mounted table HUD without re
         payload: { handForHand: true },
       });
   });
-  expect(screen.getByText('Hand For Hand · Last Rebuy Level')).toBeTruthy();
+  expect(notice()).toContain('Hand For Hand · Last Rebuy Level');
+  // It cannot wait for the pop-up, so the bar says it too.
+  expect(document.querySelector('.tournament-dock__notice')?.textContent).toBe('Hand For Hand');
   act(() => {
     for (const listener of fx.presentation)
       listener({
@@ -1103,7 +1130,7 @@ it('shows actual manager hand-for-hand state in the mounted table HUD without re
       });
   });
   expect(screen.queryByText(/Hand For Hand/)).toBeNull();
-  expect(screen.getByText('Last Rebuy Level')).toBeTruthy();
+  expect(notice()).toContain('Last Rebuy Level');
 });
 
 it('reports the final rebuy level to the action pill even with the bottom dock closed', async () => {
@@ -1160,8 +1187,7 @@ it('updates the pill snapshot when the entry clock closes without a level change
 });
 
 describe('settled hands across the entire MTT update the HUD', () => {
-  const rank = () =>
-    screen.getByText('Rank').parentElement?.querySelector('.tournament-dock__value')?.textContent;
+  const rank = barRank;
   const hand = async () => {
     await act(async () => {
       for (const notify of [...fx.presentation]) notify({ type: 'standings_changed', payload: {} });
@@ -1223,11 +1249,11 @@ describe('the original HUD read has a finite ownership boundary', () => {
     await emit('TOURNAMENT_LEVEL_UP', { tournament_id: 't1', new_level: 2 });
     await advance(10_000);
     expect(signal?.aborted).toBe(true);
-    expect(screen.getByText('75 / 150')).toBeTruthy();
+    expect(screen.getByText('75/150')).toBeTruthy();
     stuck.resolve(ok(running({ current_level: 1 })));
     await flush();
-    expect(screen.getByText('75 / 150')).toBeTruthy();
-    expect(screen.queryByText('50 / 100')).toBeNull();
+    expect(screen.getByText('75/150')).toBeTruthy();
+    expect(screen.queryByText('50/100')).toBeNull();
   });
 
   it('rejects an older row after a named committed level and deduplicates carriers', async () => {
@@ -1239,11 +1265,13 @@ describe('the original HUD read has a finite ownership boundary', () => {
     expect(fx.tournamentReads).toHaveLength(2);
     stuck.resolve(ok(running({ current_level: 1 })));
     await flush();
-    expect(screen.queryByText('50 / 100')).toBeNull();
-    expect(screen.getByText('25 / 50')).toBeTruthy();
+    expect(
+      document.querySelector('.tournament-dock__seg--blinds .tournament-dock__value')?.textContent
+    ).not.toBe('50/100');
+    expect(screen.getByText('25/50')).toBeTruthy();
     fx.tournamentAnswer = () => ok(running({ current_level: 2 }));
     await emit('TOURNAMENT_UPDATED', { tournamentId: 't1', status: 'late_reg_closed' });
-    expect(screen.getByText('75 / 150')).toBeTruthy();
+    expect(screen.getByText('75/150')).toBeTruthy();
   });
 
   it('cancels a hung original on retirement without painting a late answer', async () => {
@@ -1279,9 +1307,7 @@ describe('tournament HUD hot-path optimizations', () => {
     fx.playersAnswer = () => ok(largeField);
     const sortSpy = vi.spyOn(Array.prototype, 'sort');
     await mount();
-    expect(
-      screen.getByText('Rank').parentElement?.querySelector('.tournament-dock__value')?.textContent
-    ).toBe('11');
+    expect(barRank()).toBe('11');
     const fieldSorts = sortSpy.mock.instances.filter(
       (arr) => Array.isArray(arr) && arr.length === largeField.length
     );
@@ -1330,7 +1356,7 @@ describe('tournament HUD hot-path optimizations', () => {
       />
     );
     expect(levelStateSpy.mock.calls.length).toBeGreaterThan(initialCalls);
-    expect(screen.getByText('19')).toBeTruthy();
+    expect(barLeft()).toBe('19');
     levelStateSpy.mockRestore();
   });
 
@@ -1428,6 +1454,7 @@ describe('tournament HUD hot-path optimizations', () => {
       <TournamentHUD
         tournamentId="t1"
         hidden={false}
+        collapsed
         onSnapshot={(snap) => snapshots.push(snap)}
         onClose={() => {
           closeCount += 10;
@@ -1504,19 +1531,14 @@ describe('tournament HUD hot-path optimizations', () => {
     });
 
     // BB mode sync on Avg (level 4 BB = 200 -> 8500 / 200 = 42.5 BB)
-    expect(
-      screen.getByText('Avg').parentElement?.querySelector('.tournament-dock__value')?.textContent
-    ).toBe('42.5 BB');
+    expect(onBar('Avg Stack')).toBe('42.5 BB');
     // MTT bubble cue (11 left, 10 paid -> On The Bubble) while Paid stays exact '10'
-    expect(
-      screen.getByText('Paid').parentElement?.querySelector('.tournament-dock__value')?.textContent
-    ).toBe('10');
+    await openSheet();
+    expect(fact('Places Paid')).toBe('10');
     expect(document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state')).toBe(
       'bubble'
     );
-    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
-      'On The Bubble'
-    );
+    expect(notice()).toContain('On The Bubble');
 
     // In The Money when playersRemaining <= paid
     rerender(
@@ -1534,9 +1556,7 @@ describe('tournament HUD hot-path optimizations', () => {
     expect(document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state')).toBe(
       'itm'
     );
-    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
-      'In The Money'
-    );
+    expect(notice()).toContain('In The Money');
 
     // Hand-for-hand fallback + Syncing Clock micro-state
     rerender(
@@ -1557,12 +1577,8 @@ describe('tournament HUD hot-path optimizations', () => {
       'true'
     );
     expect(document.querySelector('.tournament-dock')?.getAttribute('data-syncing')).toBe('true');
-    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
-      'Syncing Clock'
-    );
-    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
-      'Hand For Hand'
-    );
+    expect(notice()).toContain('Syncing Clock');
+    expect(notice()).toContain('Hand For Hand');
 
     // Touch swipe-down collapses expanded dock and suppresses trailing synthetic click
     const dock = document.querySelector('.tournament-dock') as HTMLElement;
@@ -1575,6 +1591,16 @@ describe('tournament HUD hot-path optimizations', () => {
 
     // Touch on close button never triggers swipe collapse
     onSetCollapsed.mockClear();
+    // (it lives on the slim line; the open bar has its two keys there instead)
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        collapsed
+        onToggleCollapsed={onToggle}
+        onSetCollapsed={onSetCollapsed}
+        onClose={onClose}
+      />
+    );
     const closeBtn = screen.getByRole('button', { name: 'Close Tournament Info' });
     fireEvent.touchStart(closeBtn, { touches: [{ clientX: 300, clientY: 600 }] });
     fireEvent.touchEnd(closeBtn, { changedTouches: [{ clientX: 300, clientY: 650 }] });

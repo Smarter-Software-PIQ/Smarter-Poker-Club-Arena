@@ -402,7 +402,14 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     objects, GRANT/REVOKE, REFRESH MATERIALIZED VIEW, pg_cron, Supabase's own
     roles, PostgREST, the engine roles and every SELECT are never refused. A
     refusal rolls the whole transaction back and names the protected route.
-    There is no hand DDL on production: merge a migration file. Pinned by
+    There is no hand DDL on production: merge a migration file. Since
+    2026-12-28 an install through the migration endpoint also names the pushed
+    file it is, `-- @file: world-hub <40-character commit>
+supabase/migrations/<file>.sql` on one line above the file's exact text (or
+    `commander`); the database reads that file at that commit before the first
+    lock and refuses a missing or different one. Pushed is enough, merged is
+    not asked (`tests/a-direct-install-names-its-saved-file.law.test.ts`).
+    Pinned by
     `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
     native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
     `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.

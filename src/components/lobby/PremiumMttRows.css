@@ -2362,3 +2362,13 @@
     padding-inline: 0.27em !important;
   }
 }
+
+/* The title already reads "Satellite Into ..." beside the satellite emblem. This second label was
+   placed on the exact spot of the game's name and the two were printed over each other. */
+.has-premium-chassis
+  tbody
+  tr[data-board-scene]
+  + tr[data-id][data-kind]
+  .compact-lobby__meta.compact-lobby__destination {
+  display: none;
+}

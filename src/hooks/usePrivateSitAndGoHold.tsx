@@ -229,7 +229,6 @@ export function usePrivateSitAndGoHold(opts: {
           setStep(null);
           setError(null);
         }}
-        onNotify={(kind, message) => notifyRef.current?.(kind, message)}
       />
     ) : null;
 

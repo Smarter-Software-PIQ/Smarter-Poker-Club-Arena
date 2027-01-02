@@ -6,7 +6,9 @@
  * is never taken from a query id. The same-origin fetch also sends cookies.
  *
  * Only the screened feed may list a task. A cached, saved or locally started
- * row is shown or started only after the server still returns it. Embedded
+ * row is shown or started only after the server still returns it. The last
+ * screened feed may paint at once while that live read is on its way; when
+ * the live answer arrives, any offer it no longer returns is dropped. Embedded
  * tasks open in the restricted frame. A task whose page will not show inside
  * ours is a link the player taps to the address it was listed with, and an app
  * is a validated App Store or Google Play listing. Every other exit is refused
@@ -26,6 +28,7 @@ import { reportError } from '../utils/errorReporter';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import { titleCase } from '../utils/titleCase';
 import { uuid } from '../utils/uuid';
+import { rememberScreenedMicroTasksFeed, shareMicroTasksFeedRead } from './microTasksFeedCache';
 
 export const EARN_DIAMONDS_FEED_PATH = '/api/offerwall/feed';
 export const OFFERWALL_LAUNCH_PATH = '/api/offerwall/launch';
@@ -198,6 +201,12 @@ export type EarnFeedStreak = {
   nextDailyDiamonds?: number;
   nextBonusDiamonds?: number;
   nextMilestoneDays?: number;
+};
+
+/** Featured offer of the day. Bonus Diamonds appear only when the server sent them. */
+export type EarnFeaturedDaily = {
+  offer: EarnOffer;
+  bonusDiamonds?: number;
 };
 
 export type EarnFeedReferralProgress = {
@@ -386,6 +395,8 @@ export type EarnFeedState = {
   tasksUnread?: boolean;
   /** True when this answer is the native store-safe feed. */
   storeSafe?: boolean;
+  /** Server-chosen offer of the day, only while the screened feed still lists it. */
+  featuredDaily?: EarnFeaturedDaily | null;
   error: string;
 };
 
@@ -2209,6 +2220,32 @@ export function pinFeaturedSurvey(offers: EarnOffer[]): EarnOffer[] {
   return [...featured, ...rest];
 }
 
+/** Player Survey stays first while it is listed. The daily offer sits under it. */
+export function pinFeaturedDaily(offers: EarnOffer[], dailyId: string | undefined): EarnOffer[] {
+  if (!dailyId) return offers;
+  const daily = offers.find((offer) => offer.id === dailyId);
+  if (!daily) return offers;
+  const survey = offers.filter((offer) => offer.featured);
+  const rest = offers.filter((offer) => !offer.featured && offer.id !== dailyId);
+  return [...survey, daily, ...rest];
+}
+
+function normalizeFeaturedDaily(
+  input: unknown,
+  listed: ReadonlyMap<string, EarnOffer>
+): EarnFeaturedDaily | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const nested = raw.offer && typeof raw.offer === 'object' ? raw.offer : raw;
+  const offer = normalizeEarnOffer(nested);
+  if (!offer || !listed.has(offer.id)) return null;
+  const bonus = finiteNumber(raw.bonusDiamonds ?? raw.bonus_diamonds ?? raw.bonus);
+  return {
+    offer: listed.get(offer.id) ?? offer,
+    ...(bonus !== null && bonus > 0 ? { bonusDiamonds: Math.floor(bonus) } : {}),
+  };
+}
+
 function normalizeStreak(input: unknown): EarnFeedStreak | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
@@ -2278,6 +2315,7 @@ export function readEarnFeedBundle(
   historyUnread?: boolean;
   tasksUnread?: boolean;
   storeSafe?: boolean;
+  featuredDaily?: EarnFeaturedDaily | null;
 } {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const storeSafe =
@@ -2297,8 +2335,14 @@ export function readEarnFeedBundle(
     }
   }
   const featuredRow = source.featured ? normalizeEarnOffer(source.featured) : null;
+  const dailySource =
+    source.featuredDaily && typeof source.featuredDaily === 'object'
+      ? ((source.featuredDaily as Record<string, unknown>).offer ?? source.featuredDaily)
+      : (source.featured_daily ?? null);
+  const dailyRow = dailySource ? normalizeEarnOffer(dailySource) : null;
   const rows = [
     ...(featuredRow ? [featuredRow] : []),
+    ...(dailyRow ? [dailyRow] : []),
     ...asList(source.offers).map(normalizeEarnOffer),
     ...previews,
   ];
@@ -2319,7 +2363,14 @@ export function readEarnFeedBundle(
     rawOffers.forEach((offer, index) => (offer.serverRank = index));
   }
 
-  const offers = pinFeaturedSurvey(applyStoreSafeOffers([...rawOffers].sort(byReward), storeSafe));
+  const screened = pinFeaturedSurvey(
+    applyStoreSafeOffers([...rawOffers].sort(byReward), storeSafe)
+  );
+  const featuredDaily = normalizeFeaturedDaily(
+    source.featuredDaily ?? source.featured_daily,
+    new Map(screened.map((offer) => [offer.id, offer]))
+  );
+  const offers = pinFeaturedDaily(screened, featuredDaily?.offer.id);
   const offerLookup = new Map<string, EarnOffer>();
   for (const offer of offers) {
     offerLookup.set(offer.id, offer);
@@ -2415,6 +2466,7 @@ export function readEarnFeedBundle(
       ? { saved: source.saved.map(text).filter(Boolean) }
       : {}),
     ...(storeSafe ? { storeSafe: true } : {}),
+    ...(featuredDaily ? { featuredDaily } : {}),
   };
 }
 
@@ -2639,7 +2691,11 @@ export async function setSurveyMatchOptIn(
 
 /** A player's tasks. Native builds read the store-safe feed, never a full-feed query. */
 export function readPlayerTasks(userId: string): Promise<EarnFeedState> {
-  return readEarnDiamondsFeed({ expectedUserId: userId });
+  return shareMicroTasksFeedRead(userId, async () => {
+    const feed = await readEarnDiamondsFeed({ expectedUserId: userId });
+    rememberScreenedMicroTasksFeed(userId, feed);
+    return feed;
+  });
 }
 
 export const NO_TASKS: EarnFeedState = {

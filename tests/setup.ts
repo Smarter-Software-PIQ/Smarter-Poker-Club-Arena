@@ -1,13 +1,11 @@
 import './setupProcess';
 import '@testing-library/jest-dom';
 import { cleanup } from '@testing-library/react';
-import { registerDiscoverSeo, registerHelpFaq } from '../src/lib/seo';
+import { registerDiscoverSeo } from '../src/lib/seo';
 import { PUBLIC_PAGE_META } from '../src/seo/publicPageMeta';
-import { FAQ_ITEMS } from '../src/pages/helpContent';
 import { quietAfterTheLastTest } from './helpers/quietAfterTheLastTest';
 
 registerDiscoverSeo(PUBLIC_PAGE_META);
-registerHelpFaq(FAQ_ITEMS);
 quietAfterTheLastTest();
 
 /**

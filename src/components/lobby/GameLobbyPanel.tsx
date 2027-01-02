@@ -18,7 +18,6 @@ import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
  */
 
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -29,9 +28,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { gameInviteText, gameInviteUrl, lobbyEntryInviteTarget, shareLink } from '../../lib/share';
+import { lobbyEntryInviteTarget } from '../../lib/share';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
-import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import { InviteLinkIcon } from '../table/TableMenuIcons';
 import ArenaGameCard from './game-cards/ArenaGameCard';
 import { useSatelliteDestination } from './game-cards/useTournamentCardText';
@@ -57,7 +55,7 @@ import { formatBuyIn } from '../../utils/buyIn';
 import { withClubContext } from '../../utils/clubScopedPath';
 import { reportError } from '../../utils/errorReporter';
 import { useAppNavigate, useInTabLobby } from '../../context/InTabLobbyContext';
-import type { Tournament, BlindLevel } from '../../types/database.types';
+import type { BlindLevel } from '../../types/database.types';
 import {
   effectivePlaceLadderPool,
   effectivePrizePool,
@@ -1022,81 +1020,43 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
   // ── Detailed rules list (complete explanations under the plaque) ──
   const settings = isCash ? parseTableSettings(cashRaw?.settings) : null;
 
-  const [inviteFeedback, setInviteFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
-  const [inviteFallbackUrl, setInviteFallbackUrl] = useState('');
-  const inviteCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    setInviteFeedback('idle');
-    setInviteFallbackUrl('');
-    if (inviteCopiedTimerRef.current) {
-      clearTimeout(inviteCopiedTimerRef.current);
-      inviteCopiedTimerRef.current = null;
-    }
-  }, [entry.id]);
-
-  useEffect(
-    () => () => {
-      if (inviteCopiedTimerRef.current) clearTimeout(inviteCopiedTimerRef.current);
-    },
-    []
-  );
-
-  /* Invite To Game on a Spin or Heads Up still taking seats holds the
-     friend's seat (2026-11-22, usePrivateGameInviteLauncher). */
+  /* One popup for every game: a held seat where one can be held, else the
+     link and Share With Player (usePrivateGameInviteLauncher). */
   const privateInvite = usePrivateGameInviteLauncher();
-  const handleInviteToGame = useCallback(async () => {
-    if (entry.kind === 'spin' || entry.kind === 'sng') {
-      const raw = entry.raw as unknown as Record<string, unknown>;
-      const taken = await privateInvite.offer({
-        id: entry.id,
-        name: entry.name,
-        status: typeof raw.status === 'string' ? raw.status : null,
-        variant: typeof raw.variant === 'string' ? raw.variant : null,
-        max_players: Number(raw.max_players ?? entry.capacity ?? 0),
-        format_contract: raw.format_contract,
-        current_players: Number(raw.current_players ?? entry.players ?? 0),
-        buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
-        buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
-        started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
-        clubId,
-        inviteCode,
-      });
-      if (taken) return;
-    }
-    const url = gameInviteUrl(lobbyEntryInviteTarget(entry, { inviteCode }));
-    setInviteFallbackUrl('');
-    const outcome = await shareLink({
+  const handleInviteToGame = () => {
+    const raw = entry.raw as unknown as Record<string, unknown>;
+    void privateInvite.invite({
+      target: lobbyEntryInviteTarget(entry, { inviteCode }),
+      name: entry.name || 'Club Arena Game',
       source: 'GameLobbyPanel.inviteToGame',
-      title: entry.name || 'Club Arena Game',
-      text: gameInviteText(entry.name),
-      url,
+      clubId,
+      row:
+        entry.kind === 'spin' || entry.kind === 'sng'
+          ? {
+              id: entry.id,
+              name: entry.name,
+              status: typeof raw.status === 'string' ? raw.status : null,
+              variant: typeof raw.variant === 'string' ? raw.variant : null,
+              max_players: Number(raw.max_players ?? entry.capacity ?? 0),
+              format_contract: raw.format_contract,
+              current_players: Number(raw.current_players ?? entry.players ?? 0),
+              buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
+              buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
+              started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+              inviteCode,
+            }
+          : null,
     });
-    if (outcome === 'copied' || outcome === 'shared') {
-      setInviteFeedback(outcome);
-      if (inviteCopiedTimerRef.current) clearTimeout(inviteCopiedTimerRef.current);
-      inviteCopiedTimerRef.current = setTimeout(() => setInviteFeedback('idle'), 2400);
-    } else if (outcome === 'failed') {
-      setInviteFallbackUrl(url);
-    }
-  }, [clubId, entry, inviteCode, privateInvite]);
+  };
 
   const inviteButton = entry.status !== 'completed' && entry.status !== 'closed' && (
     <button
       type="button"
       className={showcase ? 'es-invite' : 'glp__invitebtn'}
-      onClick={() => void handleInviteToGame()}
+      onClick={handleInviteToGame}
     >
       <InviteLinkIcon />
-      <span>
-        {inviteFeedback === 'copied'
-          ? 'Invite Link Copied'
-          : inviteFeedback === 'shared'
-            ? 'Invite Link Shared'
-            : showcase
-              ? 'Invite'
-              : 'Invite To Game'}
-      </span>
+      <span>{showcase ? 'Invite' : 'Invite To Game'}</span>
     </button>
   );
   const startLabel =
@@ -1194,9 +1154,6 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
               destination={satelliteDestination}
             />
           )}
-          {showcase && inviteFallbackUrl && (
-            <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
-          )}
           {showcase && (
             <div className="es-more">
               <span>{entry.statusLabel}</span>
@@ -1219,9 +1176,6 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                 </div>
               )}
               {inviteButton}
-              {inviteFallbackUrl && (
-                <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
-              )}
             </div>
           )}
           {cta.needsAuth && !currentUserId && <p className="sc-copy">Sign In To Play</p>}

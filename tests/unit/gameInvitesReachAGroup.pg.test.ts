@@ -20,6 +20,7 @@ const INSTALLED = read('tests/unit/fixtures/game-invite-doors-installed-20270101
 const MIGRATION = read(
   'supabase/migrations/20270101224157_game_invites_go_to_a_group_and_say_what_happened.sql'
 );
+const LINE = read('supabase/migrations/20270102000844_the_invite_list_keeps_the_whole_line.sql');
 const id = (kind: number, n: number) =>
   `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const [CLUB, OTHER_CLUB] = [id(1, 1), id(1, 2)];
@@ -135,6 +136,7 @@ it('reaches a group, keeps its limits, and remembers who came', () => {
       INSERT INTO public.tables VALUES ('${CASH_TABLE}','${CLUB}',NULL,'1/2 NLH','${CLUSTER}',NULL),
         ('${id(2, 9)}','${CLUB}',NULL,'Spin Table',NULL,'${SPIN}');`);
     sql(MIGRATION);
+    sql(LINE);
 
     const as = (who: string, call: string) =>
       JSON.parse(
@@ -232,6 +234,32 @@ it('reaches a group, keeps its limits, and remembers who came', () => {
     expect(list(OWNER).some((c) => c.id === OWNER || c.id === GONE)).toBe(false);
     expect(list(PLAYER, OTHER_CLUB), 'a club he is not in').toEqual([]);
 
+    // A crowd of friends never crowds out the line, and search reaches whoever was left out.
+    sql(`INSERT INTO public.ca_listed_profiles(id, username)
+        SELECT ('50000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'pal' || n FROM generate_series(1, 1200) n;
+      INSERT INTO public.clubs(id, owner_id) VALUES ('${id(1, 3)}', NULL);
+      INSERT INTO public.friendships
+        SELECT '${SUPER}', ('50000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'accepted' FROM generate_series(1, 1200) n;`);
+    expect(line(SUPER, 'friend'), 'friends outside the club are not offered').toEqual([]);
+    sql(`INSERT INTO public.club_members(club_id, user_id, role)
+        SELECT '${CLUB}', ('50000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'player' FROM generate_series(1, 1200) n;`);
+    const crowded = as(
+      SUPER,
+      `public.fn_game_invite_contacts('tournament','${CLUB}',p_tournament_id=>'${SPIN}')`
+    );
+    expect(crowded.more).toBe(true);
+    expect(line(SUPER, 'downline')).toEqual([AGENT, PLAYER]);
+    expect(list(SUPER).length).toBeLessThanOrEqual(503);
+    expect(line(OWNER, 'downline'), 'an owner sees everybody').toHaveLength(1524);
+    const found = as(
+      SUPER,
+      `public.fn_game_invite_contacts('tournament','${CLUB}',p_tournament_id=>'${SPIN}',p_search=>' PAL1199 ')`
+    );
+    expect([found.more, found.contacts.map((c: { username: string }) => c.username)]).toEqual([
+      false,
+      ['pal1199'],
+    ]);
+
     // What became of an invite, in the list and in the record.
     group(AGENT, [PLAYER, SUPER, crowd(9)]);
     sql(`UPDATE public.notifications SET read = true WHERE user_id IN ('${PLAYER}','${SUPER}');
@@ -267,7 +295,7 @@ it('reaches a group, keeps its limits, and remembers who came', () => {
 
     const doors = [
       'public.fn_send_game_invites(uuid[],text,uuid,uuid,uuid,text,text)',
-      'public.fn_game_invite_contacts(text,uuid,uuid,uuid,uuid,boolean)',
+      'public.fn_game_invite_contacts(text,uuid,uuid,uuid,uuid,boolean,text)',
       'public.fn_game_invite_results(uuid,integer)',
       'smarter_private.game_invite_deliver(uuid[],text,uuid,uuid,uuid,text,text)',
     ];

@@ -611,6 +611,17 @@
   outline-offset: 2px;
 }
 
+/* Two lines, never one that wraps: the price, then when the next one starts. */
+.dov .dov-way-in {
+  height: auto;
+  line-height: 1.35;
+}
+
+.dov-way-in strong,
+.dov-way-in span {
+  display: block;
+}
+
 .dov-path summary {
   display: flex;
   gap: 10px;

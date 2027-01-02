@@ -64,6 +64,7 @@ import { ChipStackReport } from '../session/ChipStackReport';
 import EasyTaskOffer from '../lobby/EasyTaskOffer';
 import SmarterPokerAd from '../lobby/SmarterPokerAd';
 import UpNextEvents from './UpNextEvents';
+import InviteBack from './InviteBack';
 import { HudSessionRecap } from '../session/HudSessionRecap';
 import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
 import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
@@ -869,6 +870,12 @@ export default function TournamentRankingCard({
           {/* UP NEXT (2026-12-31): what this player can enter now in the same
               club or union. It offers; the tap is the only thing that leaves.
               Not beside a heads-up rematch, which is its own question. */}
+          {!rematch && result.tournamentId && offersResultReplay(result) && (
+            <InviteBack
+              tournamentId={String(result.tournamentId)}
+              userId={ownsRecap ? (recapViewerId ?? undefined) : undefined}
+            />
+          )}
           {!rematch && result.tournamentId && (
             <UpNextEvents
               tournamentId={result.tournamentId}

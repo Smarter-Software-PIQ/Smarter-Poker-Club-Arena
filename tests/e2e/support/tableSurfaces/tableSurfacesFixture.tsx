@@ -137,7 +137,6 @@ function Drawer() {
       sessionDuration="1h 12m"
       sections={createDefaultMenuSections({
         onSitOut: noop,
-        onInviteOnlineFriend: noop,
         onRebuy: noop,
         onSessionStats: noop,
         onSettings: noop,

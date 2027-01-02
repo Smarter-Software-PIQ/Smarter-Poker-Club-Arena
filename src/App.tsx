@@ -36,6 +36,7 @@ const GlobalWaitlistListener = lazyWithRetry(
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
+const GameInviteAlertHost = lazyWithRetry(() => import('./components/common/GameInviteAlertHost'));
 // Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
 // renders nothing off staff paths and loads the prompt only on them.
 const StaffTwoFactorPromptGate = lazyWithRetry(
@@ -628,6 +629,7 @@ function FullApp() {
         // Preload critical page chunks during idle time so they're cached
         // for instant re-entry when navigating back from the World Hub
         preloader.preloadCriticalChunks();
+        preloader.preloadMicroTasksFeed();
 
         return { logger, watchdog, bootstrap };
       })
@@ -839,6 +841,9 @@ function FullApp() {
           </Suspense>
           <Suspense fallback={null}>
             <MessageAlertsHost />
+          </Suspense>
+          <Suspense fallback={null}>
+            <GameInviteAlertHost />
           </Suspense>
           <Suspense fallback={null}>
             <IncomingCallAlertHost />

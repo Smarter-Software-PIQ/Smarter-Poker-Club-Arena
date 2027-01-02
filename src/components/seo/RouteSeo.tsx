@@ -15,10 +15,17 @@ export default function RouteSeo() {
     applySeo(seo);
     if (path !== '/' && path !== '/help' && !isDiscoverableAppPath(path)) return;
     let cancelled = false;
+    if (path === '/help') {
+      void import('../../pages/helpContent').then(({ withHelpFaqSchema }) => {
+        if (!cancelled) applySeo(withHelpFaqSchema(seo));
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     void import('../../seo/routeDiscoverSeo').then(async (mod) => {
       if (cancelled) return;
       if (path === '/') await mod.applyLandingSeo(seo);
-      else if (path === '/help') await mod.applyHelpSeo(pathname, search);
       else await mod.applyDiscoverPathSeo(pathname, search, path);
     });
     return () => {

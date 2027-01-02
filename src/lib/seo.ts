@@ -139,47 +139,6 @@ function breadcrumbs(items: Array<{ name: string; path: string }>): JsonLd {
 
 const ARENA_CRUMB = { name: 'Poker Arena', path: '/' };
 
-/**
- * Google's FAQPage rich result for the Help Center, built from the same
- * FAQ_ITEMS the page (and its prerender) renders, so the schema can never
- * say something the page does not. Answers are plain text already.
- */
-function helpFaqPage(faqs: Array<{ question: string; answer: string }>): JsonLd {
-  return faqPage('/help', faqs);
-}
-
-/** Help FAQ schema loads with the Help Center, not with first paint. */
-export function registerHelpFaq(faqs: Array<{ question: string; answer: string }>): void {
-  const help = PUBLIC_ROUTES['/help'];
-  if (!help) return;
-  const graph = Array.isArray(help.jsonLd) ? help.jsonLd : help.jsonLd ? [help.jsonLd] : [];
-  if (graph.some((node) => (node as { '@type'?: string })['@type'] === 'FAQPage')) return;
-  help.jsonLd = [...graph, helpFaqPage(faqs)];
-}
-
-export function faqPage(path: string, faqs: Array<{ question: string; answer: string }>): JsonLd {
-  return {
-    '@type': 'FAQPage',
-    '@id': `${canonicalUrl(path)}#faq`,
-    mainEntity: faqs.map((item) => ({
-      '@type': 'Question',
-      name: item.question,
-      acceptedAnswer: { '@type': 'Answer', text: item.answer },
-    })),
-  };
-}
-
-/** Attach FAQPage schema after the discover catalog loads, without putting that catalog in first paint. */
-export function attachDiscoverFaq(
-  seo: SeoEntry,
-  faqs: Array<{ question: string; answer: string }>
-): SeoEntry {
-  const graph = Array.isArray(seo.jsonLd) ? [...seo.jsonLd] : seo.jsonLd ? [seo.jsonLd] : [];
-  if (graph.some((node) => (node as { '@type'?: string })['@type'] === 'FAQPage')) return seo;
-  const path = seo.canonicalPath || '/';
-  return { ...seo, jsonLd: [...graph, faqPage(path, faqs)] };
-}
-
 /*
  * AEO phase 3 (2026-09-18): these five titles were the bare document name,
  * so with " | Smarter.Poker" appended they read exactly like the World Hub's

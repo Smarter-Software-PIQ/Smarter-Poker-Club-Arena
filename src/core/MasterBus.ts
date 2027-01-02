@@ -433,7 +433,11 @@ export interface BusPayloadMap {
   TABLE_SEATED: TableEventPayload;
   TABLE_LEFT: TableEventPayload;
   /** Request that MultiTablePage open a lobby tab beside the running game. */
-  OPEN_LOBBY_TAB: { requestedBy?: string };
+  /** `tournament` opens that event's page inside the lobby tab, tables still running. */
+  OPEN_LOBBY_TAB: {
+    requestedBy?: string;
+    tournament?: { tournamentId: string; search: string };
+  };
   /** Request that MultiTablePage show a World Hub page in a hub tab
    *  (focused if one is already on that page, else appended). */
   OPEN_HUB_TAB: { path: string; requestedBy?: string };
@@ -1323,7 +1327,6 @@ export interface BusPayloadMap {
       | 'CHANGE_AVATAR'
       | 'TOGGLE_ALIAS'
       | 'INVITE_TO_GAME'
-      | 'INVITE_ONLINE_FRIEND'
       /** Dan 2026-08-19: close a table's tab after the player leaves it. */
       | 'CLOSE_TABLE_TAB'
       /** 2026-12-11: copy viewport/scale/table diagnostics to clipboard. */

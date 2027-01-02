@@ -129,6 +129,19 @@ export function __resetChunkPreloaderForTests(): void {
  * Preload critical chunks during idle time.
  * Safe to call multiple times — only runs once per session.
  */
+/** Warm the screened Micro Tasks feed after first paint, never from the entry chunk. */
+export function preloadMicroTasksFeed(): void {
+  void import('../lib/supabase')
+    .then(async ({ supabase }) => {
+      const { data, error } = await supabase.auth.getSession();
+      const userId = data.session?.user?.id;
+      if (error || !userId) return;
+      const { preloadMicroTasksFeed: warm } = await import('../lib/microTasksPlayer');
+      await warm(userId);
+    })
+    .catch(() => undefined);
+}
+
 export function preloadCriticalChunks(): void {
   // The public status page needs no member screens or card deck. Idle
   // preloads made its transfer depend on callback timing and exceed 3MB.
@@ -243,6 +256,7 @@ const ROUTE_CHUNKS: Record<string, () => Promise<any>> = {
     void import('../pages/MultiTableSurface').catch(() => {});
     return import('../pages/TablePage');
   },
+  '/promotions': () => import('../pages/PromotionsPage'),
   '/clubs/': () => import('../pages/ClubHomePage'),
   '/unions': () => import('../pages/UnionsPage'),
   '/achievements': () => import('../pages/AchievementsPage'),

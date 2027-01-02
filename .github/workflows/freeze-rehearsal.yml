@@ -1,0 +1,94 @@
+name: A stopped tournament, end to end
+
+# A whole tournament on a schema-only copy of production is stopped from inside (a knockout that
+# cannot be recorded, a hand that stops, an engine killed in the middle of both, a fault that
+# outlasts every restart), played by this tree's engine on a clock that runs fast while everybody
+# waits. It must be noticed, recover by itself, finish in order, pay to the cent, never be
+# cancelled, and send the owner one message. It runs when the engine files that do this change.
+# Runbook: docs/runbooks/freeze-rehearsal.md
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - scripts/ci/freeze-rehearsal/**
+      - .github/workflows/freeze-rehearsal.yml
+      - infra/monitoring/tournament-rules.yml
+      - infra/monitoring/engine-freeze-rules.yml
+      - server/src/GameServer.ts
+      - server/src/maintenance/MaintenanceBreak.ts
+      - server/src/observability/SettlementHealth.ts
+      - server/src/observability/stallWatchExposition.ts
+      - server/src/observability/tournamentFreezeSignals.ts
+      - server/src/services/supabase/eventDatabaseBulkhead.ts
+      - server/src/tournament/TournamentManager*.ts
+      - server/src/tournament/knockout*.ts
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  # A draft's run is skipped, so it must not cancel the run of the same commit once it is ready.
+  group: freeze-rehearsal-${{ github.ref }}-${{ github.event.pull_request.draft }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: Stopped tournament, ${{ matrix.case }}
+    # Five machines for up to an hour: a draft waits until it is ready.
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          [
+            knockout-blocked,
+            hand-stopped,
+            engine-restart,
+            past-the-restarts,
+            break-and-a-direct-session-holds-the-clocks,
+          ]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Fetch the newest capture of production's schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/actions/artifacts?name=window-rehearsal-schema&per_page=30" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "::error::COULD NOT TELL: no unexpired window-rehearsal-schema artifact exists"; exit 3
+          fi
+          mkdir -p "$RUNNER_TEMP/capture"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/capture/capture.zip"
+          unzip -q -o "$RUNNER_TEMP/capture/capture.zip" -d "$RUNNER_TEMP/capture"
+          test -s "$RUNNER_TEMP/capture/schema.dump"
+          echo "capture artifact $id"
+      - name: Stop the tournament and watch what the platform does
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          npm ci --prefix server --no-audit --no-fund
+          bash scripts/ci/freeze-rehearsal/rehearse.sh "$RUNNER_TEMP/capture/schema.dump" "$RUNNER_TEMP/rehearsal" --case "$CASE"
+      - name: Keep the timeline and the engines' logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: freeze-rehearsal-${{ matrix.case }}
+          # Every account in them is made up by seed.sql and base.sql.
+          path: |
+            ${{ runner.temp }}/rehearsal/*/report.json
+            ${{ runner.temp }}/rehearsal/*/timeline.log
+            ${{ runner.temp }}/rehearsal/*/engine-*.log
+          if-no-files-found: ignore
+          retention-days: 14
