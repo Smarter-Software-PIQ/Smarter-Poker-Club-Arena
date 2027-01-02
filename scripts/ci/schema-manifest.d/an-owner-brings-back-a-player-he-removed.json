@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270102070912: club staff bring back a player club staff removed.",
+  "tables": [],
+  "functions": ["fn_bring_back_club_member"]
+}

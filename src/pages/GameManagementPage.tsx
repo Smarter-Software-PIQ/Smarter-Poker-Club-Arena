@@ -927,6 +927,8 @@ export default function GameManagementPage({ scope }: { scope: Scope }) {
   const [surfaceDirty, setSurfaceDirty] = useState(false);
   const [editing, setEditing] = useState<ManagedGame | null>(null);
   const [scheduling, setScheduling] = useState<ManagedGame | null>(null);
+  /** The game closed on this visit, offered back until another is closed. */
+  const [lastClosed, setLastClosed] = useState<ManagedGame | null>(null);
   // The database identity is (kind, id). A table and tournament may legally
   // share a UUID, and more than one distinct game may be managed at once.
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
@@ -1665,6 +1667,7 @@ export default function GameManagementPage({ scope }: { scope: Scope }) {
       });
       if (!confirmed) return;
       await gameManagementService.close(game.kind, game.id, game.contract?.version);
+      setLastClosed(game);
       toast.success(
         game.kind === 'table' ? 'Empty table closed.' : 'Unregistered tournament cancelled.'
       );
@@ -1675,6 +1678,34 @@ export default function GameManagementPage({ scope }: { scope: Scope }) {
       endGameWork(game);
     }
   };
+
+  /* THE WAY BACK (2027-01-02). Closing was the one thing here that could not be
+     taken back: the whole form had to be filled in again from memory. */
+  const openAgain = async (game: ManagedGame) => {
+    if (!beginGameWork(game)) return;
+    try {
+      const opened = await gameManagementService.openAgain(game.kind, game.id);
+      const name = titleCase(opened.name);
+      toast.success(
+        opened.alreadyOpen
+          ? `${name} Is Already Open`
+          : opened.startTime && Date.parse(opened.startTime) > Date.now()
+            ? `${name} Is Open Again And Starts ${formatTime(opened.startTime)}`
+            : `${name} Is Open Again With The Same Settings`
+      );
+      setLastClosed(null);
+      await load(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open the game again.');
+    } finally {
+      endGameWork(game);
+    }
+  };
+
+  // The game that was closed may have been far down the board.
+  const showTheWayBack = useCallback((row: HTMLDivElement | null) => {
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
 
   const openContractHistory = async (game: ManagedGame) => {
     const requestEpoch = ++contractEpochRef.current;
@@ -2015,6 +2046,25 @@ export default function GameManagementPage({ scope }: { scope: Scope }) {
             ))}
           </nav>
 
+          {lastClosed && (
+            <div
+              ref={showTheWayBack}
+              className={`${styles.justClosed} arena-ledger-row`}
+              role="status"
+            >
+              <strong>{titleCase(lastClosed.name)} Is Closed</strong>
+              <div className="arena-switch">
+                <button
+                  type="button"
+                  disabled={busyKeys.has(managedGameKey(lastClosed))}
+                  onClick={() => void openAgain(lastClosed)}
+                >
+                  {busyKeys.has(managedGameKey(lastClosed)) ? 'Opening…' : 'Open It Again'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {loadError ? (
             <ArenaState
               tone="error"
@@ -2284,6 +2334,16 @@ export default function GameManagementPage({ scope }: { scope: Scope }) {
                           }
                         >
                           Schedule
+                        </button>
+                      )}
+                      {closed && game.status.toUpperCase() !== 'COMPLETED' && (
+                        <button
+                          type="button"
+                          onClick={() => void openAgain(game)}
+                          disabled={busyKeys.has(managedGameKey(game))}
+                          title="Open The Same Game With The Same Settings"
+                        >
+                          {busyKeys.has(managedGameKey(game)) ? 'Opening…' : 'Open Again'}
                         </button>
                       )}
                       {!closed && (

@@ -122,6 +122,8 @@ import ClubOpeningWizard from '../components/club/ClubOpeningWizard';
 import ClubNamePrompt from '../components/club/ClubNamePrompt';
 import ClubFirstSteps from '../components/club/ClubFirstSteps';
 import { useClubFirstSteps } from '../hooks/useClubFirstSteps';
+import { useClubFirstPlayers } from '../hooks/useClubFirstPlayers';
+import { useOneTapClubInvite } from '../hooks/useOneTapClubInvite';
 import ClubHorsesNews from '../components/club/ClubHorsesNews';
 import { useClubHorsesNews } from '../hooks/useClubHorsesNews';
 import { isGeneratedClubName } from '../utils/clubName';
@@ -1447,6 +1449,25 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     String(isVisible)
   );
   const toast = useToast();
+  const stepsLeft =
+    firstSteps && !(firstSteps.invited && firstSteps.chipsSent && firstSteps.gamePlayed);
+  const firstPlayers = useClubFirstPlayers(
+    stepsLeft && club ? club.id : null,
+    `${currentUserId}:${isVisible}:${club?.member_count}:${Boolean(playersPlaying)}`
+  );
+  const openShareSheet = useCallback(() => setShowShareSheet(true), []);
+  const sayShared = useCallback(
+    (line: string, outcome: 'done' | 'nothing') =>
+      outcome === 'done' ? toast.success(line) : toast.info(line),
+    [toast]
+  );
+  const inviteInOneTap = useOneTapClubInvite({
+    clubId: firstSteps && !firstSteps.invited && club ? club.id : null,
+    clubName: club?.name ?? '',
+    inviterAlias: playerDisplayName(currentUser, 'arena'),
+    openSheet: openShareSheet,
+    say: sayShared,
+  });
   useEffect(() => {
     if (!club?.id || !currentUserId || club.owner_id !== currentUserId) {
       setWelcomePackageState(null);
@@ -6609,7 +6630,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           )}
           <ClubFirstSteps
             steps={firstSteps}
-            onInvite={() => setShowShareSheet(true)}
+            players={firstPlayers}
+            onInvite={() => void inviteInOneTap()}
             onSendChips={() => navigate(`/clubs/${clubId}/cashier`)}
             onStartGame={startFirstGame}
           />

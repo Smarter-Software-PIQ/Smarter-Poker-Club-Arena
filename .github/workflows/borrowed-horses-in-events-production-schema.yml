@@ -1,0 +1,55 @@
+name: Borrowed Horses in events on production's schema
+
+# Sit & Gos, Heads Up, Spins and tournaments with Horses borrowed from a standalone club's bank, registered, paid,
+# refunded and cancelled by production's own functions on a schema-only copy. It runs when its files or a migration
+# that names borrowed Horses change.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/ci/borrowed-horses-in-events/**
+      - scripts/ci/test-borrowed-horses-in-events-on-production-schema.py
+      - supabase/migrations/*horse*
+      - .github/workflows/borrowed-horses-in-events-production-schema.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: borrowed-horses-in-events-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cases:
+    name: Every chip of a borrowed Horse comes home from an event (PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17
+        run: |
+          set -euo pipefail
+          PG_PACKAGES="postgresql-17 postgresql-client-17" \
+            bash .github/actions/install-postgres-17/install.sh
+      - name: Fetch the newest capture of production's schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/actions/artifacts?name=window-rehearsal-schema&per_page=30" \
+                 --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "::error::COULD NOT TELL: no unexpired window-rehearsal-schema artifact exists"; exit 3
+          fi
+          mkdir -p "$RUNNER_TEMP/capture"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > "$RUNNER_TEMP/capture/capture.zip"
+          unzip -q -o "$RUNNER_TEMP/capture/capture.zip" -d "$RUNNER_TEMP/capture"
+          test -s "$RUNNER_TEMP/capture/schema.dump"
+          echo "capture artifact $id"
+      - name: Play every case
+        run: |
+          python3 -B scripts/ci/test-borrowed-horses-in-events-on-production-schema.py \
+            --dump "$RUNNER_TEMP/capture/schema.dump"

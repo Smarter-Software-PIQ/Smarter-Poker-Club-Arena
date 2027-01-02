@@ -801,7 +801,8 @@ try {
     p_name: name,
     p_description: 'Production Club Creation Certification',
     p_color_theme: 'royal-blue',
-    p_is_public: true,
+    // For as long as the run lasts a discoverable one stood in every player's list of clubs.
+    p_is_public: false,
     p_requires_approval: false,
     p_logo_url: publicLogo.publicUrl,
   });
@@ -1158,7 +1159,7 @@ try {
     p_name: `Preset ${name}`.slice(0, 30),
     p_description: 'Production Placeholder Crest Certification',
     p_color_theme: 'royal-blue',
-    p_is_public: true,
+    p_is_public: false,
     p_requires_approval: false,
     p_logo_url: assetUrl,
   });
