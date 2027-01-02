@@ -74,6 +74,7 @@ import {
   restoringWagerWouldCoverNote,
   type WagerAnchor,
 } from '../lib/retainedWagerAnchor';
+import { recessLiftedAvatars } from '../lib/avatarUnderFrameAbove';
 
 type SettledCardRow = { translate: string; width: string; step: string };
 
@@ -3593,6 +3594,7 @@ export function useProtectedCardLayout(
         // A pass that stopped early (art, a slot or a landing card still
         // missing) proves nothing.
         fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
+        recessLiftedAvatars(scaler);
       });
     };
     const runLater = (wait: number) => {
@@ -3651,6 +3653,7 @@ export function useProtectedCardLayout(
     // prepare() can synchronously request another pass when retained portrait
     // metadata changes the ring. Initialize the scheduler before the first pass.
     place();
+    recessLiftedAvatars(scaler);
     // Revision commits share the observer frame instead of synchronously
     // repeating the expensive initial allocation during the same commit.
     placeRef.current = scheduleExternal;
@@ -3729,6 +3732,8 @@ export function useProtectedCardLayout(
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();
+      // A seat is lifted by its class; cut before the browser paints it.
+      recessLiftedAvatars(scaler);
       observePots();
       schedule();
     });

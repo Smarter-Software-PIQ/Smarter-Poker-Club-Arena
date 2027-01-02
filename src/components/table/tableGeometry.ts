@@ -761,6 +761,17 @@ export function fitSeatToViewport(
 }
 
 /**
+ * Paint order of a chair, by its row: a chair higher on the table paints over
+ * every chair below it, so a tall avatar passes under the name frame above it
+ * (Dan 2027-01-02). Seat order cannot decide this: it starts anywhere on the
+ * ring and runs the wrong way down one side. TablePage.css lifts the player's
+ * own seat (11) and a tabled hand (30) over every row for their cards.
+ */
+export function seatLayer(yPct: number): number {
+  return yPct < 20 ? 10 : yPct < 40 ? 9 : yPct < 70 ? 8 : 7;
+}
+
+/**
  * The lower side chairs of an upright desktop nine-max ring (points of the
  * scaler's height). The ring's own 82.5 left 24.5 points between the middle and
  * corner chairs, less than one whole portrait and plate (Dan 2026-12-30).

@@ -8,3 +8,9 @@ Dan, from a live nine-max cash table he was watching: bring the two lower corner
 Measured in a rendered table at eleven window sizes, 795x1155 to 2560x1440, with every player betting: no bet, plate or action caption touches a board card, a stack or the player's hole cards. Phones and every other seat count are unchanged.
 
 Pinned by `tests/desktop-table-chairs-and-wagers.law.test.ts`.
+
+## A Tall Avatar Passes Under The Frame Above It
+
+Dan, the same day: a taller avatar must always be recessed under the frame above it. Two causes let one paint over it. Every chair had the same paint order, so seat order decided, and it runs upward on the left and downward on the right. A seat lifted to show its cards carried its avatar up with them. Chairs now paint by row, and a lifted seat has the frame above cut out of its avatar. No size or position changes.
+
+Proved by stretching every avatar to 2.6 times its height on nine, eight and six seat tables at phone and desktop sizes, at rest and at showdown. Pinned by `tests/a-tall-avatar-passes-under-the-frame-above.law.test.ts`.

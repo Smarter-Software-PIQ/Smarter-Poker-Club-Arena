@@ -2194,7 +2194,9 @@
 .seat-wrapper {
   position: absolute;
   transform: translate(-50%, -50%);
-  z-index: 10;
+  /* The row's paint order: a tall avatar passes under the name frame above it.
+     `seatLayer` in tableGeometry.ts. */
+  z-index: var(--seat-layer, 10);
 }
 
 /* HERO LIFT — the HOOK survives; the values are retired (Dan 2026-08-25 r2).
@@ -2240,15 +2242,6 @@
    explicit and wins on specificity rather than on file order. */
 .seat-wrapper--hero:not(.seat-wrapper--showing) {
   z-index: 11;
-}
-
-/* On a short six-max phone felt a lower player's headwear reaches the name box
-   of the player above him. The box is what is read there. Seats are drawn in
-   seat order, which starts anywhere on the ring, so the order is stated. */
-@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page[data-seats='6'] .seat-wrapper--low:not(.seat-wrapper--showing) {
-    z-index: 9;
-  }
 }
 
 /* The two `@media (max-height: 700px|600px)` blocks that used to sit here held

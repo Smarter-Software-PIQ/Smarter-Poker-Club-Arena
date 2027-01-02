@@ -104,7 +104,7 @@ export const playfieldCanChange = (files) =>
 // engine tests than before. The list is not trusted to memory: tests/not-every-change-is-the-same
 // walks what useProtectedCardLayout.ts imports and fails on a placement file that is missing here.
 const sharedGeometry =
-  /^src\/(?:components\/table\/(?:SeatSlot|DealerButton|seatPortrait|generatedPortrait|portraitRail|topChairRail|opponentAvatarLayout|tableGeometry|tableScalerContext|villainFanSpec|heroPrivateReservations|avatarCrownBounds|mobileAvatar(?:Size|Enlargement|Reservations)|(?:board|dealerButton|wager)Clearance|wagerSettlement)|hooks\/(?:useProtectedCardLayout|layoutPassBudget|tablePicture)|lib\/(?:tableSeatGeometry|desktopTableFit|seatOwnership|retainedWagerAnchor|protected(?:Card|Wager)Placement)|pages\/TablePage)\.(?:css|tsx?)$/;
+  /^src\/(?:components\/table\/(?:SeatSlot|DealerButton|seatPortrait|generatedPortrait|portraitRail|topChairRail|opponentAvatarLayout|tableGeometry|tableScalerContext|villainFanSpec|heroPrivateReservations|avatarCrownBounds|mobileAvatar(?:Size|Enlargement|Reservations)|(?:board|dealerButton|wager)Clearance|wagerSettlement)|hooks\/(?:useProtectedCardLayout|layoutPassBudget|tablePicture)|lib\/(?:tableSeatGeometry|desktopTableFit|seatOwnership|avatarUnderFrameAbove|retainedWagerAnchor|protected(?:Card|Wager)Placement)|pages\/TablePage)\.(?:css|tsx?)$/;
 export const placesTheTable = (file) => sharedGeometry.test(file);
 
 // A SUITE THAT OPENS THE BUILT CLIENT RUNS WHEN IT CHANGES (2027-01-01). Words in tests/ decide nothing, so a pull

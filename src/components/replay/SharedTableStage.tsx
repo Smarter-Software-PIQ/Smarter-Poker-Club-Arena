@@ -44,6 +44,7 @@ import {
   tabledCardWidthPx,
   POT_ANCHOR_PCT,
   PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX,
+  seatLayer,
 } from '../table/tableGeometry';
 import logo from '../../assets/smarter-poker-letter-logo.png';
 import '../../styles/table-design-tokens.css';
@@ -509,6 +510,7 @@ export default function SharedTableStage({
                 '--collect-dy': collect.y + 'px',
                 left: spot.x + '%',
                 top: spot.y + '%',
+                '--seat-layer': seatLayer(spot.y),
                 '--deal-from-x': 50 - spot.x + 'cqw',
                 '--deal-from-y': 50 - spot.y + 'cqh',
                 '--fold-to-x': 50 - spot.x + 'cqw',
