@@ -1,11 +1,12 @@
 -- A BUSY STANDALONE CLUB, on top of world.sql and fill.sql. Every row is invented.
--- 1,201 members under 30 agents, 60 open tables with six players each, 8 weeks of play.
+-- 1,201 members under 30 agents, 60 open tables with six players each, 8 weeks of play. Loaded by run.py.
 \set ON_ERROR_STOP 1
 SET client_min_messages = warning;
 SET search_path = public, extensions;
 SET synchronous_commit = off;
 SELECT setseed(0.7) \g /dev/null
 CALL fullsize.bulk(true);
+UPDATE clubs SET opening_checklist_started_at = now() WHERE id = fullsize.id('club');
 INSERT INTO agents (id, user_id, club_id, role, status, commission_rate, player_rakeback_rate, credit_limit, credit_used)
   SELECT fullsize.id('agent' || g), fullsize.u(g), fullsize.id('club'), 'agent', 'active', 0.3, 0.1, 1000, 0 FROM generate_series(1, 30) g;
 UPDATE club_members SET role = 'agent' WHERE club_id = fullsize.id('club') AND user_id IN (SELECT fullsize.u(g) FROM generate_series(1, 30) g);

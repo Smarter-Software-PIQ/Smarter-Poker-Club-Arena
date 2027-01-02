@@ -1,5 +1,5 @@
-lobby|club home|get_club_home('b5a7c1ab-0000-4000-8000-000000000001')
-lobby|players playing|get_club_players_playing('b5a7c1ab-0000-4000-8000-000000000001')
+lobby|club home|get_club_home(C::text)
+lobby|players playing|get_club_players_playing(C::text)
 lobby|tables|ca_club_tables(C)
 lobby|cash game|fn_cash_game_lobby(fullsize.id('cg1'))
 lobby|roster live|ca_club_roster_live(C)
