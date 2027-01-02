@@ -18,6 +18,9 @@ const MIGRATIONS = [
   '20270101081500_own_phone_rule_reaches_every_promo_door.sql',
   '20270101081600_own_phone_rule_reaches_the_free_drops.sql',
 ];
+/** Judges a standing denial again when something new is known about the player. */
+const JUDGED_AGAIN =
+  '20270102155109_an_automatic_denial_is_judged_again_when_something_new_is_kn.sql';
 const PG_BIN = postgresBin();
 /** A Unix socket path holds 104 bytes on macOS, so a long temp folder falls back to its root. */
 const socketHome = () => {
@@ -257,5 +260,161 @@ maybeDescribe('own phone and own number is never flagged (PostgreSQL 17)', () =>
     );
     expect(psql(`select smarter_private.fn_ca_account_promo_eligible('${TWIN}')`)).toBe('t');
     expect(psql(`select smarter_private.fn_ca_account_promo_eligible('${ALT}')`)).toBe('f');
+  });
+
+  describe('a denial is judged again when something new is known (20270102155109)', () => {
+    const DEVICE = (n: number) => `${String(n).repeat(8)}-4444-4444-4444-444444444444`;
+    const [JEN, VOIP, PERSON, DUMP, LATE] = ['1', '2', '3', '4', '5'].map(
+      (n) => `00000000-0000-0000-0000-0000000000a${n}`
+    );
+    const decision = (u: string) =>
+      psql(`select decision from ca_signup_bonus_reviews where user_id='${u}'`);
+    const paid = (u: string) =>
+      psql(`select count(*) from sp_signup_welcome_back_awards where user_id='${u}'`);
+    const opens = (u: string, device: string, ip = '2.2.2.2') =>
+      psql(`insert into anti_cheat_device_sightings values ('${u}','${device}','${ip}')`);
+
+    beforeAll(() => {
+      psql(`
+create function smarter_private.free_signup_chips_from() returns timestamptz language sql as $$ select '2026-12-01'::timestamptz $$;
+create function smarter_private.free_signup_chips_until() returns timestamptz language sql as $$ select '2027-02-01'::timestamptz $$;
+alter table club_invite_promo_offers add offer_type text, add status text;
+create function smarter_private.midway_referral_settle_friend(uuid) returns void language sql as 'select null::void';
+create function smarter_private.notify_owners_for_referred_user(uuid) returns void language sql as 'select null::void';
+-- The door: refuses a denied account, asks the gate unless approved, pays an account once.
+create function fn_ca_signup_bonus(u uuid) returns jsonb language plpgsql as $$ begin
+  if exists (select 1 from ca_signup_bonus_reviews where user_id=u and decision='denied') then
+    return '{"status":"review_denied"}'; end if;
+  if exists (select 1 from sp_signup_welcome_back_awards where user_id=u) then return '{"status":"already_claimed"}'; end if;
+  if not exists (select 1 from ca_signup_bonus_reviews where user_id=u and decision='approved')
+     and (smarter_private.fn_ca_free_signup_bonus_auto_deny(u) ->> 'allow')::boolean is not true then
+    return '{"status":"auto_denied"}'; end if;
+  insert into sp_signup_welcome_back_awards(user_id,status,op_id,awarded_at,amount) values (u,'awarded',gen_random_uuid(),now(),25);
+  return '{"status":"awarded"}'; end $$;
+set check_function_bodies = off;
+${readFileSync(join(ROOT, 'tests/fixtures/signup-denial-judged-again-20270102/before.sql'), 'utf8')}
+create trigger zz_signup_bonus_on_device_sighting after insert on anti_cheat_device_sightings
+  for each row execute function fn_ca_signup_bonus_on_device_sighting();
+create trigger zzz_midway_referral_pays_on_verification after update of email_verified, phone_verified on profiles
+  for each row when (new.phone_verified is true and old.phone_verified is distinct from true)
+  execute function smarter_private.midway_referral_on_verified();`);
+      for (const [i, u] of [JEN, VOIP, PERSON, DUMP, LATE].entries()) {
+        psql(`
+insert into auth.users(id,created_at,email,is_anonymous) values ('${u}','2027-01-01','new${u.slice(-1)}x@y${i}.com',false);
+insert into profiles(id,created_at,phone,phone_verified,username) values ('${u}','2027-01-01','+1773555010${i}',${u !== LATE},'u${i}');
+insert into anti_cheat_device_sightings values ('${DAD}','${DEVICE(i + 4)}','1.1.1.1');
+`);
+      }
+      // Each first opens on a friend's phone, and is denied there.
+      for (const [i, u] of [JEN, VOIP, PERSON, DUMP].entries()) {
+        opens(u, DEVICE(i + 4), '1.1.1.1');
+      }
+      psql(
+        `update ca_signup_bonus_reviews set decided_by='${DAD}', note='denied by staff' where user_id='${PERSON}'`
+      );
+      psql(
+        `insert into smarter_private.ca_bonus_auto_denials values ('${DUMP}','free_bonus_chip_dump','{"winner_id":"x"}','{}')`
+      );
+    }, 120_000);
+
+    it('was the defect: her own phone came 21 minutes later and changed nothing', () => {
+      expect([JEN, VOIP, PERSON, DUMP].map(decision)).toEqual(Array(4).fill('denied'));
+      opens(JEN, DEVICE(9));
+      expect(psql(`select smarter_private.fn_ca_has_own_phone_and_number('${JEN}')`)).toBe('t');
+      expect([decision(JEN), paid(JEN)]).toEqual(['denied', '0']);
+    });
+
+    it('installs over what production holds, leaves what it declares, and clears her denial once', () => {
+      const sql = readFileSync(join(ROOT, 'supabase/migrations', JUDGED_AGAIN), 'utf8');
+      psql(
+        'set check_function_bodies = off;\n' + sql.replace(/DO \$probe\$[\s\S]*?\$probe\$;/, '')
+      );
+      for (const [, fn, md5] of sql.matchAll(
+        /@live-proof: md5\(pg_get_functiondef\('([^']+)'::regprocedure\)\) = '([0-9a-f]{32})'/g
+      ))
+        expect(psql(`select md5(pg_get_functiondef('${fn}'::regprocedure))`)).toBe(md5);
+      expect([JEN, VOIP, PERSON, DUMP].map(decision)).toEqual([
+        'approved',
+        'denied',
+        'denied',
+        'denied',
+      ]);
+      expect(psql(`select note from ca_signup_bonus_reviews where user_id='${JEN}'`)).toMatch(
+        /^cleared_by_owner_rule_2027-01-01: .*device_sighting_collision.*Was auto_denied/
+      );
+    });
+
+    it('her next device brings the chips through the normal door, once', () => {
+      expect(paid(JEN)).toBe('0');
+      opens(JEN, 'aaaaaaaa-4444-4444-4444-444444444444');
+      opens(JEN, 'bbbbbbbb-4444-4444-4444-444444444444');
+      expect(paid(JEN)).toBe('1');
+    });
+
+    it('a VoIP number stays denied even on a phone of its own', () => {
+      psql(`insert into club_invite_promo_offers(user_id,carrier_type) values ('${VOIP}','voip')`);
+      opens(VOIP, 'cccccccc-4444-4444-4444-444444444444');
+      expect([decision(VOIP), paid(VOIP)]).toEqual(['denied', '0']);
+    });
+
+    it("a person's decision and a chip dump are never reopened", () => {
+      opens(PERSON, 'dddddddd-4444-4444-4444-444444444444');
+      opens(DUMP, 'eeeeeeee-4444-4444-4444-444444444444');
+      expect([decision(PERSON), decision(DUMP)]).toEqual(['denied', 'denied']);
+    });
+
+    it('the same phone on another network is not news; a number verified just now is', () => {
+      const own = 'ffffffff-4444-4444-4444-444444444444';
+      opens(LATE, DEVICE(8), '1.1.1.1');
+      psql(`select smarter_private.fn_ca_free_signup_bonus_auto_deny('${LATE}')`);
+      opens(LATE, own);
+      expect(decision(LATE)).toBe('denied'); // no verified number yet
+      psql(`alter table profiles disable trigger zzz_midway_referral_pays_on_verification;
+update profiles set phone_verified = true where id='${LATE}';
+alter table profiles enable trigger zzz_midway_referral_pays_on_verification;`);
+      opens(LATE, own, '3.3.3.3');
+      expect(decision(LATE)).toBe('denied');
+      psql(`update profiles set phone_verified = false where id='${LATE}';
+update profiles set phone_verified = true where id='${LATE}';`);
+      expect(decision(LATE)).toBe('approved');
+    });
+
+    it('when the judging raises, the device is still recorded and the caller keeps its own role', () => {
+      const gate = 'smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)';
+      const was = psql(`select pg_get_functiondef('${gate}'::regprocedure)`);
+      const raises = (state: string) =>
+        psql(`create or replace function smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id uuid)
+ returns jsonb language plpgsql as $$ begin raise exception 'gate down' using errcode = '${state}'; end $$;`);
+      const seen = (device: string) =>
+        psql(`select count(*) from anti_cheat_device_sightings where device_id='${device}'`);
+      psql(
+        `update ca_signup_bonus_reviews set decision='denied', note='auto_denied: again' where user_id='${LATE}'`
+      );
+      raises('P0001');
+      const kept = 'abababab-4444-4444-4444-444444444444';
+      expect(
+        psql(`begin;
+do $$ begin perform set_config('request.jwt.claim.role','authenticated',true); end $$;
+insert into anti_cheat_device_sightings values ('${LATE}','${kept}','2.2.2.2');
+select current_setting('request.jwt.claim.role'); commit;`)
+      ).toBe('authenticated');
+      expect([seen(kept), decision(LATE)]).toEqual(['1', 'denied']);
+      // A passing conflict is the app's to report again: nothing is half kept.
+      raises('40P01');
+      const retried = 'cdcdcdcd-4444-4444-4444-444444444444';
+      expect(() => opens(LATE, retried)).toThrow(/gate down/);
+      expect(seen(retried)).toBe('0');
+      psql(was);
+      opens(LATE, retried);
+      expect([seen(retried), decision(LATE)]).toEqual(['1', 'approved']);
+    });
+
+    it('no player or service role can call it', () => {
+      expect(
+        psql(
+          `select bool_or(has_function_privilege(r, 'smarter_private.fn_ca_judge_automatic_denial_again(uuid,text)', 'execute')) from unnest(array['anon','authenticated','service_role']) r`
+        )
+      ).toBe('f');
+    });
   });
 });

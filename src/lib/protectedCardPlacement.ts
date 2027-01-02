@@ -4,11 +4,6 @@ export interface CardBox {
   width: number;
   height: number;
 }
-const intersects = (a: CardBox, b: CardBox, gap: number) =>
-  a.left < b.left + b.width + gap &&
-  a.left + a.width + gap > b.left &&
-  a.top < b.top + b.height + gap &&
-  a.top + a.height + gap > b.top;
 
 /** Nearest clear position, preserving the row size and the association with its seat. */
 export function placeProtectedCardRow(
@@ -18,28 +13,47 @@ export function placeProtectedCardRow(
   gap = 4,
   accept: (box: CardBox) => boolean = () => true
 ) {
-  const xs = [row.left, bounds.left, bounds.left + bounds.width - row.width];
-  const ys = [row.top, bounds.top, bounds.top + bounds.height - row.height];
-  for (const box of protectedBoxes) {
-    xs.push(box.left - row.width - gap, box.left + box.width + gap);
-    ys.push(box.top - row.height - gap, box.top + box.height + gap);
+  const { left: rowLeft, top: rowTop, width, height } = row;
+  const minX = bounds.left,
+    minY = bounds.top,
+    maxX = bounds.left + bounds.width,
+    maxY = bounds.top + bounds.height;
+  // Plain numbers, read once: these are usually DOMRects, whose every field is a
+  // call, and a shown hand asked a hundred of them thousands of times (2027-01-02).
+  const boxes = protectedBoxes.map((box) => ({
+    left: box.left,
+    top: box.top,
+    right: box.left + box.width,
+    bottom: box.top + box.height,
+  }));
+  /** What stands in the way of a row at this left edge, or null off the page. */
+  const inColumn = (left: number) =>
+    left >= minX && left + width <= maxX
+      ? boxes.filter((box) => left < box.right + gap && left + width + gap > box.left)
+      : null;
+  const fits = (left: number, top: number, column: typeof boxes) =>
+    top >= minY &&
+    top + height <= maxY &&
+    column.every((box) => !(top < box.bottom + gap && top + height + gap > box.top));
+
+  const home = inColumn(rowLeft);
+  if (home && fits(rowLeft, rowTop, home) && accept(row)) return row;
+  const xs = new Set([rowLeft, bounds.left, maxX - width]);
+  const ys = new Set([rowTop, bounds.top, maxY - height]);
+  for (const box of boxes) {
+    xs.add(box.left - width - gap).add(box.right + gap);
+    ys.add(box.top - height - gap).add(box.bottom + gap);
   }
-  const fits = (box: CardBox) =>
-    box.left >= bounds.left &&
-    box.top >= bounds.top &&
-    box.left + box.width <= bounds.left + bounds.width &&
-    box.top + box.height <= bounds.top + bounds.height &&
-    protectedBoxes.every((other) => !intersects(box, other, gap)) &&
-    accept(box);
-  if (fits(row)) return row;
   let best: CardBox | null = null;
   let distance = Infinity;
-  for (const left of new Set(xs)) {
-    for (const top of new Set(ys)) {
-      const nextDistance = Math.hypot(left - row.left, top - row.top);
-      if (nextDistance >= distance) continue;
+  for (const left of xs) {
+    const column = inColumn(left);
+    if (!column) continue;
+    for (const top of ys) {
+      const nextDistance = Math.hypot(left - rowLeft, top - rowTop);
+      if (nextDistance >= distance || !fits(left, top, column)) continue;
       const candidate = { ...row, left, top };
-      if (fits(candidate)) {
+      if (accept(candidate)) {
         best = candidate;
         distance = nextDistance;
       }

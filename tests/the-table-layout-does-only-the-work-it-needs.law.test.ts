@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { placeProtectedCardRow, type CardBox } from '../src/lib/protectedCardPlacement';
 import {
   chooseMobileAvatarPaint,
   type PaintBox,
@@ -142,5 +143,94 @@ describe('the table layout does only the work it needs', () => {
     // The lists only a failed allocation reads are built only when it fails.
     expect(hook).toContain('least: () =>');
     expect(hook).toContain('get laneCandidates()');
+  });
+
+  /* 2027-01-02: half of a showdown's pass was the search for a lane for each
+     shown hand, asking every box on the table about every spot. */
+  it('finds every shown hand the lane the plain search finds, reading each box once', () => {
+    /** The search as it was written first: every spot against every box. */
+    const plain = (
+      row: CardBox,
+      boxes: CardBox[],
+      bounds: CardBox,
+      gap: number,
+      accept: (box: CardBox) => boolean
+    ) => {
+      const xs = [row.left, bounds.left, bounds.left + bounds.width - row.width];
+      const ys = [row.top, bounds.top, bounds.top + bounds.height - row.height];
+      for (const box of boxes) {
+        xs.push(box.left - row.width - gap, box.left + box.width + gap);
+        ys.push(box.top - row.height - gap, box.top + box.height + gap);
+      }
+      const fits = (box: CardBox) =>
+        box.left >= bounds.left &&
+        box.top >= bounds.top &&
+        box.left + box.width <= bounds.left + bounds.width &&
+        box.top + box.height <= bounds.top + bounds.height &&
+        boxes.every(
+          (b) =>
+            !(
+              box.left < b.left + b.width + gap &&
+              box.left + box.width + gap > b.left &&
+              box.top < b.top + b.height + gap &&
+              box.top + box.height + gap > b.top
+            )
+        ) &&
+        accept(box);
+      if (fits(row)) return row;
+      let best: CardBox | null = null;
+      let distance = Infinity;
+      for (const left of new Set(xs))
+        for (const top of new Set(ys)) {
+          const next = Math.hypot(left - row.left, top - row.top);
+          if (next >= distance) continue;
+          const candidate = { ...row, left, top };
+          if (fits(candidate)) {
+            best = candidate;
+            distance = next;
+          }
+        }
+      return best;
+    };
+    const random = seeded(20270102);
+    const bounds = { left: 0, top: 30, width: 600, height: 1050 };
+    const seen = { home: 0, moved: 0, none: 0 };
+    let reads = 0;
+    let boxes = 0;
+    for (let n = 0; n < 600; n++) {
+      const row = {
+        left: random() * 520,
+        top: 30 + random() * 980,
+        width: 60 + random() * 160,
+        height: 50 + random() * 50,
+      };
+      const count = n % 3 === 0 ? 3 : 20 + Math.floor(random() * 60);
+      const table = Array.from({ length: count }, () => ({
+        // Whole pixels now and then, so edges meet exactly and spots tie.
+        left: n % 2 ? Math.round(random() * 560) : random() * 560,
+        top: n % 2 ? Math.round(random() * 1020) : random() * 1020,
+        width: 20 + random() * (n % 5 === 0 ? 300 : 90),
+        height: 10 + random() * (n % 5 === 0 ? 300 : 70),
+      }));
+      const half = n % 4 === 0 ? 300 : 600;
+      const accept = (box: CardBox) => box.left + box.width / 2 <= half;
+      const counted = table.map((box) => ({
+        get left() {
+          reads++;
+          return box.left;
+        },
+        top: box.top,
+        width: box.width,
+        height: box.height,
+      }));
+      boxes += count;
+      const gap = [0, 3, 4][n % 3];
+      const expected = plain(row, table, bounds, gap, accept);
+      expect(placeProtectedCardRow(row, counted, bounds, gap, accept)).toEqual(expected);
+      seen[!expected ? 'none' : expected === row ? 'home' : 'moved']++;
+    }
+    // Every kind of answer is in the sample, or equality would prove little.
+    for (const [kind, times] of Object.entries(seen)) expect(times, kind).toBeGreaterThan(10);
+    expect(reads / boxes, 'reads of one box').toBeLessThanOrEqual(2);
   });
 });
