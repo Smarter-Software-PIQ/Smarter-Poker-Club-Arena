@@ -25,7 +25,7 @@ vi.mock('../../src/lib/supabase', () => ({
 vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: h.emit } }));
 
 import ClubSettingsUndo from '../../src/components/club/ClubSettingsUndo';
-import { putSettingsBack, savesToPutBack } from '../../src/hooks/useClubSettingsUndo';
+import { afterPutBack, putSettingsBack, savesToPutBack } from '../../src/hooks/useClubSettingsUndo';
 
 const row = (id: string, before_state: object, after_state: object) => ({
   id,
@@ -113,6 +113,17 @@ describe('putting it back', () => {
       'Only The Club Owner'
     );
     expect(h.emit).not.toHaveBeenCalled();
+  });
+
+  it('keeps what the owner has typed and not saved, and never the mistake beside it', () => {
+    const saved = { name: 'Acess', default_rake_percent: 50, rake_cap: 3, description: 'Old' };
+    const typed = { ...saved, description: 'Half Typed', rake_cap: 4 };
+    const undo = save({ name: 'Aces', default_rake_percent: null, rake_cap: 2, logo_url: null });
+    expect(afterPutBack(typed, saved, undo)).toEqual({
+      // The rake cap he was typing in is still his edit; the two mistakes are gone from the form.
+      form: { name: 'Aces', default_rake_percent: -1, rake_cap: 4, description: 'Half Typed' },
+      saved: { name: 'Aces', default_rake_percent: -1, rake_cap: 2, description: 'Old' },
+    });
   });
 
   it('is one tap, with no question', () => {

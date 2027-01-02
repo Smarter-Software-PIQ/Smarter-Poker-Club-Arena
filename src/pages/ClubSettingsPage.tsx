@@ -15,6 +15,7 @@ import { masterBus } from '../core/MasterBus';
 import { ClubsService } from '../services/ClubsService';
 import ClubSettingsUndo from '../components/club/ClubSettingsUndo';
 import {
+  afterPutBack,
   putSettingsBack,
   useClubSettingsUndo,
   type SettingsSave,
@@ -1292,7 +1293,14 @@ export default function ClubSettingsPage() {
       if (!isCurrent()) return;
       setJustSaved(null);
       toast.success(`${save.changes.map((c) => c.label).join(', ')} Put Back As Before`);
-      await loadClubSettings(undefined, { silent: true });
+      if (originalSettings.current) {
+        const saved = originalSettings.current;
+        // Whatever else the owner has typed and not saved stays as he typed it.
+        setSettings((form) => afterPutBack(form, saved, save).form);
+        originalSettings.current = afterPutBack(saved, saved, save).saved;
+      }
+      if ('logo_url' in save.before) setCurrentLogoUrl((save.before.logo_url as string) || null);
+      setBaselineVersion((v) => v + 1);
     } catch (e) {
       reportError(e, 'ClubSettingsPage.Failed_to_put_back');
       if (isCurrent()) toast.error(safeErrorMessage(e, 'That Change Could Not Be Put Back'));

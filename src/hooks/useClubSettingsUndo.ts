@@ -83,6 +83,23 @@ export function savesToPutBack(rows: unknown, current: Values): SettingsSave[] {
   return saves;
 }
 
+/**
+ * The form and its saved copy once `save` has been put back. Only the fields that were put back move,
+ * and one the owner has typed in since keeps what he typed: it is still his unsaved change. Without
+ * this the form held the mistake beside his other edits, and his next Save would have made it again.
+ */
+export function afterPutBack<T extends object>(form: T, saved: T, save: SettingsSave) {
+  const next = { form: { ...form }, saved: { ...saved } };
+  for (const field of Object.keys(save.before) as Field[]) {
+    if (!(field in saved)) continue;
+    const key = field as unknown as keyof T;
+    const value = plain(field, save.before[field]) as T[keyof T];
+    if (form[key] === saved[key]) next.form[key] = value;
+    next.saved[key] = value;
+  }
+  return next;
+}
+
 export async function putSettingsBack(clubUUID: string, save: SettingsSave): Promise<void> {
   const row: Record<string, unknown> = { ...save.before };
   if ('logo_url' in row) {
