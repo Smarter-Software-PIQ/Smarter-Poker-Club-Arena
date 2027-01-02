@@ -57,6 +57,12 @@ export default function PublicDiscoverPage({ path }: { path?: string }) {
             Every Player Gets 500+ Free Diamonds When They Sign Up. No Buy In Necessary To Create An
             Account.
           </p>
+          <p className={styles.copy}>
+            Create Your Own Club, Or Join One With An Invite Code From Its Owner. Play From Your
+            Browser Or The Mobile App. Every Table Runs On A Server Side Shuffle With Collusion
+            Detection, And The Rules Are Public. Wallets, Seats And Live Tables Stay Private To The
+            Players In The Club.
+          </p>
         </section>
 
         <section className="arena-case arena-ops-case" aria-labelledby="facts-heading">
