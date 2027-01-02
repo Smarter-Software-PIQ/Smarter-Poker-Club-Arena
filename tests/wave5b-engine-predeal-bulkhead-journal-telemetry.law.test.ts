@@ -52,7 +52,7 @@ describe('Wave 5B engine pre-deal, bulkhead, keep-alive, telemetry, journal vacu
 
   it('3. fixes keep-alive cold-start race synchronously before await, exports keep-alive stats, and isolates non-tournament background sweeps in BackgroundDatabaseBulkhead', () => {
     const client = read('server/src/services/supabase/client.ts');
-    const reqIdx = client.indexOf('const req = fetch(attemptInput,');
+    const reqIdx = client.indexOf('fetch(attemptInput, {');
     const postInitIdx = client.indexOf('const postInit = createSupabaseKeepAliveDispatcher();');
     const awaitReqIdx = client.indexOf('const response = await req;');
     expect(reqIdx).toBeGreaterThan(-1);
