@@ -80,6 +80,16 @@ export function doorRefused({ status, body }) {
   return [body.ok, body.success, body.allowed, body.authorized].includes(false);
 }
 
+/**
+ * The owner's invitation to somebody outside the club, to a game that is open. A finished tournament is
+ * refused for being finished, whoever is asked, so it says nothing about strangers (2027-01-01).
+ */
+export const strangerInvite = ({ outsiderId, table }) => ({
+  p_recipient_id: outsiderId,
+  p_kind: 'cash',
+  p_table_id: table?.id ?? null,
+});
+
 const NOT_A_MEMBER = /PRIVATE_MEMBERSHIP_REQUIRED/;
 
 /**
@@ -238,18 +248,16 @@ export async function runIsolationCase({ clubId, outsider, owner, svc, rpc, requ
   });
 
   // An invitation the other way: the owner asks somebody who is not in the club.
-  if (eventIds.length) {
-    const invited = await rpc(owner.token, 'fn_send_game_invite', {
-      p_recipient_id: outsider.userId,
-      p_kind: 'tournament',
-      p_tournament_id: eventIds[0],
-    });
-    step(
-      'another club: a game here cannot be brought to somebody who is not in the club',
-      invited.body?.ok === false && invited.body?.reason === 'not_a_member',
-      invited.body
-    );
-  }
+  const invited = await rpc(
+    owner.token,
+    'fn_send_game_invite',
+    strangerInvite({ outsiderId: outsider.userId, table })
+  );
+  step(
+    'another club: a game here cannot be brought to somebody who is not in the club',
+    invited.body?.ok === false && invited.body?.reason === 'not_a_member',
+    invited.body
+  );
 
   const left = [
     ...(await rows(

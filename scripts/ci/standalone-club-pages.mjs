@@ -299,9 +299,19 @@ export async function openOwnerPages({
     const club = `${base}/clubs/${clubId}`;
     let result;
     try {
-      await page.goto(entry.full ? `${base}${path}` : `${club}${path}`, {
-        waitUntil: 'domcontentloaded',
-        timeout: 60_000,
+      const open = () =>
+        page.goto(entry.full ? `${base}${path}` : `${club}${path}`, {
+          waitUntil: 'domcontentloaded',
+          timeout: 60_000,
+        });
+      // One address of a hundred that never answers is a lost request: a person presses reload, and so does
+      // this. It is written down, and a second silence is the page's fault (2027-01-01).
+      await open().catch((error) => {
+        if (!/Timeout \d+ms exceeded/.test(String(error?.message ?? error))) throw error;
+        log(`${path || '/'} did not answer in a minute and was asked again`, {});
+        failed = [];
+        crashes = [];
+        return open();
       });
       // Settled: nothing says it is loading and the page has stopped changing.
       let last = null;

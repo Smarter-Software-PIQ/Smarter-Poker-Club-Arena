@@ -173,6 +173,7 @@ export async function emptyStandingClub({
   leave,
   close,
   endTournament,
+  putHorsesAway,
   settleCashOuts,
   clearPrizes,
   putRolesBack,
@@ -185,6 +186,8 @@ export async function emptyStandingClub({
     report(name, ok, detail);
   };
 
+  // A run that died may have left Horses on, with the club's chips in their stacks.
+  await putHorsesAway(note);
   const schedules = rowsOf(
     await svc(`tournament_schedules?club_id=eq.${clubId}&active=eq.true&select=id,name`),
     'the recurring tournaments'
