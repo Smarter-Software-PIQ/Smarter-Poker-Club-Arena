@@ -52,6 +52,14 @@ export function Review({
 } = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 300, h: 650 });
+  // Rendered behind another tab the table has no place. Keep the last one, as
+  // TablePage does (measuredScalerLeft).
+  const lastLeft = useRef<number | undefined>(undefined);
+  const shownLeft = (scaler: HTMLElement | null) => {
+    const box = scaler?.getBoundingClientRect();
+    if (box?.width) lastLeft.current = box.left;
+    return lastLeft.current;
+  };
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [handRevision, setHandRevision] = useState(0);
   const [activeSeat, setActiveSeat] = useState(
@@ -91,9 +99,11 @@ export function Review({
     document.documentElement.dataset.seats || new URLSearchParams(location.search).get('seats') || 9
   );
   useLayoutEffect(() => {
-    const ro = new ResizeObserver(([e]) =>
-      setSize({ w: e.contentRect.width, h: e.contentRect.height })
-    );
+    const ro = new ResizeObserver(([e]) => {
+      // A hidden tab has no size; TablePage keeps the last one too.
+      if (e.contentRect.width > 0 && e.contentRect.height > 0)
+        setSize({ w: e.contentRect.width, h: e.contentRect.height });
+    });
     ro.observe(ref.current!);
     return () => ro.disconnect();
   }, []);
@@ -148,9 +158,7 @@ export function Review({
     isHero: (p) => p.y === 100,
     canvas: size,
     stageWidthPx: width,
-    canvasLeftPx: desktopFit?.fit.active
-      ? scalerLayoutLeftPx(ref.current)
-      : ref.current?.getBoundingClientRect().left,
+    canvasLeftPx: desktopFit?.fit.active ? scalerLayoutLeftPx(ref.current) : shownLeft(ref.current),
     portraitViewport,
     desktopRail: Boolean(desktopFit?.fit.eligible),
     landscape: false,
