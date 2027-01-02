@@ -1850,7 +1850,9 @@ async function observeTournamentBoard(
           { path: imagePath, contentType: 'image/png' }
         );
         await key.click();
-        await expect(ladder).toBeHidden();
+        // Closed at once; the sheet then slides down, which WebKit draws late on a busy runner.
+        await expect(ladder).toHaveAttribute('data-open', 'false');
+        await expect(ladder).toBeHidden({ timeout: 30_000 });
       }
       const authorityPath = testInfo.outputPath('mobile-live-table-paid-authority.json');
       writeFileSync(authorityPath, JSON.stringify({ ...hudScope, ...paid, rendered }, null, 2));
