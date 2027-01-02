@@ -28,7 +28,7 @@
 -- @replaces-md5: smarter_private.sp_counted_club_ids()=ac1b5a598a4b396cfe20fba64589b5ec
 -- @replaces-md5: public.fn_ca_alarm_drill()=a3b31564bc4b8306d0f1053478170e7b
 -- @replaces-md5: smarter_private.club_is_a_test(uuid)=none
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_is_midway_scope(uuid,uuid,uuid,uuid,jsonb)'::regprocedure)) = '0351fdfac1f613c76cf535268c058b1a'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_is_midway_scope(uuid,uuid,uuid,uuid,jsonb)'::regprocedure)) = '47bb61ecbcd67ba95a99042c1dd9efde'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.sp_counted_club_ids()'::regprocedure)) = 'c3c03c1efa3f50884062da1e4cbd81c6'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_alarm_drill()'::regprocedure)) = '6aa7ddf171c47e931f479bfda43a3079'
 -- @live-proof: NOT has_function_privilege('authenticated','smarter_private.club_is_a_test(uuid)','EXECUTE') AND NOT has_function_privilege('service_role','smarter_private.club_is_a_test(uuid)','EXECUTE')
@@ -80,20 +80,20 @@ AS $function$
         UNION ALL
         SELECT (SELECT t.club_id FROM public.tournaments t WHERE t.id = p_tournament_id) WHERE p_tournament_id IS NOT NULL
         UNION ALL
-        SELECT CASE WHEN pg_input_is_valid(p_metadata->>'club_id', 'uuid') THEN (p_metadata->>'club_id')::uuid END WHERE pg_input_is_valid(p_metadata->>'club_id', 'uuid')
+        SELECT (SELECT x.id FROM public.clubs x WHERE x.id::text = lower(p_metadata->>'club_id')) WHERE COALESCE(p_metadata->>'club_id', '') <> ''
       ) named
       UNION ALL
       SELECT COALESCE((SELECT public.fn_ca_is_fixture_account(u.owner_id) FROM public.unions u WHERE u.id = named.union_id), false) FROM (
         SELECT p_union_id AS union_id WHERE p_union_id IS NOT NULL
         UNION ALL
-        SELECT CASE WHEN pg_input_is_valid(p_metadata->>'union_id', 'uuid') THEN (p_metadata->>'union_id')::uuid END WHERE pg_input_is_valid(p_metadata->>'union_id', 'uuid')
+        SELECT (SELECT x.id FROM public.unions x WHERE x.id::text = lower(p_metadata->>'union_id')) WHERE COALESCE(p_metadata->>'union_id', '') <> ''
       ) named
     ) place), false);
 $function$;
 
 DO $pin$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_is_midway_scope(uuid,uuid,uuid,uuid,jsonb)'::regprocedure)) IS DISTINCT FROM '0351fdfac1f613c76cf535268c058b1a' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_is_midway_scope(uuid,uuid,uuid,uuid,jsonb)'::regprocedure)) IS DISTINCT FROM '47bb61ecbcd67ba95a99042c1dd9efde' THEN
     RAISE EXCEPTION 'EVERY_CLUBS_FINDING: fn_ca_is_midway_scope post-image mismatch: %', md5(pg_get_functiondef('public.fn_ca_is_midway_scope(uuid,uuid,uuid,uuid,jsonb)'::regprocedure));
   END IF;
 END $pin$;
