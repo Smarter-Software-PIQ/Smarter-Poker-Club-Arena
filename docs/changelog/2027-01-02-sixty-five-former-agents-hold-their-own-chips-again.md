@@ -38,4 +38,9 @@ At 8:16 AM Central the guard was fast and the 65 movements were not: each writes
 everything it reads is in memory. So the time of a movement on production cannot be read from the copy.
 
 The same 65 people, amounts and keys are now five files of thirteen, each with its own exact total and its own guard. They
-add to 46,179.32. Any one of them can install without the others. `20270102113002` is marked SUPERSEDED and never runs.
+add to 46,179.32. Any one of them can install without the others.
+`20270102113002` was taken off main: nothing was ever recorded under that version, and a merged file that cannot install holds every
+newer one. Git keeps it at commit 01b0b7399f2f673476051fc62b55b03ac7dba169.
+
+**Why a movement is slow there.** Chips that leave an agent wallet settle the person's promo play through, which adds up every fee
+since the promo pool began. For the slowest file that took 2.3 seconds, and 5.6 seconds for all 65. Thirteen fit.

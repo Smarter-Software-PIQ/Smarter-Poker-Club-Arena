@@ -4,11 +4,20 @@
 --
 -- AUTHORITY. CLAUDE.md 10.9.
 --
--- WHAT HAPPENED, and the cause, are told in 20270102113002, which was to return all 65 balances, 46,179.32, in one
--- transaction. Production refused it twice at its own 8 seconds, on January 2 at 7:42 and 8:16 AM Central, and nothing moved.
--- The first time the question whether somebody had already been made whole was too slow. The second time the 65
--- movements were: each writes the ledger and runs every check of it. So they are installed thirteen at a time. The
--- five files carry the same 65 people, amounts and keys: 9,171.54 + 19,370.15 + 3,858.06 + 6,971.24 + 6,808.33 = 46,179.32.
+-- WHAT HAPPENED, read from chip_ledger on 2027-01-02. 65 people were agents in October 2026 and were made players before
+-- the payout of the weeks they had worked (October 19 in The Felt Society and Deep Stack Society, October 30 in KINGS
+-- CLUB). The commission they had earned was paid afterwards, on October 27 and 28 and November 2, into their agent
+-- wallets, and it paid the players who had been under them. What is left is theirs, 46,179.32 in all, and a player has
+-- no agent wallet on any screen, so none of them could use it. The cause is fixed in 20270102111433: the weekly payout
+-- now moves what a former agent is left with itself, through the function these files call.
+--
+-- WHY FIVE FILES. One file, 20270102113002, was to return all 65 balances in one transaction. Production refused it at its
+-- own 8 seconds every time it was sent on January 2, first at 7:42 and last at 8:29 AM Central, and nothing moved. The
+-- first time the question whether somebody had already been made whole was too slow. After that the movements were:
+-- each one adds up the person's promo fees again, 0.03 to 0.6 seconds. It was taken off main because a merged file that
+-- cannot install holds every newer one, and nothing was ever recorded under its version. Git keeps it at commit
+-- 01b0b7399f2f673476051fc62b55b03ac7dba169. The five files carry the same 65 people, amounts and keys:
+-- 9,171.54 + 19,370.15 + 3,858.06 + 6,971.24 + 6,808.33 = 46,179.32.
 --
 -- WHO GETS WHAT. Each receives the whole balance of their own agent wallet in their own player wallet in the same
 -- club, and nothing else changes:

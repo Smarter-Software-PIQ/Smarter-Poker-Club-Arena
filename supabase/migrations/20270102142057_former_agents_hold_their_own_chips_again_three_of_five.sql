@@ -4,11 +4,8 @@
 --
 -- AUTHORITY. CLAUDE.md 10.9.
 --
--- WHAT HAPPENED, and the cause, are told in 20270102113002, which was to return all 65 balances, 46,179.32, in one
--- transaction. Production refused it twice at its own 8 seconds, on January 2 at 7:42 and 8:16 AM Central, and nothing moved.
--- The first time the question whether somebody had already been made whole was too slow. The second time the 65
--- movements were: each writes the ledger and runs every check of it. So they are installed thirteen at a time. The
--- five files carry the same 65 people, amounts and keys: 9,171.54 + 19,370.15 + 3,858.06 + 6,971.24 + 6,808.33 = 46,179.32.
+-- WHAT HAPPENED, the cause, and why this is five files, are told in file one, 20270102142054. The five carry 65 people:
+-- 9,171.54 + 19,370.15 + 3,858.06 + 6,971.24 + 6,808.33 = 46,179.32.
 --
 -- WHO GETS WHAT. Each receives the whole balance of their own agent wallet in their own player wallet in the same
 -- club, and nothing else changes:
