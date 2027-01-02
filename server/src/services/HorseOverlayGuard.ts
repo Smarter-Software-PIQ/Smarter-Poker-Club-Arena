@@ -714,6 +714,19 @@ async function bountyProjectedMissing(
 }
 
 /**
+ * The release checks run an event that closes short on purpose, in a club of
+ * their own. It filed a money alert about itself on every run, and that alert
+ * is never closed for anybody: 13 of the 15 open on 2027-01-02 were this one
+ * event. Whose club it is decides, by the database's own rule, never its name.
+ * An owner that cannot be read is not a check: the report is made.
+ */
+async function belongsToTheReleaseChecks(ownerId: string | null | undefined): Promise<boolean> {
+  if (!ownerId) return false;
+  const { data, error } = await supabase.rpc('fn_ca_is_fixture_account', { p_user_id: ownerId });
+  return !error && data === true;
+}
+
+/**
  * Keep horses late-registering into every RUNNING MTT of this host whose late
  * registration is open. The final ten-minute overlay check supplements ordinary arrivals.
  */
@@ -1090,17 +1103,19 @@ export async function reportFundedOverlaysOnce(
     if (!shouldContinue()) return reported;
     const { data: clubs, error: clubErr } = await supabase
       .from('clubs')
-      .select('id')
+      .select('id, owner_id')
       .or(`id.eq.${unionId},union_id.eq.${unionId}`);
     if (clubErr) throw new Error(clubErr.message);
-    const clubIds = ((clubs ?? []) as Array<{ id?: string }>)
+    const clubRows = (clubs ?? []) as Array<{ id?: string; owner_id?: string | null }>;
+    const ownerOf = new Map(clubRows.map((c) => [c.id, c.owner_id]));
+    const clubIds = clubRows
       .map((c) => c.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
     if (clubIds.length === 0) return reported;
     const { data: rows, error } = await supabase
       .from('tournaments')
       .select(
-        'id, name, guaranteed_prize, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type'
+        'id, name, club_id, guaranteed_prize, satellite_seats, satellite_target_id, satellite_target, variant, tournament_type'
       )
       .or('guaranteed_prize.gt.0,satellite_seats.gt.0')
       .gt('buy_in_amount', 0)
@@ -1114,6 +1129,7 @@ export async function reportFundedOverlaysOnce(
       SatellitePromiseInput & {
         id: string;
         name: string;
+        club_id?: string;
         guaranteed_prize: unknown;
       }
     >;
@@ -1132,6 +1148,7 @@ export async function reportFundedOverlaysOnce(
       if (!Number.isFinite(posted)) continue;
       fundedOverlaysSeen.add(t.id);
       if (posted <= 0) continue;
+      if (await belongsToTheReleaseChecks(ownerOf.get(t.club_id))) continue;
       reported++;
       await raiseFinancialAlert(
         'warning',
@@ -1165,10 +1182,11 @@ export async function checkGuaranteeSupplyOnce(
     if (nowMs - (supplyCheckedAt.get(unionId) ?? 0) < SUPPLY_CHECK_EVERY_MS) return 0;
     const { data: clubs, error: clubErr } = await supabase
       .from('clubs')
-      .select('id')
+      .select('id, union_id')
       .or(`id.eq.${unionId},union_id.eq.${unionId}`);
     if (clubErr) throw new Error(clubErr.message);
-    const clubIds = ((clubs ?? []) as Array<{ id?: string }>)
+    const clubRows = (clubs ?? []) as Array<{ id?: string; union_id?: string | null }>;
+    const clubIds = clubRows
       .map((c) => c.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
     if (clubIds.length === 0) return 0;
@@ -1195,6 +1213,12 @@ export async function checkGuaranteeSupplyOnce(
     // Unknown supply is not zero supply: say nothing and ask again next cycle.
     if (!supply) return 0;
     supplyCheckedAt.set(unionId, nowMs);
+    /* A club outside every union with no Horses of its own never counted on
+       them, so how many could come says nothing about its guarantee (Alaska
+       Aces, 2027-01-01: "the fleet can supply about 0"). In a union, or in the
+       house, none left is a fault and is still reported. */
+    const alone = unionId !== MIDWAY_UNION_ID && clubRows.every((c) => !c.union_id);
+    if (alone && supply.fleet === 0) return 0;
     const events: SupplyEvent[] = board.map((t) => {
       const levels = Number(t.late_reg_levels ?? t.rebuy_levels ?? 0) || 0;
       const windowMs =
