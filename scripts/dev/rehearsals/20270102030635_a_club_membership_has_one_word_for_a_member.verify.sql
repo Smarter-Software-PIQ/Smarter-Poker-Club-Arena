@@ -74,8 +74,10 @@ ALTER TABLE public.club_members VALIDATE CONSTRAINT club_members_status_words;$r
   x record; m text; n integer; t timestamptz; ms_rows numeric; ms_rule numeric;
 BEGIN
   ALTER TABLE public.club_members DROP CONSTRAINT club_members_status_words;
-  ALTER TABLE public.clubs DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
-  ALTER TABLE public.club_members DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  -- Rows are seeded the way a restore seeds them, which these tables refuse in production.
+  FOR x IN SELECT tgrelid::regclass AS rel FROM pg_trigger WHERE tgname = 'aaa_ca_refuse_replica_money_write' LOOP
+    EXECUTE format('ALTER TABLE %s DISABLE TRIGGER aaa_ca_refuse_replica_money_write', x.rel);
+  END LOOP;
   SET LOCAL session_replication_role = replica;
   INSERT INTO public.unions (id, name, owner_id, slug) VALUES (c_union, 'Midway Union', c_owner, 'midway') ON CONFLICT DO NOTHING;
   INSERT INTO public.clubs (id, name, owner_id, union_id, asset)
@@ -95,26 +97,30 @@ BEGIN
     UNION ALL SELECT c_kings, c_owner, 'owner', 'active', true, false, 0, 0, NULL, 'active', '2026-01-01', '2026-01-01';
   INSERT INTO public.ca_private_record_transport_state (singleton, supabase_enabled) VALUES (true, true) ON CONFLICT DO NOTHING;
   SET LOCAL session_replication_role = origin;
-  ALTER TABLE public.clubs ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
-  ALTER TABLE public.club_members ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
   ANALYZE public.club_members;
   ANALYZE public.profiles;
   PERFORM public.fn_apply_club_ladder(c_felt), public.fn_apply_club_ladder(c_kings);
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
   RAISE NOTICE '% approved of % memberships', (SELECT count(*) FROM public.club_members WHERE status = 'approved'), (SELECT count(*) FROM public.club_members);
 
   -- 1. What it must refuse. Each case is undone before the next.
   CREATE FUNCTION pg_temp.move() RETURNS trigger LANGUAGE plpgsql AS $f$
   BEGIN
     IF TG_ARGV[0] = 'notice' THEN INSERT INTO public.notifications (user_id, type, title) VALUES (NEW.user_id, 'system', 'verify');
-    ELSE UPDATE public.profiles SET diamonds = COALESCE(diamonds, 0) + 1 WHERE id = NEW.user_id; END IF;
-    RETURN NULL;
+    ELSIF TG_ARGV[0] = 'diamond' THEN UPDATE public.profiles SET diamonds = COALESCE(diamonds, 0) + 1 WHERE id = NEW.user_id;
+    ELSE NEW.promo_balance := COALESCE(NEW.promo_balance, 0) + 25; END IF;
+    RETURN NEW;
   END $f$;
   FOR x IN SELECT * FROM (VALUES
-    ('a member owed the paid signup chips', 'can be owed signup chips', format('INSERT INTO public.vip_signup_promo_awards SELECT (jsonb_populate_record(NULL::public.vip_signup_promo_awards, %L::jsonb)).*',
-       jsonb_build_object('id', gen_random_uuid(), 'user_id', md5('p497')::uuid, 'amount_paid_cents', 100, 'chips_status', 'waiting_for_club_join'))),
-    ('a member inside the free signup window', 'can be owed signup chips', format('UPDATE public.profiles SET phone_verified = true, created_at = %L WHERE id = %L', now(), md5('p497')::uuid)),
-    ('a notice', 'more than the word changed: notices', 'CREATE TRIGGER zzzz_verify AFTER UPDATE OF status ON public.club_members FOR EACH ROW EXECUTE FUNCTION pg_temp.move(''notice'')'),
-    ('a Diamond', 'more than the word changed: diamonds', 'CREATE TRIGGER zzzz_verify AFTER UPDATE OF status ON public.club_members FOR EACH ROW EXECUTE FUNCTION pg_temp.move(''diamond'')')
+    ('a member owed the paid signup chips', '%can be owed signup chips%', $q$INSERT INTO public.vip_signup_promo_awards (user_id, stripe_subscription_id, stripe_invoice_id, paid_at, amount_paid_cents)
+       VALUES (md5('p497')::uuid, 'sub_verify', 'in_verify', now(), 100)$q$),
+    ('a member inside the free signup window', '%can be owed signup chips%', $q$UPDATE public.profiles SET phone_verified = true, created_at = now() WHERE id = md5('p497')::uuid$q$),
+    ('a notice', 'more than the word changed: %notices%', $q$ALTER TABLE public.notifications DISABLE TRIGGER USER;
+       CREATE TRIGGER zzzz_verify BEFORE UPDATE OF status ON public.club_members FOR EACH ROW EXECUTE FUNCTION pg_temp.move('notice')$q$),
+    ('a Diamond', 'more than the word changed: %diamonds%', $q$ALTER TABLE public.profiles DISABLE TRIGGER USER;
+       CREATE TRIGGER zzzz_verify BEFORE UPDATE OF status ON public.club_members FOR EACH ROW EXECUTE FUNCTION pg_temp.move('diamond')$q$),
+    ('a chip', 'more than the word changed: %chips%', $q$CREATE TRIGGER zzzz_verify BEFORE UPDATE OF status ON public.club_members FOR EACH ROW EXECUTE FUNCTION pg_temp.move('chip')$q$)
   ) q(what, says, change) LOOP
     m := NULL;
     BEGIN
@@ -123,12 +129,15 @@ BEGIN
       SET LOCAL session_replication_role = origin;
       EXECUTE c_block;
       RAISE EXCEPTION 'it went through';
-    EXCEPTION WHEN raise_exception THEN m := SQLERRM; END;
-    IF m NOT LIKE '%' || x.says || '%' THEN RAISE EXCEPTION 'VERIFY FAILED %: %', x.what, m; END IF;
+    EXCEPTION WHEN OTHERS THEN m := SQLERRM; END;
+    IF m NOT LIKE x.says THEN RAISE EXCEPTION 'VERIFY FAILED %: %', x.what, m; END IF;
     RAISE NOTICE 'refused, %: %', x.what, m;
   END LOOP;
 
   -- 2. The change, timed with everything COMMIT would run, then the rule.
+  FOR x IN SELECT tgrelid::regclass AS rel FROM pg_trigger WHERE tgname = 'aaa_ca_refuse_replica_money_write' LOOP
+    EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write', x.rel);
+  END LOOP;
   t := clock_timestamp();
   EXECUTE c_block;
   SET CONSTRAINTS ALL IMMEDIATE;
@@ -159,5 +168,5 @@ BEGIN
   EXCEPTION WHEN check_violation THEN RAISE EXCEPTION 'VERIFY FAILED the rule refuses %', m; END;
   EXECUTE c_block;
 
-  RAISE EXCEPTION 'VERIFY PASSED 499 rows in % ms with every deferred check, the rule in % ms, 4 wrong states refused, the word refused after it', ms_rows, ms_rule;
+  RAISE EXCEPTION 'VERIFY PASSED 499 rows in % ms with every deferred check, the rule in % ms, 5 wrong states refused, the word refused after it', ms_rows, ms_rule;
 END $verify$;
