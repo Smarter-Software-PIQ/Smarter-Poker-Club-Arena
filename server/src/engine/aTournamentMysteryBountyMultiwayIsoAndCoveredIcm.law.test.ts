@@ -33,8 +33,7 @@
  *     - Postflop `< 3 bb` `short_all_in_call_floor` never forces `fold -> call` when Hero's equity is
  *       strictly below raw pot odds (`equity < toCall / (pot + toCall)`, fixing `fdb3810e` `7.3% < 12.9%`).
  */
-// @reads-docs: docs/horse-option-switch-state.json
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type {
   ActionRecord,
   Card,
@@ -49,11 +48,13 @@ import { seedFastRandom } from './HorseEval.js';
 import { seedHorseBetSizeRandom } from './horsePublicBetSize.js';
 import { seedHorseTimingRandom } from './horsePublicActionTime.js';
 import { withFrozenDecisionClock } from './testing/frozenDecisionClock.js';
+import { BASE_MODS, BASE_STYLE } from './AHoldemTournamentAllInCallIsPriced.fixtures.js';
+import { OPTION_SWITCH_NOTHING_SWITCHED, optionSwitchDecisionOpts } from './HorseOptionSwitch.js';
 import {
-  BASE_MODS,
-  BASE_STYLE,
-  productionDecideOpts,
-} from './HorseHoldemTournamentRaiseDefence.spots.js';
+  STYLE_SWITCH_SOURCE_DEFAULT,
+  styleSwitchBrainOpts,
+  styleSwitchDecisionOpts,
+} from './HorseStyleSwitch.js';
 import {
   effectiveRegularPrizePoolCents,
   evaluateTournamentUtilityDetailed,
@@ -120,11 +121,16 @@ function makeSeat(
   };
 }
 
-let PROD_OPTS: Record<string, unknown> = {};
-
-beforeAll(async () => {
-  PROD_OPTS = await productionDecideOpts();
-});
+const PROD_OPTS: Record<string, unknown> = {
+  ...styleSwitchBrainOpts(
+    styleSwitchDecisionOpts(STYLE_SWITCH_SOURCE_DEFAULT, 'harness-horse', true)
+  ),
+  ...optionSwitchDecisionOpts(OPTION_SWITCH_NOTHING_SWITCHED),
+  omahaOpponentLifetimeHud: true,
+  tournamentUtilityStackScaledMargin: true,
+  holdemTournamentAllInCallIsPriced: true,
+  holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole: true,
+};
 
 afterEach(() => {
   clearDecisionHud();
