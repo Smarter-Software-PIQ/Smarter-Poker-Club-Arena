@@ -22,6 +22,9 @@ const fixture = (name: string) => read(`tests/fixtures/club-horses-db/${name}.sq
 const MIGRATION = read(
   'supabase/migrations/20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql'
 );
+const ONE_BUSY_CLUB = read(
+  'supabase/migrations/20270101212629_one_busy_club_skips_only_itself_when_horses_arrive.sql'
+);
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const [OWNER, CO_OWNER, ANN, BOB, CAT, STRANGER] = [1, 2, 3, 4, 5, 6].map(id);
@@ -197,6 +200,7 @@ beforeAll(() => {
      ${fixture('replaced')}\n${fixture('stubs')}\n${fixture('triggers')}`
   );
   install(MIGRATION);
+  install(ONE_BUSY_CLUB);
   install(`
     INSERT INTO public.profiles(id, username, email, is_horse, horse_status, status)
       SELECT ('00000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'p' || i,
@@ -629,6 +633,36 @@ describe('off means off', () => {
     allHome(c, chips);
   });
 
+  it('a club whose setting is being changed is skipped alone: the other club still gets its Horse', async () => {
+    // The clubs are taken in a fresh order each time, so the busy one comes both first and last over these rounds.
+    for (let round = 0; round < 6; round++) {
+      const c = club();
+      const chips = c.chips();
+      c.set(true);
+      c.set(true, 3, 1000, OWNER, OTHER_CLUB);
+      c.sit(ANN, 1);
+      c.sit(BOB, 1, OTHER_TABLE);
+      const holder = spawn(`${bin}/psql`, ['-X', '-q', '-At'], { env: environment(c.db) });
+      const held = new Promise((done) => holder.stdout.once('data', done));
+      holder.stdin.write(
+        `BEGIN; SELECT 1 FROM smarter_private.club_horse_settings WHERE club_id = '${CLUB}' FOR UPDATE;\n`
+      );
+      await held;
+      const first = c.arrive();
+      expect(first.seated.map((s: { club_id: string }) => s.club_id)).toEqual([OTHER_CLUB]);
+      expect(first.refused).toEqual([
+        { club_id: CLUB, error: 'canceling statement due to lock timeout' },
+      ]);
+      expect(c.chips()).toBe(chips);
+      expect(c.unexplained()).toBe('');
+      const closed = new Promise((done) => holder.on('close', done));
+      holder.stdin.end('COMMIT;\n');
+      await closed;
+      // The next cycle asks again, and the club that was busy gets its own.
+      expect(c.arrive().seated.map((s: { club_id: string }) => s.club_id)).toContain(CLUB);
+    }
+  }, 60_000);
+
   it('a late credit after the Horse has gone still reaches the bank', () => {
     const c = club();
     c.set(true);
@@ -863,11 +897,9 @@ describe("a person's own leave is never refused or held up because of a Horse", 
         ),
         session(c, ENGINE + cashOut(horse)),
       ]);
-      for (const { said: words } of [leaver, off, home])
+      // The arrival too: a busy club is one it skips and names, never an error of the whole call.
+      for (const { said: words } of [leaver, arrival, off, home])
         expect(words).not.toMatch(/deadlock|ERROR/);
-      // The arrival alone waits 100 ms at most and then gives way, whole; the engine asks again next cycle.
-      if (!/^ERROR: {2}canceling statement due to lock timeout\n/.test(arrival.said))
-        expect(arrival.said).not.toMatch(/deadlock|ERROR/);
       expect(c.state()).toMatchObject({ enabled: false });
       c.arrive();
       c.sweep();

@@ -72,7 +72,7 @@ function makeFakeRunner({
   mergeCommitSha = null as string | null,
   autoMergeEnabledAt = null as string | null,
   windowState = 'FAILURE',
-  windowDescription = 'Migrations merge 10-27 min after a cycle; next 7:10 PM CST',
+  windowDescription = 'Migrations merge 10-22 min after a cycle; next 7:10 PM CST',
   checkRuns = makeCheckRuns(),
   dispatchRuns = [] as Array<Record<string, unknown>>,
   applyRuns = [] as Array<Record<string, unknown>>,
@@ -244,13 +244,13 @@ describe('LAW: a migration-window release verifies access before the window open
   });
 
   it('surfaces the exact failed step, deadline and command before the window closes when merge access is missing', () => {
-    // 7:11 PM CST = 01:11Z, inside the 7:10-7:27 PM CST window (16 minutes left).
+    // 7:11 PM CST = 01:11Z, inside the 7:10-7:22 PM CST window (11 minutes left).
     const nowMs = Date.parse('2026-12-05T01:11:00Z');
     const runner = makeFakeRunner({
       viewerLogin: 'cloud-readonly-bot',
       viewerPermission: 'READ',
       windowState: 'SUCCESS',
-      windowDescription: 'Install window open: merge before 7:27 PM CST',
+      windowDescription: 'Install window open: merge before 7:22 PM CST',
     });
 
     const receipt = executeWindowRelease({
@@ -263,11 +263,11 @@ describe('LAW: a migration-window release verifies access before the window open
     });
 
     expect(receipt.window.openNow).toBe(true);
-    expect(receipt.window.minutesUntilClose).toBe(16);
+    expect(receipt.window.minutesUntilClose).toBe(11);
     expect(receipt.mergeResult.status).toBe('requires_action');
     expect(receipt.requiredAction.needed).toBe(true);
     expect(receipt.requiredAction.failedStep).toBe('merge_access');
-    expect(receipt.requiredAction.deadlineChicago).toBe('7:27 PM CST');
+    expect(receipt.requiredAction.deadlineChicago).toBe('7:22 PM CST');
     expect(receipt.requiredAction.reusesExistingChecksOnHead).toBe(HEAD_SHA);
     expect(receipt.requiredAction.exactCommand).toBe(
       `env -u GH_TOKEN -u GITHUB_TOKEN gh pr merge 12683 --repo ${REPO} --squash --match-head-commit ${HEAD_SHA}`
@@ -278,7 +278,7 @@ describe('LAW: a migration-window release verifies access before the window open
     const nowMs = Date.parse('2026-12-05T01:12:00Z');
     const runner = makeFakeRunner({
       windowState: 'SUCCESS',
-      windowDescription: 'Install window open: merge before 7:27 PM CST',
+      windowDescription: 'Install window open: merge before 7:22 PM CST',
     });
     const mergedReceipt = executeWindowRelease({
       mode: 'arm',
@@ -402,7 +402,7 @@ describe('LAW: a migration-window release verifies access before the window open
 
     const w = computeWindowStatus(Date.parse('2026-12-05T00:50:00Z'), 'three-hourly');
     expect(w.openNow).toBe(false);
-    expect(w.closesChicago).toBe('7:27 PM CST');
+    expect(w.closesChicago).toBe('7:22 PM CST');
 
     const src = readFileSync(SCRIPT_PATH, 'utf8');
     expect(src).not.toMatch(/\b(setInterval|setTimeout)\b/);

@@ -1140,7 +1140,28 @@ export interface TableSeatFit {
   tournament: boolean;
   outboardSideLanes: boolean;
   portraitTaper: number | undefined;
+  /** The heads-up table of a tablet or desktop (headsUpRailTable). */
+  headsUpRail: boolean;
   heroAtBottomCenter?: boolean;
+}
+
+/**
+ * Where the opponent of a heads-up table stands off the phone (Dan 2027-01-01).
+ * At the ring's y 5 his name plate hung to 21% of the canvas and the pot, at 23%,
+ * printed over it. Here the plate's bottom edge meets the top of the felt. It is
+ * his chair's own station, so his bet, the button, the pot he wins and every chip
+ * flight are measured from where he really is.
+ */
+export const HEADS_UP_RAIL_Y = -5;
+
+/** The tables TablePage.css draws with the heads-up tablet layout (min-width: 641px). */
+export function headsUpRailTable(table: {
+  shortMatch: boolean;
+  seats: number;
+  viewportWidth: number;
+  landscape: boolean;
+}): boolean {
+  return table.shortMatch && table.seats === 2 && table.viewportWidth > 640 && !table.landscape;
 }
 
 export function fitTableSeats(fit: TableSeatFit): Pos[] {
@@ -1154,8 +1175,8 @@ export function fitTableSeats(fit: TableSeatFit): Pos[] {
     landscape: fit.landscape,
     heroAtBottomCenter: fit.heroAtBottomCenter,
   };
-  return fit.ring.map((pos) =>
-    fitSeatToViewport(
+  return fit.ring.map((pos) => {
+    const seat = fitSeatToViewport(
       pos,
       canvas,
       fit.stageWidthPx,
@@ -1168,8 +1189,9 @@ export function fitTableSeats(fit: TableSeatFit): Pos[] {
       }),
       fit.canvasLeftPx,
       fit.ring.length
-    )
-  );
+    );
+    return fit.headsUpRail && pos.y < 20 ? { ...seat, y: HEADS_UP_RAIL_Y } : seat;
+  });
 }
 
 export function isHeroSeat(seat: Pos): boolean {

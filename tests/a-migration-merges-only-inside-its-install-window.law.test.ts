@@ -113,11 +113,11 @@ describe('a migration merges only inside its install window', () => {
     expect(verdict('2026-11-26T19:09:00Z', [mig(ORDINARY)]).state).toBe('failure');
     expect(verdict('2026-11-26T19:10:00Z', [mig(ORDINARY)]).state).toBe('success');
     expect(verdict('2026-11-26T19:20:00Z', [mig(ORDINARY)]).description).toBe(
-      'Install window open: merge before 1:27 PM CST'
+      'Install window open: merge before 1:22 PM CST'
     );
-    // The in-flight margin: a merge at 13:27 could land after 13:30.
-    expect(verdict('2026-11-26T19:27:00Z', [mig(ORDINARY)]).state).toBe('failure');
-    // Nightly: the 04:00 cycle and the freeze leave only 04:15-04:27.
+    // The in-flight margin: a merge at 13:22 could be given its machine after 13:30.
+    expect(verdict('2026-11-26T19:22:00Z', [mig(ORDINARY)]).state).toBe('failure');
+    // Nightly: the 04:00 cycle and the freeze leave only 04:15-04:22.
     expect(verdict('2026-11-26T10:14:00Z', [mig(ORDINARY)]).state).toBe('failure');
     expect(verdict('2026-11-26T10:15:00Z', [mig(ORDINARY)]).state).toBe('success');
     expect(verdict('2026-11-26T07:20:00Z', [mig(ORDINARY)]).state).toBe('failure'); // 01:20, in the freeze
@@ -128,11 +128,27 @@ describe('a migration merges only inside its install window', () => {
     for (let t = start; t < start + 24 * 3_600_000; t += 60_000) {
       if (mergeWindowOpen(t, C)) {
         expect(releaseFreezeAdmission({ nowMs: t, cadence: C }).admit).toBe(true);
-        expect(releaseFreezeAdmission({ nowMs: t + 3 * 60_000, cadence: C }).admit).toBe(true);
+        expect(releaseFreezeAdmission({ nowMs: t + 8 * 60_000, cadence: C }).admit).toBe(true);
       }
     }
     expect(nextMergeWindow(at('2026-11-26T04:54:00Z'), C)).toBe(at('2026-11-26T10:15:00Z'));
-    expect(mergeWindowCloses(at('2026-11-26T10:15:00Z'), C)).toBe(at('2026-11-26T10:27:00Z'));
+    expect(mergeWindowCloses(at('2026-11-26T10:15:00Z'), C)).toBe(at('2026-11-26T10:22:00Z'));
+  });
+
+  it('leaves room for the install: #15748 would have been held (2027-01-01)', () => {
+    // Merged 1:24:44 PM CST, its dispatch job got a machine at 1:32:04 PM, and
+    // installs were held from 1:30 PM. A merge the window lets through is sent
+    // in time even after the longest wait measured (437 s) and 30 s of checkout.
+    const merged = at('2027-01-01T19:24:44Z');
+    const machine = at('2027-01-01T19:32:04Z');
+    expect(releaseFreezeAdmission({ nowMs: merged, cadence: C }).admit).toBe(true);
+    expect(releaseFreezeAdmission({ nowMs: machine, cadence: C }).admit).toBe(false);
+    expect(mergeWindowOpen(merged, C)).toBe(false);
+    const lastMerge = mergeWindowCloses(at('2027-01-01T19:10:00Z'), C)! - 1;
+    expect(lastMerge).toBe(at('2027-01-01T19:22:00Z') - 1);
+    expect(releaseFreezeAdmission({ nowMs: lastMerge + (437 + 30) * 1000, cadence: C }).admit).toBe(
+      true
+    );
   });
 
   it('holds an unknown cadence like three-hourly, as the applier does', () => {
@@ -193,7 +209,7 @@ describe('a migration merges only inside its install window', () => {
   });
 
   it('a push to main opens a near window, closes a just-ended one, and otherwise does nothing', () => {
-    // 13:00 cycle window 13:10-13:27 CST = 19:10-19:27Z.
+    // 13:00 cycle window 13:10-13:22 CST = 19:10-19:22Z.
     expect(pushAction(at('2026-11-26T18:50:00Z'), C)).toBe('keep'); // opens in 20 min
     expect(pushAction(at('2026-11-26T19:15:00Z'), C)).toBe('keep'); // open now
     expect(pushAction(at('2026-11-26T19:35:00Z'), C)).toBe('sweep'); // closed 8 min ago
@@ -429,7 +445,7 @@ esac
 });
 
 describe('a missed merge window is paged (2026-11-26)', () => {
-  const win = { open: at('2026-11-27T01:10:00Z'), close: at('2026-11-27T01:27:00Z') }; // 7:10-7:27 PM CST
+  const win = { open: at('2026-11-27T01:10:00Z'), close: at('2026-11-27T01:22:00Z') }; // 7:10-7:22 PM CST
   const status = (state: string, description: string, iso: string) => ({
     state,
     description,
@@ -437,16 +453,16 @@ describe('a missed merge window is paged (2026-11-26)', () => {
   });
   const before = status(
     'failure',
-    'Migrations merge 10-27 min after a cycle or 4:15-4:27 AM; next 7:10 PM CST.',
-    '2026-11-26T22:27:46Z'
+    'Migrations merge 10-22 min after a cycle or 4:15-4:22 AM; next 7:10 PM CST.',
+    '2026-11-26T22:22:46Z'
   );
 
   it('finds the window that last closed, never one still open', () => {
     expect(lastClosedWindow(at('2026-11-27T01:31:00Z'), C)).toEqual(win);
-    // 7:20 PM: the 7:10 window is still open, so the last closed one is 4:10-4:27.
+    // 7:20 PM: the 7:10 window is still open, so the last closed one is 4:10-4:22.
     expect(lastClosedWindow(at('2026-11-27T01:20:00Z'), C)).toEqual({
       open: at('2026-11-26T22:10:00Z'),
-      close: at('2026-11-26T22:27:00Z'),
+      close: at('2026-11-26T22:22:00Z'),
     });
   });
 
@@ -457,7 +473,7 @@ describe('a missed merge window is paged (2026-11-26)', () => {
         statuses: [
           status(
             'success',
-            'Install window open: merge before 7:27 PM CST',
+            'Install window open: merge before 7:22 PM CST',
             '2026-11-27T01:11:19Z'
           ),
           before,
@@ -474,7 +490,7 @@ describe('a missed merge window is paged (2026-11-26)', () => {
           statuses: [
             status(
               'success',
-              'Install window open: merge before 4:27 PM CST',
+              'Install window open: merge before 4:22 PM CST',
               '2026-11-26T22:10:57Z'
             ),
             before,
@@ -498,13 +514,13 @@ describe('a missed merge window is paged (2026-11-26)', () => {
     const draft = (number: number, description: string) => ({
       number,
       isDraft: true,
-      statuses: [status('failure', description, '2026-11-26T22:27:46Z')],
+      statuses: [status('failure', description, '2026-11-26T22:22:46Z')],
     });
     const ready = {
       number: 2303,
       isDraft: false,
       statuses: [
-        status('success', 'Install window open: merge before 7:27 PM CST', '2026-11-27T01:11:19Z'),
+        status('success', 'Install window open: merge before 7:22 PM CST', '2026-11-27T01:11:19Z'),
         before,
       ],
     };
@@ -527,19 +543,19 @@ describe('a missed merge window is paged (2026-11-26)', () => {
   });
 
   it('a window whose pull requests merged is held, whatever is left open (2026-12-24, alert 463656)', () => {
-    // 07:10-07:27 Chicago: #14230 and #14232 turned green and merged at 07:10.
+    // 07:10-07:22 Chicago: #14230 and #14232 turned green and merged at 07:10.
     // Every pull request still open had been held in the window for its own fault.
-    const w = { open: at('2026-12-24T13:10:00Z'), close: at('2026-12-24T13:27:00Z') };
+    const w = { open: at('2026-12-24T13:10:00Z'), close: at('2026-12-24T13:22:00Z') };
     const waits = (iso: string) =>
-      status('failure', 'Migrations merge 10-27 min after a cycle or 4:15-4:27 AM; next', iso);
+      status('failure', 'Migrations merge 10-22 min after a cycle or 4:15-4:22 AM; next', iso);
     const open = (number: number, updatedAt: string, why: string, iso: string) => ({
       number,
       isDraft: false,
       updatedAt,
       statuses: [
-        waits('2026-12-24T10:27:02Z'),
+        waits('2026-12-24T10:22:02Z'),
         status('failure', why, iso),
-        waits('2026-12-24T13:27:02Z'),
+        waits('2026-12-24T13:22:02Z'),
       ],
     });
     const leftOpen = [
@@ -571,13 +587,13 @@ describe('a missed merge window is paged (2026-11-26)', () => {
       updatedAt: '2026-12-24T13:10:20Z',
       statuses: [
         waits('2026-12-24T11:41:21Z'),
-        status('success', 'Install window open: merge before 7:27 AM CST', '2026-12-24T13:10:00Z'),
+        status('success', 'Install window open: merge before 7:22 AM CST', '2026-12-24T13:10:00Z'),
       ],
     };
     expect(windowVerdict(w, [merged, ...leftOpen])).toBe('held');
 
     // The same reason written OUTSIDE the window proves nothing: still missed.
-    const untouched = { ...leftOpen[0], statuses: [waits('2026-12-24T10:27:02Z')] };
+    const untouched = { ...leftOpen[0], statuses: [waits('2026-12-24T10:22:02Z')] };
     expect(windowVerdict(w, [...leftOpen.slice(1), untouched])).toBe('missed');
     // Nor does a keeper that could not work the window out.
     const broken = open(
@@ -595,9 +611,9 @@ describe('a missed merge window is paged (2026-11-26)', () => {
     });
     expect(
       mergedInWindow(w, [
-        node(1, '2026-12-24T13:10:19Z', 'Install window open: merge before 7:27 AM CST'),
+        node(1, '2026-12-24T13:10:19Z', 'Install window open: merge before 7:22 AM CST'),
         node(2, '2026-12-24T13:12:00Z', 'No ordinary migration in this pull request'),
-        node(3, '2026-12-24T14:12:00Z', 'Install window open: merge before 7:27 AM CST'),
+        node(3, '2026-12-24T14:12:00Z', 'Install window open: merge before 7:22 AM CST'),
       ]).map((n: { number: number }) => n.number)
     ).toEqual([1]);
   });
@@ -665,7 +681,7 @@ describe('the window opens on time (2026-11-27)', () => {
   // turned green at 04:18:15; the push keeper wrote "failure" for it at
   // 04:15:14 from a verdict taken at 04:11:40.
   const OPEN = at('2026-11-27T10:15:00Z');
-  const CLOSE = at('2026-11-27T10:27:00Z');
+  const CLOSE = at('2026-11-27T10:22:00Z');
   const pr = (
     number: number,
     updatedAt: string,
@@ -756,7 +772,7 @@ describe('the window opens on time (2026-11-27)', () => {
       },
     });
     expect(writes).toContain(OPEN); // the opening write lands at 04:15:00 exactly
-    expect(writes).toContain(CLOSE); // and the closing one at 04:27:00
+    expect(writes).toContain(CLOSE); // and the closing one at 04:22:00
     expect(writes[writes.length - 1]).toBe(CLOSE);
     for (const w of writes.slice(1)) expect(w % 60_000).toBe(0);
     const openRead = reads[writes.indexOf(OPEN)];
@@ -886,10 +902,10 @@ describe('one GitHub hiccup never ends a pass or leaves a window open (2026-11-2
   });
 
   it('the keeper outlives a dead pass and does not stop until a closing pass is clean', async () => {
-    // 13:00 CST cycle: window 13:10-13:27 CST = 19:10-19:27Z. The clock moves
+    // 13:00 CST cycle: window 13:10-13:22 CST = 19:10-19:22Z. The clock moves
     // only when the keeper sleeps; each read is one pass.
     let clock = Date.parse('2026-11-26T19:15:00Z');
-    const CLOSES = Date.parse('2026-11-26T19:27:00Z');
+    const CLOSES = Date.parse('2026-11-26T19:22:00Z');
     const passes: { at: number; failed: boolean }[] = [];
     const real = { exec: ghRunner.exec, pause: ghRunner.pause };
     ghRunner.pause = () => {};
@@ -944,10 +960,10 @@ describe('one GitHub hiccup never ends a pass or leaves a window open (2026-11-2
 describe('a one-shot sweep never opens a window (2026-11-27)', () => {
   const REPO = 'o/r';
   const OPENS = at('2026-11-26T19:10:00Z'); // 1:10 PM CST
-  const CLOSES = at('2026-11-26T19:27:00Z'); // 1:27 PM CST
-  const LAST_MINUTE = at('2026-11-26T19:26:31Z');
+  const CLOSES = at('2026-11-26T19:22:00Z'); // 1:22 PM CST
+  const LAST_MINUTE = at('2026-11-26T19:21:31Z');
   const MIGRATION = 'supabase/migrations/20261127000000_x.sql';
-  const OPEN_TEXT = 'Install window open: merge before 1:27 PM CST';
+  const OPEN_TEXT = 'Install window open: merge before 1:22 PM CST';
   const fail = (msg: string) =>
     Object.assign(new Error(`Command failed: gh\n${msg}`), { stderr: msg });
 
@@ -1070,19 +1086,19 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
 
   it('an open window is its own next window, to its last millisecond', () => {
     expect(mergeWindowOpen(LAST_MINUTE, C)).toBe(true);
-    expect(nextMergeWindow(LAST_MINUTE, C)).toBe(at('2026-11-26T19:26:00Z'));
-    expect(nextMergeWindow(CLOSES - 1, C)).toBe(at('2026-11-26T19:26:00Z'));
+    expect(nextMergeWindow(LAST_MINUTE, C)).toBe(at('2026-11-26T19:21:00Z'));
+    expect(nextMergeWindow(CLOSES - 1, C)).toBe(at('2026-11-26T19:21:00Z'));
     expect(nextMergeWindow(OPENS + 1, C)).toBe(OPENS);
     // Closed is unchanged: the first whole minute that is open.
     expect(nextMergeWindow(CLOSES, C)).toBe(at('2026-11-26T22:10:00Z'));
     expect(nextMergeWindow(OPENS - 1, C)).toBe(OPENS);
-    // A push anywhere in the last minute holds the window; it was 'sweep' from 1:26:00.001.
-    for (const ms of [at('2026-11-26T19:26:00Z') + 1, LAST_MINUTE, CLOSES - 1])
+    // A push anywhere in the last minute holds the window; it was 'sweep' from 1:21:00.001.
+    for (const ms of [at('2026-11-26T19:21:00Z') + 1, LAST_MINUTE, CLOSES - 1])
       expect(pushAction(ms, C)).toBe('keep');
     expect(pushAction(CLOSES, C)).toBe('sweep');
   });
 
-  it('a keeper started at 1:26:31 PM ends with a failure write at or after 1:27:00', async () => {
+  it('a keeper started at 1:21:31 PM ends with a failure write at or after 1:22:00', async () => {
     const { w, run, clocked } = world(LAST_MINUTE, [{ number: 41, head: head('41a') }]);
     const kept = await run(() => keep(clocked));
     expect(kept).toBe(true);
@@ -1101,14 +1117,14 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
   });
 
   it('a head pushed in the last minute and turned green by its own run is closed by the keeper', async () => {
-    // The keeper's closing read is at 1:26:35 PM (PREFETCH_LEAD_MS before the
-    // close). At 1:26:40 the branch is pushed, and its own pull request run
-    // paints the new head green at 1:26:57. The closing write at 1:27:00 knows
+    // The keeper's closing read is at 1:21:35 PM (PREFETCH_LEAD_MS before the
+    // close). At 1:21:40 the branch is pushed, and its own pull request run
+    // paints the new head green at 1:21:57. The closing write at 1:22:00 knows
     // only the old head, so the new one stayed green.
     const pushed = head('42b', { state: 'SUCCESS', description: OPEN_TEXT });
     const fixture: Fixture = { number: 42, head: head('42a') };
     const { w, run, clocked } = world(at('2026-11-26T19:15:00Z'), [fixture], (state) => {
-      if (state.clock >= at('2026-11-26T19:26:40Z')) fixture.head = pushed;
+      if (state.clock >= at('2026-11-26T19:21:40Z')) fixture.head = pushed;
     });
     const kept = await run(() => keep(clocked));
     expect(kept).toBe(true);
@@ -1148,7 +1164,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
     expect(ONE_SWEEP_BUDGET_MINUTES).toBeLessThan(KEEPER_HORIZON_MINUTES);
   });
 
-  it('takes each verdict at its own write time at the CLOSE: a pass crossing 1:27:00 never writes green', async () => {
+  it('takes each verdict at its own write time at the CLOSE: a pass crossing 1:22:00 never writes green', async () => {
     // Neither is green yet (one that is would be written first, see publishOrder).
     const first: Fixture = { number: 45, updatedAt: '2026-11-26T19:00:00Z', head: head('45a') };
     const second: Fixture = { number: 44, updatedAt: '2026-11-26T18:00:00Z', head: head('44a') };
@@ -1264,7 +1280,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
         sweep({ repo: REPO, nowMs, cadence: C, log: () => {} });
       }
     });
-    // Only the held pull request is written: failure, open at 1:10, closed at 1:27.
+    // Only the held pull request is written: failure, open at 1:10, closed at 1:22.
     expect(w.writes.map((x) => [x.sha, x.state])).toEqual([
       [held.head.sha, 'failure'],
       [held.head.sha, 'success'],
@@ -1347,7 +1363,7 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
         updatedAt: inactiveAt,
         head: head('82a', {
           state: 'FAILURE',
-          description: 'Migrations merge 10-27 min after a cycle or 4:15-4:27 AM; next 1:10 PM CST',
+          description: 'Migrations merge 10-22 min after a cycle or 4:15-4:22 AM; next 1:10 PM CST',
         }),
       };
       const active: Fixture = { number: 83, updatedAt: sixDays, head: head('83a') };
@@ -1366,14 +1382,14 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
       ]);
       // Open: one write (the active one). Close: one write. Neither inactive pull request is touched.
       expect(await writesAt(OPENS)).toEqual([
-        [active.head.sha, 'success', 'Install window open: merge before 1:27 PM CST'],
+        [active.head.sha, 'success', 'Install window open: merge before 1:22 PM CST'],
       ]);
       expect(await writesAt(CLOSES - 1)).toEqual([]);
       expect((await writesAt(CLOSES)).map((x) => [x[0], x[1]])).toEqual([
         [active.head.sha, 'failure'],
       ]);
       expect(await writesAt(at('2026-11-26T22:10:00Z'))).toEqual([
-        [active.head.sha, 'success', 'Install window open: merge before 4:27 PM CST'],
+        [active.head.sha, 'success', 'Install window open: merge before 4:22 PM CST'],
       ]);
       expect(inactiveDone.head.status?.description).toBe(INACTIVE_HELD);
       expect(inactiveOld.head.status?.description).toBe(INACTIVE_HELD);
@@ -1407,11 +1423,11 @@ describe('a one-shot sweep never opens a window (2026-11-27)', () => {
       });
       const heldBefore = st(
         'failure',
-        'Migrations merge 10-27 min after a cycle or 4:15-4:27 AM; next 1:10 PM CST',
+        'Migrations merge 10-22 min after a cycle or 4:15-4:22 AM; next 1:10 PM CST',
         OPENS - 3 * 60 * 60_000
       );
       const inactiveBefore = st('failure', INACTIVE_HELD, OPENS - 3 * 60 * 60_000);
-      const opened = st('success', 'Install window open: merge before 1:27 PM CST', OPENS + 12_000);
+      const opened = st('success', 'Install window open: merge before 1:22 PM CST', OPENS + 12_000);
       const inactive = [81, 82, 83].map((number) => ({
         number,
         isDraft: false,
@@ -1455,7 +1471,7 @@ describe('a run with nothing to open holds no runner (2026-12-24)', () => {
   // 64 of 96 held pull request runs had no migration or were drafts, and 19 of
   // about 190 running jobs were waiting this way while 483 jobs queued.
   const OPENS = at('2026-11-26T19:10:00Z');
-  const CLOSES = at('2026-11-26T19:27:00Z');
+  const CLOSES = at('2026-11-26T19:22:00Z');
   const START = OPENS - 20 * 60_000;
   const SRC = { path: 'src/a.ts', changeType: 'MODIFIED' };
   const one = (over: Record<string, unknown> = {}) => ({

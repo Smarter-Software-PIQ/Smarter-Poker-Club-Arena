@@ -7,6 +7,7 @@ import {
   boardCardWidthPx,
   tabledCardWidthPx,
   fitTableSeats,
+  headsUpRailTable,
   tournamentPortraitSideLanes,
   portraitTableTransform,
   portraitBoardWidthOfFeltPct,
@@ -156,6 +157,12 @@ export function Review({
     tournament: Boolean(tournament),
     outboardSideLanes: outboardTournamentSideLanes,
     portraitTaper: spectator ? 0 : undefined,
+    headsUpRail: headsUpRailTable({
+      shortMatch: document.documentElement.dataset.shortMatch === 'true',
+      seats: n,
+      viewportWidth: viewportW,
+      landscape: false,
+    }),
   });
   /* data-wagers='{"7":{"bet":21760,"stack":0,"action":"all_in"}}' describes chairs one by one: the
    chips in front, the stack behind and the action. A chair it does not name has bet nothing. The
@@ -168,6 +175,8 @@ export function Review({
     : null;
   /* data-board="none" is a hand before the flop: the board's lane is reserved, no card is in it. */
   const boardless = document.documentElement.dataset.board === 'none';
+  /* data-rabbit="3" is a hand folded on the flop whose Rabbit Hunt run-out is on the board. */
+  const rabbit = document.documentElement.dataset.rabbit;
   const cards = [
     { rank: 'K', suit: 'spades' },
     { rank: '4', suit: 'spades' },
@@ -332,7 +341,8 @@ export function Review({
                       ) : (
                         <>
                           <CommunityCards
-                            cards={boardless ? [] : cards}
+                            cards={boardless ? [] : cards.slice(0, rabbit ? Number(rabbit) : 5)}
+                            rabbitCards={rabbit ? cards.slice(Number(rabbit)) : undefined}
                             winningHandDescription={
                               !bomb && document.documentElement.dataset.showdownWinner
                                 ? 'Aces And Kings'
@@ -348,7 +358,9 @@ export function Review({
                                   : 'Two Pair'
                                 : undefined
                             }
-                            stage={boardless ? 'preflop' : 'river'}
+                            stage={
+                              boardless || rabbit === '0' ? 'preflop' : rabbit ? 'flop' : 'river'
+                            }
                             playSounds={false}
                           />
                           {Array.from(
