@@ -168,7 +168,7 @@ BEGIN
   SET CONSTRAINTS ALL DEFERRED;
   RAISE NOTICE '% approved of % memberships', (SELECT count(*) FROM public.club_members WHERE status = 'approved'), (SELECT count(*) FROM public.club_members);
 
-  -- 1. What it must refuse. Each case is undone before the next.
+  -- 1. What it must refuse, asked of every row at once. Each case is undone before the next.
   CREATE FUNCTION pg_temp.move() RETURNS trigger LANGUAGE plpgsql AS $f$
   BEGIN
     IF TG_ARGV[0] = 'notice' THEN INSERT INTO public.notifications (user_id, type, title) VALUES (NEW.user_id, 'system', 'verify');
@@ -191,7 +191,7 @@ BEGIN
       SET LOCAL session_replication_role = replica;
       EXECUTE x.change;
       SET LOCAL session_replication_role = origin;
-      EXECUTE c_block;
+      EXECUTE c_rest;
       RAISE EXCEPTION 'it went through';
     EXCEPTION WHEN OTHERS THEN m := SQLERRM; END;
     IF m NOT LIKE x.says THEN RAISE EXCEPTION 'VERIFY FAILED %: %', x.what, m; END IF;
