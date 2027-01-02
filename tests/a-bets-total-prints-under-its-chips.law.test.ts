@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { globSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import postcss, { type Rule } from 'postcss';
 
@@ -22,6 +22,10 @@ const value = (rule: Rule, prop: string) => {
   return last;
 };
 
+const sheets = readdirSync('src', { recursive: true, encoding: 'utf8' })
+  .filter((file) => file.endsWith('.css'))
+  .map((file) => join('src', file));
+
 describe("a bet's total prints under its chips", () => {
   it('stands the seat stack and its amount in a column', () => {
     const base = rules('src/components/table/ChipPhysics.css').find(
@@ -31,7 +35,7 @@ describe("a bet's total prints under its chips", () => {
   });
 
   it('is never turned back into a row by a seat side, a ring or a breakpoint', () => {
-    for (const file of globSync('src/**/*.css'))
+    for (const file of sheets)
       for (const rule of rules(file)) {
         if (!/\.(?:chip-physics|cp--compact)(?![\w-])[^\s>]*$/.test(rule.selector)) continue;
         const direction = value(rule, 'flex-direction');

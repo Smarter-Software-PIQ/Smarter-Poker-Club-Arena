@@ -240,8 +240,9 @@ function settleBets(scaler: HTMLElement, phone: boolean): void {
       (drawn.length ? drawn : [box]).some((piece) =>
         meet(piece, other, other === board ? 0 : sliver)
       );
+    // A replay is neither a phone table nor the desktop one; its totals are read too.
     const guardAmount =
-      protectPot || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
+      protectPot || !phone || raisedPot || (phone && !!bet.closest('.seat__wager-group--allin'));
     const figure =
       puck || desktop
         ? box

@@ -7095,8 +7095,15 @@
     line-height: 1;
     padding-block: 0;
   }
+  /* A full ring's all-in leaves the least height of all: the discs close up
+     and the total tucks against the lowest one. */
   .table-page[data-seats='9'] .seat__bet-chips .chip-physics {
-    gap: 1px;
+    --cp-chip-slice: calc(var(--cp-chip-size) * 0.12);
+    --cp-chip-overlap: calc(var(--cp-chip-slice) - var(--cp-chip-size));
+    gap: 0;
+  }
+  .table-page[data-seats='9'] .seat__bet-chips .cp-amount {
+    margin-top: -3px;
   }
   .table-page[data-seats='9'] .seat__bet-chips .cp-amount {
     padding-inline: 0;
