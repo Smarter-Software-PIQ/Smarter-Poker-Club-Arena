@@ -886,8 +886,8 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
 
 export default CardImage;
 
-// The private face must be identical for every rank in a group, even at
-// full drag. Only release mounts the original deck artwork.
+// A number card's private face is identical for every rank in its group, even at
+// full drag. A royal card shows its own figure instead (RiverPeel.tsx).
 const sidePips = {
   A: 0,
   '2': 0,
@@ -909,7 +909,7 @@ export function RiverPeelFace({
   deckStyle,
   children,
 }: Pick<CardImageProps, 'card' | 'deckStyle'> & {
-  /** The robe down both edges of a royal card; drawn for J, Q and K only. */
+  /** The figure of a royal card; drawn for J, Q and K only. */
   children?: React.ReactNode;
 }) {
   const preferred = useDeckStyle();
@@ -934,15 +934,7 @@ export function RiverPeelFace({
     >
       {court && children}
       {(['left', 'right'] as const).map((side) =>
-        /* A suit mark in the corner of a royal card read as the pips of a 4 or
-           a 5. Only the colour-blind deck keeps its suit letter, on the robe. */
-        court ? (
-          deck === 'colorblind' && (
-            <span key={side} className="river-peel__index" data-side={side}>
-              {symbol}
-            </span>
-          )
-        ) : count > 0 ? (
+        !court && count > 0 ? (
           <span key={side} className="river-peel__column" data-side={side}>
             {Array.from({ length: count }, (_, i) => (
               <span className="river-peel__pip" key={i}>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getCardImagePath } from '../../src/components/table/CardImage';
 import { placeRiver } from '../../src/components/table/riverLayout';
@@ -13,7 +13,9 @@ const groups = [
   { ranks: ['4', '5'], count: 2, court: false },
   { ranks: ['6', '7', '8'], count: 3, court: false },
   { ranks: ['9', 'T'], count: 4, court: false },
-  { ranks: ['J', 'Q', 'K'], count: 0, court: true },
+  { ranks: ['J'], count: 0, court: true },
+  { ranks: ['Q'], count: 0, court: true },
+  { ranks: ['K'], count: 0, court: true },
 ] as const;
 
 for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
@@ -26,9 +28,6 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
             ? suit.toUpperCase()
             : { s: '♠', d: '♦', c: '♣', h: '♥' }[suit];
         for (const { ranks, count, court } of groups) {
-          // A royal card shows the side of its robe, never a mark that could be read as a pip
-          // (Dan 2027-01-01). The colour-blind deck alone keeps its suit letter.
-          const indices = court && deckStyle === 'colorblind' ? 2 : 0;
           let firstHint: string | undefined;
           for (const rank of ranks) {
             const card = { suit, rank };
@@ -40,13 +39,24 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
                 count
               );
             }
-            expect(face.querySelectorAll('.river-peel__index')).toHaveLength(indices);
-            expect(container.querySelectorAll('.river-peel__court')).toHaveLength(court ? 1 : 0);
-            expect(face.textContent).toBe(symbol.repeat(count * 2 + indices));
+            // A royal card is swept as the deck's own single figure, unnamed (Dan 2027-01-01).
+            const figures = container.querySelectorAll('.river-peel__court');
+            expect(figures).toHaveLength(court ? 1 : 0);
+            if (court) {
+              expect(figures[0].getAttribute('alt')).toBe('');
+              expect(figures[0].getAttribute('src')).toBe(
+                getCardImagePath(card, deckStyle === 'colorblind' ? '4color' : deckStyle)
+              );
+            }
+            expect(face.textContent).toBe(symbol.repeat(count * 2));
             const paper = container.querySelector('.river-peel__paper')!;
             firstHint ??= paper.outerHTML;
             expect(paper.outerHTML).toBe(firstHint);
-            expect(container.querySelector('img,canvas,[data-rank],[title],[alt]')).toBeNull();
+            expect(
+              container.querySelector(
+                'img:not(.river-peel__court),canvas,[data-rank],[title],[alt]:not([alt=""])'
+              )
+            ).toBeNull();
             expect(container.querySelector('.river-peel')?.getAttribute('aria-hidden')).toBe(
               'true'
             );
@@ -76,6 +86,16 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
     }
   });
 }
+
+it('falls back to the PNG figure when the WebP is missing', () => {
+  const card = { suit: 'd', rank: 'K' } as const;
+  const { container } = render(
+    <RiverPeel card={card} deckStyle="4color" durationMs={3000} state="drag" />
+  );
+  const figure = container.querySelector('.river-peel__court')!;
+  fireEvent.error(figure);
+  expect(figure.getAttribute('src')).toMatch(/diamonds_k\.png$/);
+});
 
 describe('the visual clock', () => {
   const card = { suit: 'd', rank: 'Q' } as const;

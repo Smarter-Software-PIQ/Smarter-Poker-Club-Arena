@@ -1,6 +1,14 @@
 import React from 'react';
 import { ALL_IN_SQUEEZE_CEILING_MS } from '../../config/handCompletionSpec';
-import { CardImage, CardBack, RiverPeelFace, type CardImageProps } from './CardImage';
+import { useDeckStyle } from '../../hooks/useDeckStyle';
+import { decodedCardImageUrl } from '../../utils/deckWarmer';
+import {
+  CardImage,
+  CardBack,
+  RiverPeelFace,
+  getCardImagePath,
+  type CardImageProps,
+} from './CardImage';
 import './RiverPeel.css';
 
 interface RiverPeelProps extends Pick<CardImageProps, 'card' | 'deckStyle'> {
@@ -31,37 +39,25 @@ const fold = Array.from({ length: strips }, (_, index) => {
   );
 });
 
-// The side of a royal card (Dan 2027-01-01: "a true sweat for a face card should
-// be showing the side of the Royalty card, not a pip"). Both long edges carry the
-// robe, in the deck's own inks with one sash in the suit's colour, so the first
-// sliver of a peel is paint. It is one drawing for Jack, Queen and King: never
-// reference the true portrait, rank or deck URL until release, even at full drag.
-const pleats = [14, 28, 41, 53, 64, 76, 87, 99, 112, 126];
-const robe = (
-  <g stroke="#0b0b0b" strokeWidth="0.9" strokeLinejoin="round">
-    <path d="M13 9H36V131H13Z" fill="#b20000" />
-    {pleats.map((y) => (
-      <path key={y} d={`M13 70 30 ${y}`} />
-    ))}
-    <path
-      d="M29 9 24 20 30 31 24 43 30 55 25 70 30 85 24 97 30 109 24 120 29 131H36V9Z"
-      fill="#23478a"
+// A royal card is sweated as the card itself: the deck's own Jack, Queen or King,
+// one full figure, with its corner letter and suit left blank (Dan 2027-01-01).
+// Past the release threshold the whole card snaps in and the corner appears.
+function RoyalFigure({ card, deckStyle }: Pick<CardImageProps, 'card' | 'deckStyle'>) {
+  const preferred = useDeckStyle();
+  // The colour-blind deck has no portraits; it borrows the four-colour ones.
+  const path = getCardImagePath(card, deckStyle ?? preferred) ?? '';
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <img
+      className="river-peel__court"
+      alt=""
+      draggable={false}
+      decoding="sync"
+      src={failed ? path.replace(/\.webp$/, '.png') : decodedCardImageUrl(path)}
+      onError={() => setFailed(true)}
     />
-    <path d="M36 9H45V131H36Z" fill="#e8921c" />
-    {Array.from({ length: 13 }, (_, i) => (
-      <path key={i} d={`M36 ${13 + i * 9} 40.5 ${18 + i * 9} 45 ${13 + i * 9}`} fill="none" />
-    ))}
-    <path d="M13 63.5A6.5 6.5 0 0 1 13 76.5Z" fill="#e8921c" />
-    <path d="M13 67A3 3 0 0 1 13 73Z" fill="#23478a" />
-    <path d="M8 9H13V131H8Z" fill="currentColor" />
-  </g>
-);
-const courtSide = (
-  <svg className="river-peel__court" viewBox="0 0 100 140" focusable="false">
-    {robe}
-    <g transform="rotate(180 50 70)">{robe}</g>
-  </svg>
-);
+  );
+}
 
 // A visual countdown only. The table's hold deadline owns the reveal even if
 // this portal is suspended or unmounted. A rerender must not restart the dial.
@@ -121,7 +117,7 @@ export const RiverPeel = React.forwardRef<HTMLDivElement, RiverPeelProps>(functi
         ) : (
           <>
             <RiverPeelFace card={card} deckStyle={deckStyle}>
-              {courtSide}
+              <RoyalFigure card={card} deckStyle={deckStyle} />
             </RiverPeelFace>
           </>
         )}

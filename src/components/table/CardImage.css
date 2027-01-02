@@ -718,17 +718,11 @@
     inset 0 0 0 var(--face-deck-edge-width, 0px) var(--face-deck-edge, transparent),
     inset 0 0 0 var(--face-deck-inner-width, 0px) var(--face-deck-inner, transparent);
 }
-.river-peel__index,
 .river-peel__column {
   position: absolute;
   left: 6%;
   width: 18%;
   text-align: center;
-}
-.river-peel__index {
-  top: 8%;
-  border-radius: 0.2em;
-  background: white;
 }
 .river-peel__column {
   top: 12%;
@@ -742,11 +736,6 @@
   left: auto;
   right: 6%;
 }
-.river-peel__index[data-side='right'] {
-  top: auto;
-  bottom: 8%;
-}
-.river-peel__index[data-side='right'],
 .river-peel__pip:last-child,
 .river-peel__pip:nth-child(3):nth-last-child(2) {
   transform: rotate(180deg);
