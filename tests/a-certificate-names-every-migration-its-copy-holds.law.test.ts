@@ -140,7 +140,9 @@ function certifiedDigest(stepId: string, control = target): string {
     env: { ...env, SHA: target, FALLBACK_SHA: target, CONTROL_SHA: control, GITHUB_OUTPUT: output },
     encoding: 'utf8',
   });
-  const digest = /^installed=([0-9a-f]{64})$/m.exec(readFileSync(output, 'utf8'))?.[1];
+  const digest = /^installed=([0-9a-f]{64}\+[0-9a-f]{32})$/m.exec(
+    readFileSync(output, 'utf8')
+  )?.[1];
   expect(digest, run.stderr).toBeTruthy();
   return digest!;
 }
