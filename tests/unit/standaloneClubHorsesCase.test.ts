@@ -5,6 +5,7 @@ import {
   horsesRefusal,
   putHorsesAway,
   runHorsesCase,
+  runLimit,
   worstLent,
 } from '../../scripts/ci/standalone-club-horses-case.mjs';
 
@@ -22,6 +23,7 @@ interface Faults {
   staysMember?: boolean;
   handsNever?: boolean;
   notInstalled?: boolean;
+  lostBefore?: number;
 }
 
 function club(faults: Faults = {}) {
@@ -36,6 +38,7 @@ function club(faults: Faults = {}) {
     hands: 0,
     lent: 0,
     result: 0,
+    limit: 0,
     closed: [] as string[],
     legs: [] as { category: string; amount: number; created_at: string }[],
   };
@@ -52,10 +55,11 @@ function club(faults: Faults = {}) {
     success: true,
     available: true,
     enabled: c.on,
-    max_chips: HORSE_LIMITS.chips,
+    max_chips: c.limit,
     playing: c.horse ? 1 : 0,
     chips_out: c.lent,
-    at_risk: c.lent,
+    at_risk: c.lent + (faults.lostBefore ?? 0),
+    ...(faults.lostBefore === undefined ? {} : { lost_7_days: faults.lostBefore }),
     result: c.result,
     bank: c.bank,
   });
@@ -66,6 +70,7 @@ function club(faults: Faults = {}) {
         : { status: 200, body: state() };
     if (fn === 'fn_club_horses_set') {
       c.on = args.p_enabled as boolean;
+      c.limit = Number(args.p_max_chips);
       if (!c.on) stand();
       return { status: 200, body: state() };
     }
@@ -157,6 +162,19 @@ describe('the live proof of Horses in a club outside a union', () => {
     expect(t.steps).toHaveLength(8);
     expect(t.c).toMatchObject({ on: false, horse: false, me: false, closed: [TABLE] });
     expect(t.stop).toHaveBeenCalled();
+  });
+
+  it('is never stopped by what its own earlier runs lost: the limit is what it needs on top of that', async () => {
+    const t = club({ lostBefore: 41.35 });
+    await t.run();
+    expect(t.failed()).toEqual([]);
+    expect(t.c.limit).toBe(HORSE_LIMITS.chips + 41.35);
+    // Before the seven-day count is installed the limit is the run's own.
+    expect(runLimit({ max_chips: 30 })).toBe(HORSE_LIMITS.chips);
+    // And more out than the run asked for is still a failure, however large the limit.
+    const over = club({ lostBefore: 41.35, overLimit: true });
+    await over.run();
+    expect(over.failed()).toContain('horses: the limit was never passed');
   });
 
   it('is not tried, and says so, before the doors are installed', async () => {

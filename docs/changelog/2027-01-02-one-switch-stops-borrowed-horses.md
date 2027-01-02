@@ -16,6 +16,8 @@ The limit started again with every off and on: with a limit of 500, a player tak
 - Only the owner raises the limit past what the owner allowed. A co-owner may turn Horses on and off, lower the limit and put it back. Where no owner has chosen a number, a co-owner's stands, because he already has the club bank. The record of each change says what had been lost in the seven days before it, and the state gives it to the screen (`lost_7_days`, `owner_max_chips`, `may_raise`).
 - `scripts/ops/club-horses-emergency.mjs` writes the emergency migration. `docs/ops/club-horses-emergency-off.md` says when and how.
 
+The live certificate reads `lost_7_days` and sets its limit to what the run needs on top of it, so its standing club is never stopped by its own earlier runs. "The limit is never passed" is still proved, against both numbers.
+
 **What was already right, and is now tested with more than one table and with wins and losses:** closing the club, a suspended club, a pending union application.
 
 **For Horses in events.** Every stop goes through `club_horses_stop`. "Unregister before the start, finish after it" belongs there, once. The limit reads only what a visit lent, returned and when it closed, so a visit for an event counts in full until it closes.

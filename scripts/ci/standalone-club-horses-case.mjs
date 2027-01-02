@@ -27,6 +27,15 @@ const cents = (value) => {
   return Math.round(n * 100);
 };
 
+/**
+ * The limit this run turns Horses on with: what the run needs, plus what Horses already lost this club in the last seven
+ * days. Those losses count against any limit (20270102062114), and this club is played many times a day, so without them
+ * the certificate would one day be stopped by its own earlier runs. Nought before that migration is installed.
+ */
+export function runLimit(state) {
+  return (cents(HORSE_LIMITS.chips) + cents(state?.lost_7_days ?? 0)) / 100;
+}
+
 /** Null, or why the case was not tried: the doors are not installed, or this club is not offered them. */
 export function horsesRefusal(answer) {
   if (answer?.status === 404 || answer?.body?.code === 'PGRST202')
@@ -105,12 +114,13 @@ export async function runHorsesCase({
     worstRisk = Math.max(worstRisk, cents(body.at_risk));
     return body;
   };
+  let limit = HORSE_LIMITS.chips;
   const set = (enabled) =>
     rpc(owner.token, 'fn_club_horses_set', {
       p_club_id: clubId,
       p_enabled: enabled,
       p_max_horses: HORSE_LIMITS.horses,
-      p_max_chips: HORSE_LIMITS.chips,
+      p_max_chips: limit,
     });
   const wallet = async () =>
     (await one(`club_members?club_id=eq.${clubId}&user_id=eq.${alone.userId}&select=chip_balance`))
@@ -133,6 +143,7 @@ export async function runHorsesCase({
     let game = null;
     let dealt = false;
     const first = await state();
+    limit = runLimit(first);
     const walletBefore = await wallet();
     // Whatever happens below, Horses end off, the player ends out of the chair and the game ends closed.
     const putAway = async () => {
@@ -194,7 +205,7 @@ export async function runHorsesCase({
         'horses: the owner turned them on with a small limit',
         on.body?.success === true &&
           on.body.enabled === true &&
-          cents(on.body.max_chips) === cents(HORSE_LIMITS.chips),
+          cents(on.body.max_chips) === cents(limit),
         on.body
       );
       if (on.body?.enabled !== true) return;
@@ -309,11 +320,12 @@ export async function runHorsesCase({
         ...(await read(`category=eq.club_bank_claim&from_entity_id=in.(${ids.join(',')})`)),
       ].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     }
-    const limit = cents(HORSE_LIMITS.chips);
+    // Two promises: this run never had more out than it asked for, and what counts never passed the limit as set.
+    const needed = cents(HORSE_LIMITS.chips);
     step(
       'horses: the limit was never passed',
-      dealt && legs.length > 0 && worstLent(legs) <= limit && worstRisk <= limit,
-      { limit, worstLent: worstLent(legs), worstRisk, legs: legs.length }
+      dealt && legs.length > 0 && worstLent(legs) <= needed && worstRisk <= cents(limit),
+      { needed, limit: cents(limit), worstLent: worstLent(legs), worstRisk, legs: legs.length }
     );
   });
   return null;
