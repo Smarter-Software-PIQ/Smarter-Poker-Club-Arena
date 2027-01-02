@@ -18,3 +18,10 @@ books leave out and nobody can ever be paid.
 **The World Hub** shows the refusal. Its page says what is open once it reads the new `open` and `club` fields.
 
 **Proof.** `tests/unit/anAccountClosesOnceNothingIsOpen.pg.test.ts` shows the faults on production's own bodies first.
+
+## A finished cash out no longer keeps a member
+
+Removing a member refused whoever had an approved cash out, and the agent who approved it. Approving is the end of a cash
+out: the chips have moved. All 37 approved ones on production were finished, so those members could never be removed, and
+the certificate of January 2 stopped there. Only an open cash out refuses now (pending, cancelling, completing, or approved
+and not completed), and only an entry of an event that is not over. Closing an account already asked it this way.

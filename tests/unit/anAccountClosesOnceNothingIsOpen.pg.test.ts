@@ -249,3 +249,60 @@ it(
     }),
   120_000
 );
+
+it(
+  'removes a member whose cash out is finished, and the agent who approved it; an open one refuses both',
+  () =>
+    run('remove-cash-out-', (d) => {
+      const refused = {
+        success: false,
+        error: "Resolve This Member's Cashout Requests First",
+      };
+      // Nobody is under the agent, so the cash out is the only thing in question for either of them.
+      d.sql(`UPDATE club_members SET agent_id = '${OWNER}' WHERE user_id = '${PAT}';
+        INSERT INTO cashout_requests VALUES ('${id(700)}', '${CLUB}', '${PAT}', '${ANN}', 'approved', now());`);
+      // The fault, on production's own body: finished, and refused all the same.
+      expect(d.remove(PAT)).toEqual(refused);
+      d.sql(MIGRATION);
+      for (const open of [
+        `status = 'pending', completed_at = NULL`,
+        `status = 'approved', completed_at = NULL`,
+        `status = 'cancelling', completed_at = NULL`,
+        `status = 'completing', completed_at = NULL`,
+      ]) {
+        d.sql(`UPDATE cashout_requests SET ${open}`);
+        expect([open, d.remove(PAT)]).toEqual([open, refused]);
+        expect([open, d.remove(ANN)]).toEqual([open, refused]);
+      }
+      d.sql(`UPDATE cashout_requests SET status = 'approved', completed_at = now()`);
+      expect(d.remove(PAT)).toMatchObject({ success: true });
+      expect(d.remove(ANN)).toMatchObject({ success: true });
+    }),
+  120_000
+);
+
+it(
+  'an entry of a cancelled or finished event refuses nobody; one of a running event does',
+  () =>
+    run('remove-entry-', (d) => {
+      const refused = {
+        success: false,
+        error: "Settle This Member's Tournament Entry First",
+      };
+      d.sql(`INSERT INTO tournaments VALUES ('${id(800)}', '${CLUB}', 'CANCELLED');
+        INSERT INTO tournament_players VALUES ('${PAT}', '${id(800)}', 'registered');`);
+      expect(d.remove(PAT)).toEqual(refused);
+      d.sql(MIGRATION);
+      for (const status of ['REGISTERING', 'RUNNING']) {
+        d.sql(`UPDATE tournaments SET status = '${status}'`);
+        expect([status, d.remove(PAT)]).toEqual([status, refused]);
+      }
+      d.sql(`UPDATE tournaments SET status = 'CANCELLED'`);
+      expect(d.remove(PAT)).toMatchObject({ success: true });
+      d.sql(
+        `UPDATE tournaments SET status = 'COMPLETED'; UPDATE tournament_players SET user_id = '${FORMER}'`
+      );
+      expect(d.remove(FORMER)).toMatchObject({ success: true });
+    }),
+  120_000
+);

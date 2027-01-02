@@ -18,6 +18,11 @@
 -- The financial check before a closing now asks it too. It counted commission from before a club's launch,
 -- which the club's books leave out and nobody can ever be paid.
 --
+-- AND A CASH OUT THAT IS FINISHED. Removing a member also refused whoever had an approved cash out, and the agent
+-- who approved it. Approving is the end of one: the chips have moved. On production 37 were approved and none of
+-- them was open, so those members could never be removed (the morning certificate of January 2 met it). Only a
+-- cash out that is open refuses now, and only an entry of an event that is not over, as in closing an account.
+--
 -- No chips move here, and no row is changed by installing it.
 --
 -- @replaces-md5: public.fn_close_account(uuid)=2209e8d64aff6ba4650c9a42ffc7dbd1
@@ -27,7 +32,7 @@
 -- @replaces-md5: smarter_private.agent_commission_open(uuid,uuid)=none
 -- @replaces-md5: smarter_private.agent_record_open(uuid,uuid,boolean)=none
 -- @live-proof: md5(pg_get_functiondef('public.fn_close_account(uuid)'::regprocedure)) = '7e4adc59a6738cd4b4f3fca98be38ee2'
--- @live-proof: md5(pg_get_functiondef('public.fn_remove_settled_club_member(uuid,uuid)'::regprocedure)) = 'db78871d83572dc62e2fd805dab830aa'
+-- @live-proof: md5(pg_get_functiondef('public.fn_remove_settled_club_member(uuid,uuid)'::regprocedure)) = '96e4bbbf3e6995cfb8b17a28115c6896'
 -- @live-proof: md5(pg_get_functiondef('public.fn_agent_unsettled_commission(uuid,uuid)'::regprocedure)) = '817dc8121ac16a5bdc756a226488b0bb'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_gdpr_financial_precheck(uuid)'::regprocedure)) = 'cbe98b8c57741153b8e832ae0542eeda'
 -- @live-proof: NOT has_function_privilege('authenticated','smarter_private.agent_commission_open(uuid,uuid)','EXECUTE') AND NOT has_function_privilege('service_role','smarter_private.agent_record_open(uuid,uuid,boolean)','EXECUTE')
@@ -106,7 +111,7 @@ BEGIN
     RAISE EXCEPTION 'CLOSE_ACCOUNT: fn_agent_unsettled_commission is not the definition this was proved against';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ($o2$  RETURN (
+    ($o4$  RETURN (
     SELECT COALESCE(SUM(ac.amount), 0)::numeric
       FROM public.agent_commissions ac
      WHERE ac.club_id = p_club_id
@@ -116,8 +121,8 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM public.agent_commission_settlements s
                         WHERE s.club_id = ac.club_id AND s.user_id = ac.user_id
                           AND ac.created_at >= s.period_start AND ac.created_at < s.period_end));
-$o2$, $n2$  RETURN smarter_private.agent_commission_open(p_club_id, p_user_id);
-$n2$)
+$o4$, $n4$  RETURN smarter_private.agent_commission_open(p_club_id, p_user_id);
+$n4$)
   ) AS x(was, now_is) LOOP
     IF (length(v_def) - length(replace(v_def, r.was, ''))) / length(r.was) <> 1 THEN
       RAISE EXCEPTION 'CLOSE_ACCOUNT: a part of fn_agent_unsettled_commission did not match exactly once: %', left(r.was, 80);
@@ -144,20 +149,20 @@ BEGIN
     RAISE EXCEPTION 'CLOSE_ACCOUNT: fn_ca_gdpr_financial_precheck is not the definition this was proved against';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-    ($o3$    SELECT 'club ' || ac.club_id || ': unclaimed commission '
+    ($o5$    SELECT 'club ' || ac.club_id || ': unclaimed commission '
            || trim(to_char(SUM(ac.amount), 'FM999,999,999,990.00'))
            || ' chips, claimable but not yet claimed'
       FROM public.agent_commissions ac
      WHERE ac.user_id = p_user_id AND ac.settled_at IS NULL AND NOT public.fn_agent_commission_paid_by_period(ac.club_id, ac.user_id, ac.created_at)
      GROUP BY ac.club_id
     HAVING round(SUM(ac.amount), 2) <> 0
-$o3$, $n3$    SELECT 'club ' || c.id || ': unclaimed commission '
+$o5$, $n5$    SELECT 'club ' || c.id || ': unclaimed commission '
            || trim(to_char(o.amount, 'FM999,999,999,990.00'))
            || ' chips, claimable but not yet claimed'
       FROM public.clubs c
      CROSS JOIN LATERAL (SELECT smarter_private.agent_commission_open(c.id, p_user_id) AS amount OFFSET 0) o
      WHERE round(o.amount, 2) <> 0
-$n3$)
+$n5$)
   ) AS x(was, now_is) LOOP
     IF (length(v_def) - length(replace(v_def, r.was, ''))) / length(r.was) <> 1 THEN
       RAISE EXCEPTION 'CLOSE_ACCOUNT: a part of fn_ca_gdpr_financial_precheck did not match exactly once: %', left(r.was, 80);
@@ -206,7 +211,17 @@ $n0$),
     END IF;
   END IF;
 $o1$, $n1$  v_left := smarter_private.agent_record_open(p_club_id, p_user_id);
-$n1$)
+$n1$),
+    ($o2$       AND lower(coalesce(tp.status::text, '')) IN ('registered', 'playing')
+$o2$, $n2$       AND lower(coalesce(tp.status::text, '')) IN ('registered', 'playing')
+       -- An entry of an event that is over holds nobody, whatever its row still says.
+       AND upper(coalesce(tr.status::text, '')) NOT IN ('COMPLETED', 'CANCELLED')
+$n2$),
+    ($o3$       AND cr.status IN ('pending', 'approved')
+$o3$, $n3$       -- An approved cash out is finished: its chips moved when it was approved. Only what is open refuses.
+       AND (cr.status IN ('pending', 'cancelling', 'completing')
+         OR (cr.status = 'approved' AND cr.completed_at IS NULL))
+$n3$)
   ) AS x(was, now_is) LOOP
     IF (length(v_def) - length(replace(v_def, r.was, ''))) / length(r.was) <> 1 THEN
       RAISE EXCEPTION 'CLOSE_ACCOUNT: a part of fn_remove_settled_club_member did not match exactly once: %', left(r.was, 80);
@@ -217,7 +232,7 @@ $n1$)
   IF (SELECT proacl FROM pg_proc WHERE oid = c_fn) IS DISTINCT FROM v_acl THEN
     RAISE EXCEPTION 'CLOSE_ACCOUNT: fn_remove_settled_club_member changed who may call it';
   END IF;
-  IF md5(pg_get_functiondef(c_fn)) IS DISTINCT FROM 'db78871d83572dc62e2fd805dab830aa' THEN
+  IF md5(pg_get_functiondef(c_fn)) IS DISTINCT FROM '96e4bbbf3e6995cfb8b17a28115c6896' THEN
     RAISE EXCEPTION 'CLOSE_ACCOUNT: fn_remove_settled_club_member post-image mismatch: %', md5(pg_get_functiondef(c_fn));
   END IF;
 END $patch$;
