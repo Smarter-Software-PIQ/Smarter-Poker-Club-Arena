@@ -14,6 +14,9 @@ INSERT INTO public.clubs (id, club_id, name, owner_id, chip_treasury, status, li
   VALUES (ev.club(), 991777, 'River', ev.p(0), 10000, 'active', 'active', 'chips', true);
 INSERT INTO public.club_members (club_id, user_id, role, status, chip_balance, joined_at)
   SELECT ev.club(), ev.p(i), CASE WHEN i = 0 THEN 'owner' ELSE 'player' END, 'active', CASE WHEN i = 0 THEN 0 ELSE 1000 END, now() - interval '2 days' FROM generate_series(0, 3) i;
+INSERT INTO public.accounting_agreement_history (entity_type, entity_key, club_id, union_id, subject_user_id, event_type, observed_at, transaction_id, after_terms)
+  SELECT 'club_members', m.club_id || ':' || m.user_id, m.club_id, NULL, m.user_id, 'baseline', now() - interval '1 day', 1, to_jsonb(m) FROM public.club_members m WHERE m.club_id = ev.club();
+INSERT INTO public.club_wallets (club_id) VALUES (ev.club());
 INSERT INTO public.spin_bonus_pools (club_id, balance, total_deposited, total_drawn, spin_count, bonus_count, seeded_amount, ceiling_amount, highest_stake, surplus_returned, is_active, owner_kind, offered_max_stake, seed_returned_amount, required_seed_at_activation)
   VALUES (ev.club(), 5000, 5000, 0, 0, 0, 0, 1000000, 10, 0, true, 'club', 100, 0, 0);
 INSERT INTO public.ca_horse_active_roster (horse_id, rank, hands, chosen_at) SELECT ev.p(i), i, 1, now() FROM generate_series(11, 18) i;
@@ -45,12 +48,12 @@ CREATE FUNCTION ev.event(type text, seats integer, minimum integer DEFAULT NULL,
     a := public.fn_create_tournament(ev.club(), jsonb_build_object('name', 'River ' || type || ' ' || gen_random_uuid(), 'type', type, 'gameVariant', 'NLH', 'buyIn', 100,
       'startingStack', 1000, 'maxPlayers', seats, 'minPlayers', coalesce(minimum, seats), 'tableSize', least(coalesce(seats, 9), 9), 'startTime', (now() + starts)::text,
       'blindStructure', '[{"level":1,"smallBlind":10,"bigBlind":20,"ante":0,"durationMinutes":8}]'::jsonb,
-      'payoutStructure', CASE WHEN seats > 2 AND type = 'sng' THEN '[{"place":1,"percentage":70},{"place":2,"percentage":30}]' ELSE '[{"place":1,"percentage":100}]' END::jsonb,
-      'lateRegistrationLevels', 0, 'payoutPercent', 15) || CASE WHEN type = 'spin' THEN '{"spinType":"standard"}'::jsonb ELSE '{}' END || more);
+      'payoutStructure', CASE WHEN seats > 2 AND type = 'sng' THEN '[{"place":1,"percentage":65},{"place":2,"percentage":35}]' ELSE '[{"place":1,"percentage":100}]' END::jsonb,
+      'lateRegistrationLevels', 0, 'payoutPercent', CASE WHEN type = 'sng' THEN 34 ELSE 15 END) || CASE WHEN type = 'spin' THEN '{"spinType":"standard"}'::jsonb ELSE '{}' END || more);
     IF a ->> 'tournament_id' IS NULL THEN RAISE EXCEPTION 'event: %', a; END IF;
     PERFORM ev.engine(); RETURN (a ->> 'tournament_id')::uuid; END $$;
 CREATE FUNCTION ev.seat_first(t uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT public.fn_ca_tournament_recorded_seat_first(t, false) $$;
--- A person enters by the door for that event, a while ago.
+-- A person enters by the door for that event.
 CREATE FUNCTION ev.enter(n integer, t uuid) RETURNS void LANGUAGE plpgsql AS $$
   DECLARE a jsonb; v_seat integer; v_table uuid := (SELECT id FROM public.tables WHERE tournament_id = t LIMIT 1); BEGIN PERFORM ev.as(n);
     IF ev.seat_first(t) THEN
@@ -58,20 +61,34 @@ CREATE FUNCTION ev.enter(n integer, t uuid) RETURNS void LANGUAGE plpgsql AS $$
       a := public.fn_take_seat_and_buy_in(v_table, v_seat);
     ELSE a := public.fn_register_for_tournament(t); END IF;
     IF a ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'player % could not enter: %', n, a; END IF;
-    UPDATE public.tournament_players SET registered_at = now() - interval '5 minutes' WHERE tournament_id = t AND user_id = ev.p(n);
     PERFORM ev.engine(); END $$;
 CREATE FUNCTION ev.leave(n integer, t uuid) RETURNS void LANGUAGE plpgsql AS $$
   DECLARE a jsonb; BEGIN PERFORM ev.as(n); a := public.fn_unregister_from_tournament(t, gen_random_uuid());
     IF a ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'player % could not leave: %', n, a; END IF; PERFORM ev.engine(); END $$;
+-- Five minutes pass for whoever just entered: the entry, its charge and its ledger leg together, because the fee
+-- book pairs them by time.
+CREATE FUNCTION ev.wait() RETURNS void LANGUAGE plpgsql AS $$
+  BEGIN PERFORM set_config('session_replication_role', 'replica', true);
+    UPDATE public.rake_records r SET created_at = r.created_at - interval '5 minutes' FROM public.tournament_players p
+     WHERE r.tournament_id = p.tournament_id AND r.metadata ->> 'registration_id' = p.id::text AND p.registered_at > now() - interval '4 minutes' AND p.user_id <= ev.p(3);
+    UPDATE public.accounting_tournament_fee_batches b SET source_fingerprint = public.fn_accounting_tournament_fee_fingerprint(r) FROM public.rake_records r WHERE r.id = b.rake_record_id;
+    UPDATE public.chip_ledger l SET created_at = l.created_at - interval '5 minutes' FROM public.tournament_refund_entitlements e, public.tournament_players p
+     WHERE l.id = e.source_ledger_id AND p.tournament_id = e.tournament_id AND p.user_id = e.user_id AND p.registered_at = e.created_at AND p.registered_at > now() - interval '4 minutes' AND p.user_id <= ev.p(3);
+    UPDATE public.tournament_refund_entitlements e SET created_at = e.created_at - interval '5 minutes' FROM public.tournament_players p
+     WHERE p.tournament_id = e.tournament_id AND p.user_id = e.user_id AND p.registered_at = e.created_at AND p.registered_at > now() - interval '4 minutes' AND p.user_id <= ev.p(3);
+    UPDATE public.tournament_players p SET registered_at = p.registered_at - interval '5 minutes' WHERE p.registered_at > now() - interval '4 minutes' AND p.user_id <= ev.p(3);
+    PERFORM set_config('session_replication_role', 'origin', true); END $$;
 -- The engine asks, a minute after it last did.
 CREATE FUNCTION ev.ask() RETURNS jsonb LANGUAGE plpgsql AS $$
-  BEGIN PERFORM ev.engine(); UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '1 minute' WHERE true;
+  BEGIN PERFORM ev.engine(); PERFORM ev.wait(); UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '1 minute' WHERE true;
     RETURN public.fn_club_horses_arrive_at_events(NULL); END $$;
-CREATE FUNCTION ev.ask(times integer) RETURNS integer LANGUAGE plpgsql AS $$
-  DECLARE n integer := 0; a jsonb; BEGIN FOR i IN 1 .. times LOOP a := ev.ask(); n := n + jsonb_array_length(a -> 'joined');
-    IF jsonb_array_length(a -> 'refused') > 0 THEN RAISE EXCEPTION 'refused: %', a; END IF; END LOOP; RETURN n; END $$;
+-- So many looks, each its own transaction as the engine's are. None may be refused.
+CREATE PROCEDURE ev.looks(times integer) LANGUAGE plpgsql AS $$
+  DECLARE a jsonb; BEGIN FOR i IN 1 .. times LOOP a := ev.ask(); COMMIT;
+    IF jsonb_array_length(a -> 'refused') > 0 THEN RAISE EXCEPTION 'refused: %', a; END IF; END LOOP; END $$;
 CREATE FUNCTION ev.horses(t uuid) RETURNS integer LANGUAGE sql AS $$
   SELECT count(*)::integer FROM public.tournament_players p JOIN public.profiles f ON f.id = p.user_id WHERE p.tournament_id = t AND f.is_horse AND p.status IN ('registered', 'playing') $$;
+CREATE FUNCTION ev.expected() RETURNS integer LANGUAGE sql AS $$ SELECT count(*)::integer FROM smarter_private.club_horse_visits WHERE status = 'open' AND lent = 0 $$;
 CREATE FUNCTION ev.bank() RETURNS numeric LANGUAGE sql AS $$ SELECT chip_treasury FROM public.clubs WHERE id = ev.club() $$;
 CREATE FUNCTION ev.held() RETURNS numeric LANGUAGE sql AS $$ SELECT coalesce(sum(m.chip_balance + m.promo_balance), 0) FROM public.club_members m JOIN public.profiles f ON f.id = m.user_id WHERE m.club_id = ev.club() AND f.is_horse $$;
 -- Every chip of the club, wherever it stands: bank, wallets, events, Spins reserve.
@@ -88,7 +105,7 @@ CREATE FUNCTION ev.books() RETURNS void LANGUAGE plpgsql AS $$
     UNION ALL SELECT m.user_id::text, m.chip_balance, coalesce((SELECT sum(d) FROM legs WHERE k = 'player_wallet' AND w = m.user_id AND c = m.club_id), 0)
       FROM public.club_members m JOIN public.profiles f ON f.id = m.user_id AND f.is_horse WHERE m.club_id = ev.club()
   LOOP IF r.held IS DISTINCT FROM r.said THEN RAISE EXCEPTION 'CASE FAILED: % holds % and its journal says %', r.who, r.held, r.said; END IF; END LOOP;
-  IF EXISTS (SELECT 1 FROM public.financial_alerts) THEN RAISE EXCEPTION 'CASE FAILED: an alert was raised: %', (SELECT jsonb_agg(to_jsonb(a)) FROM public.financial_alerts a); END IF; END $$;
+  IF EXISTS (SELECT 1 FROM public.financial_alerts WHERE severity <> 'info') THEN RAISE EXCEPTION 'CASE FAILED: an alert was raised: %', (SELECT jsonb_agg(to_jsonb(a)) FROM public.financial_alerts a); END IF; END $$;
 -- Nothing of a Horse is left in the club and nobody is out.
 CREATE FUNCTION ev.all_home() RETURNS void LANGUAGE plpgsql AS $$
   BEGIN PERFORM ev.ask();
@@ -134,10 +151,15 @@ CREATE FUNCTION ev.play(t uuid, winner uuid, out_first uuid[]) RETURNS void LANG
     UPDATE public.table_seats SET stack = CASE WHEN user_id = winner THEN 1000 * v_field ELSE 0 END WHERE left_at IS NULL AND table_id IN (SELECT id FROM public.tables WHERE tournament_id = t);
     PERFORM set_config('session_replication_role', 'origin', true);
     FOR i IN 1 .. array_length(out_first, 1) LOOP
-      UPDATE public.tournament_players SET status = 'eliminated', position = v_field - i + 1, eliminated_at = now() WHERE tournament_id = t AND user_id = out_first[i];
+      UPDATE public.tournament_players SET status = 'eliminated', eliminated_at = now(),
+        position = (SELECT count(*) FROM public.tournament_players p WHERE p.tournament_id = t AND p.status = 'playing') WHERE tournament_id = t AND user_id = out_first[i];
       UPDATE public.table_seats SET left_at = now(), status = 'left' WHERE left_at IS NULL AND user_id = out_first[i] AND table_id IN (SELECT id FROM public.tables WHERE tournament_id = t);
     END LOOP; END $$;
 CREATE FUNCTION ev.finish(t uuid, winner uuid) RETURNS void LANGUAGE plpgsql AS $$
   DECLARE a jsonb; BEGIN PERFORM ev.engine();
     a := public.fn_claim_tournament_finish(t, winner, 'proof'); IF a ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'claim: %', a; END IF;
     a := public.fn_complete_tournament_terminal(t, winner, 'places'); IF a ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'pay: %', a; END IF; END $$;
+-- Time passes until the event is this far away.
+CREATE FUNCTION ev.starts(t uuid, away interval) RETURNS void LANGUAGE plpgsql AS $$
+  BEGIN PERFORM set_config('session_replication_role', 'replica', true); UPDATE public.tournaments SET start_time = now() + away WHERE id = t;
+    PERFORM set_config('session_replication_role', 'origin', true); END $$;

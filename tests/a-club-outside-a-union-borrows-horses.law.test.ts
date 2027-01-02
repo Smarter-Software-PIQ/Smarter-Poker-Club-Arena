@@ -192,6 +192,75 @@ describe('what stops every Horse in a club', () => {
   });
 });
 
+/**
+ * ITS SIT & GOS AND TOURNAMENTS (owner order, 2027-01-02). Whole events run on production's own schema in
+ * scripts/ci/test-borrowed-horses-in-events-on-production-schema.py; this keeps the parts other work could drop.
+ */
+describe('a Horse in an event', () => {
+  const arrive = () => newest('public.fn_club_horses_arrive_at_events');
+
+  it('is a member on the accounting record before its entry is charged, or the event could never be finished', () => {
+    const body = arrive();
+    const known = body.indexOf('public.accounting_agreement_history');
+    expect(body.slice(known, known + 400)).toContain('a.observed_at <= now()');
+    expect(known).toBeLessThan(body.indexOf('club_horse_lend('));
+    // Named in one look with nothing lent, so the entry can only be paid in a later one.
+    expect(
+      body.indexOf('tournament_id, lent) VALUES (s.club_id, v_horse, t.id, 0)')
+    ).toBeGreaterThan(body.indexOf('club_horse_lend('));
+  });
+
+  it('enters by the doors every Horse uses, on a loan that pays all of it', () => {
+    const body = arrive();
+    for (const door of ['fn_seat_horse_in_seat_first_game(', 'fn_register_horse_for_tournament('])
+      expect(body.indexOf(door)).toBeGreaterThan(body.indexOf('club_horse_lend('));
+    expect(body).toContain('the entry was not paid by the loan');
+  });
+
+  it('is asked for only by the engine, where a person is, inside both limits, behind its own stage', () => {
+    const body = arrive();
+    expect(body).toContain('fn_caller_is_engine() IS NOT TRUE');
+    expect(body).toContain("hashtextextended('club-horses-arrive', 0)");
+    expect(newest('public.fn_club_horses_arrive')).toContain(
+      "hashtextextended('club-horses-arrive', 0)"
+    );
+    for (const part of [
+      'club_horses_refusal(',
+      'club_horse_events_stage_includes(',
+      'club_horse_may_borrow(',
+      's.max_horses',
+    ])
+      expect(body).toContain(part);
+    expect(newest('smarter_private.club_horse_events')).toContain('q.first_at IS NOT NULL');
+  });
+
+  it('may hold its entry and chairs in that one event, and a loan for a table is not a loan for it', () => {
+    expect(newest('public.fn_ca_reject_automated_user_club_row')).toContain(
+      'NOT smarter_private.club_horse_lent_for(v_club_id, v_user_id, v_event)'
+    );
+  });
+
+  it('holds nothing: a credit goes home where it lands, and a payment is never refused for it', () => {
+    expect(newest('public.fn_ca_deleted_wallet_credit')).toContain(
+      'smarter_private.club_horse_credited(NEW.club_id,NEW.user_id)'
+    );
+    const credited = newest('smarter_private.club_horse_credited');
+    expect(credited).toContain('club_horse_goes_home(p_club, p_horse, NULL)');
+    expect(credited).toMatch(/EXCEPTION WHEN OTHERS THEN\s+RAISE WARNING/);
+  });
+
+  it('leaves what has not started whenever Horses are stopped, by the door everybody leaves by', () => {
+    const stop = newest('smarter_private.club_horses_stop');
+    expect(stop).toContain('club_horses_leave_events(p_club, NULL, 1000)');
+    expect(stop.indexOf('club_horses_leave_events')).toBeLessThan(
+      stop.indexOf('club_horses_end_memberships')
+    );
+    expect(newest('smarter_private.club_horses_leave_events')).toContain(
+      'fn_ca_unregister_tournament_player_exact('
+    );
+  });
+});
+
 it('what the order replaced is no longer written down as the rule', () => {
   const record = readFileSync(
     join(__dirname, '..', 'docs/standalone-parity.d/whole.server.src.services.Horseany.json'),
