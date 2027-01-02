@@ -5,7 +5,7 @@ import { engineObjectsChanged, isNonEngineMigration } from '../scripts/ci/non-en
 
 const MIGRATION_PATH = resolve(
   process.cwd(),
-  'supabase/migrations/20270102153000_harden_cron_watch_alert_propagation_commander_retention_and_slow_rpc_watch.sql'
+  'supabase/migrations/20270102153000_cron_watch_alert_propagation_commander_prune_and_rpc.sql'
 );
 
 describe('reliability watches, Commander retention, and anti-cheat device index hardening', () => {
