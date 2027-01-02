@@ -13,9 +13,11 @@ export function cashFixtureStop({ tableId, owner, players, engine, svc, timeoutM
   )
     throw Error('Invalid cash fixture roster');
   let draining = false;
+  let used = false;
   const pending = new Set();
   function seat(buyIn) {
     if (draining) throw Error('Fixture is retiring');
+    used = true;
     const request = Promise.resolve().then(buyIn);
     pending.add(request);
     return request.finally(() => pending.delete(request));
@@ -42,11 +44,10 @@ export function cashFixtureStop({ tableId, owner, players, engine, svc, timeoutM
     return false;
   });
   const arm = async () => {
+    used = true;
     if (!(await pause())) throw Error('Final deal pause was not acknowledged');
   };
   const retire = cleanupOnce(async () => {
-    const paused = await pause();
-    await Promise.allSettled([...pending]);
     const seats = async () => {
       const rows = await svc(
         'table_seats?table_id=eq.' +
@@ -62,6 +63,11 @@ export function cashFixtureStop({ tableId, owner, players, engine, svc, timeoutM
         throw Error('Unexpected or unreadable cash fixture seats');
       return rows;
     };
+    // Nobody was ever sent to this table (a run of one part of the club) and nobody is in it: there is no
+    // dealing to pause, and the engine may not even have it open.
+    if (!used && !(await seats()).length) return;
+    const paused = await pause();
+    await Promise.allSettled([...pending]);
     const until = Date.now() + timeoutMs;
     const accepted = new Set();
     let remaining;
