@@ -19,6 +19,7 @@ import { memo, useEffect, useMemo, useRef, useState, type TouchEvent } from 'rea
 import { useTournamentEntries } from '../../hooks/useTournamentEntries';
 import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
 import { formatBigBlinds } from '../../utils/format';
+import { playerDisplayName } from '../../utils/playerDisplayName';
 import { formatTournamentPrize } from '../../lib/tournamentFormatting';
 import { ordinal } from './details/types';
 import type { TournamentEntry } from './details/types';
@@ -235,7 +236,7 @@ export function TournamentLadderSheet({
             </span>
             <Face entry={hero.entry} />
             <span className="tournament-ladder__name">
-              {hero.entry.username}
+              {playerDisplayName(hero.entry)}
               <small>{heroLine}</small>
             </span>
             <span className="tournament-ladder__figure">
@@ -261,7 +262,7 @@ export function TournamentLadderSheet({
                         key={r.entry.id}
                         place={r.rank === null ? '-' : ordinal(r.rank)}
                         entry={r.entry}
-                        name={r.entry.username}
+                        name={playerDisplayName(r.entry)}
                         main={r.out ? 'Out' : stack(r.entry)}
                         sub={r.out ? null : inBlinds(r.entry)}
                         short={!r.out && bigBlind > 0 && Number(r.entry.chips ?? 0) < bigBlind * 10}
@@ -306,7 +307,9 @@ export function TournamentLadderSheet({
                   >
                     <span className="tournament-ladder__place">{ordinal(p.place)}</span>
                     {shown && <Face entry={shown} />}
-                    <span className="tournament-ladder__name">{shown?.username}</span>
+                    <span className="tournament-ladder__name">
+                      {shown && playerDisplayName(shown)}
+                    </span>
                     <span className="tournament-ladder__pays">
                       {seats ? 'Seat' : money(p.prize)}
                     </span>
