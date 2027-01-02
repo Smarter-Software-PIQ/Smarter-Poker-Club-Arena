@@ -56984,6 +56984,7 @@ export class HorseLogic {
           : 99;
       const isLowSprClosedHoldemCommit =
         isW4cOptionActive(opts) &&
+        isTournamentMode(gs) &&
         !vi.isOmaha &&
         !vi.isShortDeck &&
         !vi.isFixedLimit &&
@@ -56993,6 +56994,8 @@ export class HorseLogic {
         toCall > 0 &&
         pot > 0 &&
         heroRemSprNow <= 0.3 &&
+        (board.length < 5 ||
+          scoreHoldem([...player.cards, ...board], 7, false) > scoreHoldem([...board], 5, false)) &&
         (() => {
           // Keep range-contracted protection on tiny underpairs below 3+ board ranks raised on turn/river
           if (raisedAfterAggr && (street === 'turn' || isRiver) && cat === 2) {
@@ -57011,10 +57014,6 @@ export class HorseLogic {
         })();
       const lowSprClosedIcmReq = isLowSprClosedHoldemCommit
         ? (() => {
-            if (!isTournamentMode(gs)) {
-              const ded = callDeductionFraction ?? rakeMarg;
-              return potOdds / Math.max(0.5, 1 - ded);
-            }
             const tCtx = trustedTournamentContext(gs);
             const heroTotChips = stack + Math.max(0, player.bet ?? 0);
             const maxOppTot = Math.max(
@@ -57065,15 +57064,13 @@ export class HorseLogic {
           })()
         : rawRequiredForCall;
       const requiredForCall = isLowSprClosedHoldemCommit
-        ? Math.min(rawRequiredForCall, lowSprClosedIcmReq)
+        ? Math.max(0, Math.min(rawRequiredForCall, lowSprClosedIcmReq) - Math.max(0, equity - eq15))
         : rawRequiredForCall;
-      const eqForCommittedCall = isLowSprClosedHoldemCommit ? Math.max(eq15, equity) : eq15;
       // FOLD TO CALL ONLY in Hold'em: `required`, the bar every wager of this branch reads (the style commitment
       // wager, the jam), stays the full bar there; only the calls below read the shrunk bar (requiredForCall), so
       // the rule can turn a fold into a call and nothing else. Outside Hold'em the two are the same number.
-      const required =
-        tokenPricedHoldem || isLowSprClosedHoldemCommit ? requiredAtFullPremium : requiredForCall;
-      noteDecisionPrice(potOdds, eqForCommittedCall, requiredForCall);
+      const required = tokenPricedHoldem ? requiredAtFullPremium : requiredForCall;
+      noteDecisionPrice(potOdds, eq15, requiredForCall);
       // Counted where the bar actually moved, so the rule is visible live.
       if (
         (tokenPriced || tokenPricedTournament || tokenPricedHoldem) &&
@@ -57128,13 +57125,13 @@ export class HorseLogic {
       // the river twin, and V87 extends the same call-or-fold discipline to
       // vulnerable non-nut Omaha bet-then-raised hands.
       if (v66Class || v67Class || v87OmahaBetRaised) {
-        if (eqForCommittedCall >= requiredForCall || solverCall32)
+        if (eq15 >= requiredForCall || solverCall32)
           return decidedAt('f.committed_bet_raised_call', {
             action: 'call',
             amount: toCall,
             thinkTime: 0,
           });
-        if (!isLowSprClosedHoldemCommit || Math.max(eq15, equity) < requiredForCall) {
+        if (!isLowSprClosedHoldemCommit || Math.max(eq15, equity) < lowSprClosedIcmReq) {
           postflopRangeContractedFoldPending = true;
         }
         return decidedAt('f.committed_bet_raised_fold', {
@@ -57206,7 +57203,7 @@ export class HorseLogic {
       }
       // V34: a solver-approved draw call is honored here too — the committed
       // bar must never fold a hand the solver's own range priced as a call.
-      if (eqForCommittedCall >= requiredForCall || solverCall32)
+      if (eq15 >= requiredForCall || solverCall32)
         return decidedAt('f.committed_price_call', {
           action: 'call',
           amount: toCall,
@@ -57220,7 +57217,7 @@ export class HorseLogic {
           thinkTime: 0,
         });
       }
-      if (!isLowSprClosedHoldemCommit || Math.max(eq15, equity) < requiredForCall) {
+      if (!isLowSprClosedHoldemCommit || Math.max(eq15, equity) < lowSprClosedIcmReq) {
         postflopRangeContractedFoldPending = true;
       }
       return decidedAt('f.committed_fold', {
