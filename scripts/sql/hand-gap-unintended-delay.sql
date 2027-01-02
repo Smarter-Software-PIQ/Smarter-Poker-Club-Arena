@@ -71,6 +71,9 @@ h AS (
    AND br.last_break_ended_at > hh_pair.ended_at
    AND br.last_break_ended_at <= hh_pair.next_start
    AND br.last_break_ended_at <= hh_pair.ended_at + interval '15 minutes'
+  -- A cash table with one player has no hand to deal (20270102152636).
+  WHERE (hh_pair.tournament_id IS NOT NULL OR coalesce(hh_pair.next_cadence->>'top_phase', '') NOT IN
+         ('idle_not_enough_players', 'idle_seat_moves', 'idle_cluster_closed', 'start_wait_for_players'))
 ),
 s AS (
   SELECT h.*, extract(epoch FROM h.next_start - h.ended_at) * 1000 AS gap_ms,

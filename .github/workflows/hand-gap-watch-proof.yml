@@ -35,6 +35,7 @@ on:
       - supabase/migrations/20261231160904_a_hand_delay_pages_on_enough_slow_hands.sql
       - supabase/migrations/20261231181557_a_resolved_hand_delay_warning_stays_open.sql
       - supabase/migrations/20261231191939_an_intended_wait_is_not_left_unread.sql
+      - supabase/migrations/20270102152636_a_table_waiting_for_a_second_player_is_not_a_late_hand.sql
       - scripts/ci/test-hand-delay-needs-enough-slow-hands.py
       - scripts/ci/test-a-resolved-hand-delay-warning-stays-open.py
       - scripts/ci/fixtures/hand-delay-replay-202612.txt

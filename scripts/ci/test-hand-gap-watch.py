@@ -76,6 +76,8 @@ PROJ_SKIP_FILE = '20261223151600_primetime_projection_after_post_commit_adjacenc
 PROJ_SKIP_MIGRATION = ROOT / 'supabase' / 'migrations' / PROJ_SKIP_FILE
 PHASE7_FILE = '20261224043100_primetime_phase7_breaks_f06_lane_alert_twins_bounty_hold.sql'
 PHASE7_MIGRATION = ROOT / 'supabase' / 'migrations' / PHASE7_FILE
+SHORT_TABLE_FILE = '20270102152636_a_table_waiting_for_a_second_player_is_not_a_late_hand.sql'
+SHORT_TABLE_MIGRATION = ROOT / 'supabase' / 'migrations' / SHORT_TABLE_FILE
 SCRIPT_SQL = ROOT / 'scripts' / 'sql' / 'hand-gap-unintended-delay.sql'
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -1240,6 +1242,53 @@ try:
 
     run(SCRIPT_SQL.read_text())
     check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20261224043100', True)
+
+    # Phase 10 (20270102152636): a cash table that waited for its second player has no late hand.
+    # Hand 64171148, January 2, 2027: 51,027 ms of a 53.6 s gap in idle_cluster_closed.
+    def waited(phase, tournament=None):
+        return table('fold', lambda _k: 40_000, [61], tournament=tournament, base_owed_ms=3350,
+                     cadence={'hold_ms': 1850, 'rest_ms': 1500, 'rebuy_pause_ms': 0,
+                              'top_phase': phase, 'top_phase_ms': 38_000})
+
+    w61 = T0 + dt.timedelta(minutes=5 * 61)
+    run(f"INSERT INTO financial_alerts(severity, source, message, context, resolved) VALUES ("
+        f"'critical', 'fn_ca_hand_gap_watch', 'short table', "
+        f"'{json.dumps({'kind': 'cash', 'shape': 'fold', 'window_end': w61.isoformat(), 'budget_ms': 250})}'::jsonb, false)")
+
+    def read61(t_short):
+        r = grade(61)
+        felt = run(f"SELECT coalesce(string_agg(DISTINCT coalesce(excluded, 'counted'), ','), '') FROM public.fn_ca_felt_latency("
+                   f"'{(w61 - dt.timedelta(minutes=5)).isoformat()}', '{w61.isoformat()}') WHERE table_id = '{t_short}'")
+        alerts = json.loads(run("SELECT smarter_private.reliability_runbook_hand_gap_classification("
+                                f"NULL, true, '{{}}'::jsonb, '{w61.isoformat()}')"))['alerts']
+        by_class = next((a['by_class'] for a in alerts if a['kind'] == 'cash' and a['shape'] == 'fold'
+                         and dt.datetime.fromisoformat(a['window_end']) == w61), None)
+        return r, felt, by_class
+
+    t_short = waited('idle_cluster_closed')
+    before, felt_before, class_before = read61(t_short)
+    check('before 20270102152636 a wait for a second player is graded as a late hand',
+          before[('cash', 'fold')]['over_budget'] >= 1 and felt_before == 'counted'
+          and set(class_before) == {'other'}, [str(before), felt_before, class_before])
+    run(SHORT_TABLE_MIGRATION.read_text())
+    short_proof = next(line.split('@live-proof: ', 1)[1].strip()
+                       for line in SHORT_TABLE_MIGRATION.read_text().splitlines()
+                       if line.startswith('-- @live-proof: '))
+    check('migration 20270102152636 installs on production\'s own text and its @live-proof holds',
+          run('SELECT ' + short_proof) == 't', short_proof)
+    after, felt_after, class_after = read61(t_short)
+    check('a cash table waiting for a second player is not a late hand, and the runbook names the wait',
+          ('cash', 'fold') not in after and felt_after == 'idle'
+          and set(class_after) == {'waiting_for_players'}, [str(after), felt_after, class_after])
+    waited('load_next_hand_inputs')
+    tour_short = str(uuid.uuid4())
+    run(f"INSERT INTO tournaments(id) VALUES ('{tour_short}')")
+    waited('idle_cluster_closed', tournament=tour_short)
+    still = grade(61)
+    check('a slow step at a cash table, and a short tournament table, are still graded late',
+          still[('cash', 'fold')]['over_budget'] >= 1 and still[('tournament', 'fold')]['over_budget'] >= 1, str(still))
+    run(SCRIPT_SQL.read_text())
+    check('scripts/sql/hand-gap-unintended-delay.sql executes cleanly after 20270102152636', True)
 
     results['history_rows'] = int(run('SELECT count(*) FROM ca_hand_gap_watch_history'))
     results['passed'] = True
