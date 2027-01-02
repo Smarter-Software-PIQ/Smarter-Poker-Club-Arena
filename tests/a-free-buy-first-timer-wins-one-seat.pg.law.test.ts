@@ -364,3 +364,24 @@ it('is scheduled in every hour that can be its own, and no browser can call it',
       or has_table_privilege('${role}','smarter_private.mystery_bounty_seats_won','select')`)
     ).toBe('f');
 });
+
+it('the events it asks for are found by an index, not by reading every tournament (2027-01-01)', () => {
+  // The first live run read a million tournaments and was cancelled at 15 seconds, with no seat given.
+  const body = play(
+    `select prosrc from pg_proc where oid = 'smarter_private.mystery_bounty_events(timestamptz)'::regprocedure`
+  ).replace('p_before', 'now()');
+  const plan = () =>
+    play(`insert into tournaments select gen_random_uuid(), 'Sit And Go', null, 'COMPLETED', now() - n * interval '1 minute', false, false, 0
+            from generate_series(1, 20000) n;
+          analyze tournaments;
+          explain ${body}`);
+  expect(plan()).toContain('Seq Scan on tournaments');
+  play(
+    readFileSync(
+      'supabase/migrations/20270102041331_the_seat_drawing_finds_its_events_by_index.sql',
+      'utf8'
+    )
+  );
+  expect(plan()).toContain('idx_tournaments_guaranteed_mystery_bounty');
+  expect(plan()).not.toContain('Seq Scan');
+});
