@@ -284,7 +284,17 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
     dates: [{ date: '2026-12-20', source: 'shield' }],
   },
 });
+/* The dashboard's member panel (2027-01-02): staff remove a player and bring him back. */
+const panelRow = (userId: unknown) =>
+  (fixtures.tables.club_members as Record<string, unknown>[]).find((m) => m.user_id === userId)!;
+const standing = (userId: unknown, lifecycle: string) => {
+  Object.assign(panelRow(userId), { membership_lifecycle_status: lifecycle });
+  return { success: true };
+};
+
 export const rpcFixtures: Record<string, unknown> = {
+  fn_remove_settled_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'departed'),
+  fn_bring_back_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'active'),
   fn_ca_new_club_progress: {
     ok: true,
     weeks_shown: 12,
@@ -1306,9 +1316,13 @@ export const fixtures = {
         status: 'active',
         user_id: 'member-06',
         club_id: CLUB_UUID,
-        chip_balance: 920,
+        chip_balance: 0,
         clubs: { name: 'Kings Club' },
       },
+    ],
+    ca_listed_profiles: [
+      { id: 'member-05', username: 'RiverRat', avatar_url: null },
+      { id: 'member-06', username: 'ButtonClicker', avatar_url: null },
     ],
     /* The Union pages (batch U1): one union of three clubs. */
     unions: [

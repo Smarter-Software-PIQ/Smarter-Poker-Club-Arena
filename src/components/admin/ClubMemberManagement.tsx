@@ -43,6 +43,8 @@ interface Member {
   handsPlayed: number;
   joinedAt: Date;
   isBanned: boolean;
+  /** Removed by club staff, who can bring them back. Anybody else who left is not listed. */
+  removed: boolean;
 }
 
 /** The chips a membership row holds. Exported so the refusal is testable. */
@@ -127,9 +129,12 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       const { data, error } = await supabase
         .from('club_members')
         .select(
-          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, total_rake:total_rake_paid, listed:ca_listed_profiles!user_id!inner()'
+          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, membership_lifecycle_status, departure_reason, total_rake:total_rake_paid, listed:ca_listed_profiles!user_id!inner()'
         )
         .eq('club_id', resolvedId)
+        // Members, and the players staff removed. This used to ask for every row, so a removed
+        // player stayed in the list as a member and everybody who ever left was counted.
+        .or('membership_lifecycle_status.eq.active,departure_reason.eq.Removed By Club Staff')
         .order('created_at', { ascending: true })
         .limit(500)
         .abortSignal(signal);
@@ -177,6 +182,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
               handsPlayed: Number(m.hands_played) || 0,
               joinedAt: new Date(m.created_at),
               isBanned: m.status === 'banned',
+              removed: m.membership_lifecycle_status === 'departed',
             };
           })
       );
@@ -271,7 +277,8 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
 
       await MembershipService.removeMember(resolvedId, member.id);
 
-      if (isMounted.current) toast.success('Member Marked Departed; History Retained');
+      if (isMounted.current)
+        toast.success(`${member.username} Was Removed. Bring Back Is At The Top Of This List.`);
       loadMembers();
     } catch (err) {
       reportError(err, 'ClubMemberManagement.kickMember');
@@ -281,7 +288,27 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
     }
   };
 
-  let filteredMembers = members.filter((m) =>
+  /** One tap, no question: it gives back what removing took, and can be removed again. */
+  const bringBack = async (member: Member) => {
+    if (busyId) return;
+    setBusyId(member.id);
+    try {
+      await MembershipService.bringBackMember(clubId, member.id);
+      if (isMounted.current) toast.success(`${member.username} Is Back In The Club`);
+      loadMembers();
+    } catch (err) {
+      reportError(err, 'ClubMemberManagement.bringBack');
+      if (isMounted.current)
+        toast.error(safeErrorMessage(err, 'This Player Could Not Be Brought Back'));
+    } finally {
+      if (isMounted.current) setBusyId(null);
+    }
+  };
+
+  const current = members.filter((m) => !m.removed);
+  const removed = members.filter((m) => m.removed);
+
+  let filteredMembers = current.filter((m) =>
     m.username.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -341,7 +368,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
   return (
     <div className="member-management">
       <div className="member-management__header">
-        <h3>Members ({members.length.toLocaleString()})</h3>
+        <h3>Members ({current.length.toLocaleString()})</h3>
         <input
           type="text"
           placeholder="Search..."
@@ -349,6 +376,37 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
           onChange={(e) => setSearchTerm(e.target.value)}
         />
       </div>
+
+      {removed.length > 0 && (
+        <section className="member-management__removed" aria-label="Removed Players">
+          <h4>Removed Players ({removed.length.toLocaleString()})</h4>
+          {removed.map((member) => (
+            <div key={member.id} className="member-row">
+              <span className="avatar" aria-hidden="true">
+                <img src={member.avatarUrl} alt="" loading="lazy" />
+              </span>
+              <div className="info">
+                <span className="name">{member.username}</span>
+                <span className="stats">
+                  Comes Back As {ROLE_LABEL[normaliseRole(member.role)]}, With Their History
+                </span>
+              </div>
+              {isAdmin && (
+                <div className="arena-switch">
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    aria-label={`Bring Back ${member.username}`}
+                    onClick={() => bringBack(member)}
+                  >
+                    Bring Back
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <div className="member-management__filters">
         <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
@@ -403,9 +461,13 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
               </span>
             </div>
             {isAdmin && member.role !== 'owner' && (
-              <div className="actions">
+              <div className="actions arena-switch">
                 <select
-                  value={ASSIGNABLE_HERE.includes(normaliseRole(member.role)) ? member.role : ''}
+                  value={
+                    ASSIGNABLE_HERE.includes(normaliseRole(member.role))
+                      ? normaliseRole(member.role)
+                      : ''
+                  }
                   onChange={(e) => updateRole(member.id, e.target.value as ClubRole)}
                 >
                   {/* An agent tier is not offered: it needs a rate chosen with it. */}
