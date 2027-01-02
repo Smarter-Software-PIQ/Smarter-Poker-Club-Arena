@@ -14,7 +14,8 @@ export async function applyLandingSeo(seo: SeoEntry): Promise<void> {
 export async function applyDiscoverPathSeo(
   pathname: string,
   search: string,
-  path: string
+  path: string,
+  keepTitle = false
 ): Promise<void> {
   const [{ PUBLIC_PAGE_META }, { publicPageFor }] = await Promise.all([
     import('./publicPageMeta'),
@@ -23,5 +24,5 @@ export async function applyDiscoverPathSeo(
   registerDiscoverSeo(PUBLIC_PAGE_META);
   const seo = resolveSeo(pathname, search);
   const page = publicPageFor(path);
-  applySeo(page ? attachDiscoverFaq(seo, page.faqs) : seo);
+  applySeo(page ? attachDiscoverFaq(seo, page.faqs) : seo, keepTitle);
 }

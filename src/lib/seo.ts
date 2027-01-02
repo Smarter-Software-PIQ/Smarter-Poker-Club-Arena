@@ -421,15 +421,16 @@ export function fullTitle(title: string): string {
 /**
  * Write one route's SEO into <head>. Idempotent: the same tags are reused on
  * every call, and a private route leaves the page title alone so the pages
- * that already set `document.title` for themselves keep doing so.
+ * that already set `document.title` for themselves keep doing so. `keepTitle`
+ * says the same of a public address a signed-in player is using.
  */
-export function applySeo(entry: SeoEntry): void {
+export function applySeo(entry: SeoEntry, keepTitle = false): void {
   if (typeof document === 'undefined') return;
 
   const canonical = entry.index ? canonicalUrl(entry.canonicalPath) : null;
   const ogTitle = fullTitle(entry.title);
 
-  if (entry.index || entry.brandedShare) {
+  if (!keepTitle && (entry.index || entry.brandedShare)) {
     document.title = ogTitle;
   }
   upsertMeta('meta[name="description"]', { name: 'description' }, entry.description);
