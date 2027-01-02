@@ -1720,14 +1720,14 @@ export function shouldBlockTournamentMultiwayOrBehindGarbageCall(input: {
   if (input.inPotCount < 2 && input.uncappedBehindCount < 1 && input.uncappedLiveInPotCount < 1) {
     return false;
   }
-  // Preserve Dan's `< 3bb` lone-shove big-stack (`>= 20bb`) call floor when closing or <= 1 uncapped behind
-  // with NO live non-all-in caller in the pot (`uncappedBehindCount >= 2` falls through to the bottom-55% trash filter):
+  // Preserve Dan's `< 3bb` lone-shove big-stack (`>= 20bb`) call floor when closing, SB, or BTN (<= 2 uncapped blinds behind)
+  // with NO live non-all-in caller in the pot (`uncappedBehindCount >= 3` EP/MP/HJ/CO falls through to the bottom-55% trash filter):
   if (
     !input.isSatellite &&
     !input.allInOrFold &&
     input.inPotCount === 1 &&
     input.uncappedLiveInPotCount === 0 &&
-    input.uncappedBehindCount < 2 &&
+    input.uncappedBehindCount < 3 &&
     input.heroBB >= 20 &&
     input.maxShoveBB < 3
   ) {
@@ -1741,7 +1741,7 @@ export function shouldBlockTournamentMultiwayOrBehindGarbageCall(input: {
   if (
     input.inPotCount === 1 &&
     input.uncappedLiveInPotCount === 0 &&
-    input.uncappedBehindCount >= 2 &&
+    input.uncappedBehindCount >= 3 &&
     input.maxShoveBB < 3
   ) {
     const clsIdx = HOLDEM_CLASSES.indexOf(cls);
@@ -1934,10 +1934,10 @@ export function shouldBlockShortAllInCallFloorOverride(input: {
   const t = gs.tournament;
 
   // (3) Preflop multiway isolation guard (`4e4481c9`: `J8o` UTG forced `fold -> call` with 7 uncapped behind):
-  // Keep 100% `< 3 bb` floor when closing action or Heads-Up (`uncappedLivePlayersBehind === 0`),
-  // but with `uncappedLivePlayersBehind >= 2` and no covered bounty overlay > 1.5 bb, never force
+  // Keep 100% `< 3 bb` floor when closing action, Heads-Up, SB, or BTN (`uncappedLivePlayersBehind <= 2`),
+  // but from UTG/MP/HJ/CO (`uncappedLivePlayersBehind >= 3`) with no covered bounty overlay > 1.5 bb, never force
   // `fold -> call` with bottom-55% trash!
-  if (uncappedLivePlayersBehind >= 2) {
+  if (uncappedLivePlayersBehind >= 3) {
     const heroTotal = playerTotalChips(hero);
     let coveredBountyOverlayChips = 0;
     if (t && allInOpponents.length > 0) {

@@ -37,8 +37,6 @@ import {
   isHoldemAllInCallIsoFrameActive,
   noteAllInCallExactHeadContext,
   noteAllInCallHeroClass,
-  overThreeBetJamWidth,
-  rejamWidth,
   type HoldemClassRange,
 } from './HorseHoldemTournamentAllInCall.js';
 import { decisionHudOpponent } from './opponentHud/OpponentHud.js';
@@ -449,12 +447,13 @@ export function jamByRoleRead(
     // When the depth-specific cell had < 20 jams (`key === role`, e.g. deep > 15bb open-jams like Hand c25126dd 20.6bb),
     // never let the pooled short-stack cell overstate caller equity above the depth-matched equilibrium jam range:
     if (key === role && depthBB > 12) {
+      const clampedDepth = Math.max(12, Math.min(25, depthBB));
       const depthEqRange =
         role === 'open'
           ? holdemOpenJamRange(Math.max(1, behind), depthBB, 0.125)
           : role === 'rejam'
-            ? holdemTopRange(rejamWidth(depthBB))
-            : holdemTopRange(overThreeBetJamWidth(depthBB));
+            ? holdemTopRange(0.14 - ((clampedDepth - 12) / 13) * 0.08)
+            : holdemTopRange(0.05 - ((clampedDepth - 12) / 13) * 0.015);
       const depthEq = classEquityVsRangeTable(heroClass, depthEqRange);
       if (depthEq !== null && fin(depthEq) && depthEq > 0 && depthEq < baseEquity) {
         baseEquity = depthEq;

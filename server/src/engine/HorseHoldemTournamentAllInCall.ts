@@ -843,8 +843,15 @@ export function priceAllInCall(args: {
     isoFrameActive && scenarios.length >= 2
       ? Math.max(uncappedFromDepths, isoCtx.wakeUncappedBehind ?? 0)
       : 0;
+  const heroCommittedByCall =
+    isoCtx.wakeHeroAllInByCall === true ||
+    (isoCtx.heroTotalChips !== null &&
+      isoCtx.heroTotalChips > 0 &&
+      matchedStreetChips > 0.505 * isoCtx.heroTotalChips);
+
   const multiwayBountyDivisor =
-    uncappedOvercallers >= 3 || (uncappedOvercallers >= 1 && matchedStreetChips > 8.5 * bb)
+    !heroCommittedByCall &&
+    (uncappedOvercallers >= 3 || (uncappedOvercallers >= 1 && matchedStreetChips > 8.5 * bb))
       ? 1 + 0.5 * Math.min(3, uncappedOvercallers)
       : 1;
 
@@ -899,7 +906,7 @@ export function priceAllInCall(args: {
             ? Math.max(bb, call * 0.5)
             : 0;
 
-    if (isoCapableBehind >= 1 && heroStackAfterCall > 0.25 * bb) {
+    if (!heroCommittedByCall && isoCapableBehind >= 1 && heroStackAfterCall > 0.25 * bb) {
       // On <= 8.5bb short jams with only 1-2 blinds behind where `scenarios[1]` already priced flat overcalls,
       // avoid double-counting the blinds' wake-up share (`0` extra charge); with 3+ uncapped players behind,
       // > 8.5bb jams, or unmodeled overcalls, price the full `0.065` per-seat isolation re-shove rate:
@@ -922,15 +929,21 @@ export function priceAllInCall(args: {
           isoCtx.heroClassIdx !== null
             ? CLASS_EQ_VS_ISO_JAM_RANGE[isoCtx.heroClassIdx]
             : Math.max(0, Math.min(1, first.equity * 0.72));
+        // Facing a covering isolation re-jam, the isolator matches `matchedStreetChips` into the main pot
+        // and shoves `heroStackAfterCall` into the side pot; also require a 3-way main-pot equity discount
+        // when calling off:
         const isoPotOdds =
           heroStackAfterCall /
-          Math.max(1e-6, first.winnable + firstBounty + 2 * heroStackAfterCall);
-        const reqEqIso = (isoPotOdds * bf) / (1 + isoPotOdds * (bf - 1));
+          Math.max(
+            1e-6,
+            first.winnable + firstBounty + matchedStreetChips + 2 * heroStackAfterCall
+          );
+        const reqEqIso = Math.min(0.95, (isoPotOdds * bf) / (1 + isoPotOdds * (bf - 1)) + 0.045);
         if (eqVsIso < reqEqIso) {
           ev = (1 - pIso) * ev - pIso * bf * call;
         } else {
           const isoCallEv =
-            eqVsIso * (first.winnable + firstBounty + heroStackAfterCall) -
+            eqVsIso * (first.winnable + firstBounty + matchedStreetChips + heroStackAfterCall) -
             bf * (1 - eqVsIso) * (call + heroStackAfterCall);
           ev = (1 - pIso) * ev + pIso * Math.max(-bf * call, Math.min(ev, isoCallEv));
         }
