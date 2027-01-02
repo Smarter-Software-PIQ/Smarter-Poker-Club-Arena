@@ -1,23 +1,40 @@
 // AN OWNER TURNS ON HORSES (owner order, 2027-01-01), a part of
 // scripts/ci/standalone-club-case.mjs that is run only when it is asked for.
 //
-// The standing test club's owner opens a small cash game and turns Horses on
-// with a small limit. One player sits down alone. A Horse borrowed from the
-// fleet joins with that club's own chips, hands are dealt, the owner turns
-// Horses off, the Horse goes home, and every chip is back in the club's bank
-// or retired as rake. It is the proof that must pass on production before the
-// stage moves from the certificate's own clubs to every club
-// (smarter_private.club_horse_stage, migration 20270101202711).
+// The standing test club's owner opens a small four-handed cash game and turns
+// Horses on with a limit that covers one. One player sits down alone. A Horse
+// borrowed from the fleet joins with that club's own chips and hands are dealt.
+// A second one is refused, and the owner is told it is his limit. He raises it,
+// and the second sits down. Another player takes the last chair, and one Horse
+// gives its own up. The owner turns Horses off, they go home, and every chip is
+// back in the club's bank or retired as rake. It is the proof that had to pass
+// on production before the stage moved from the certificate's own clubs to
+// every club (smarter_private.club_horse_stage, migration 20270101202711).
 //
-// The player checks when it owes nothing, calls one big blind at most and folds
-// to more, so no run of cards can empty its chair before the hands are dealt.
+// Four chairs, because a chair is always kept open where there are three or
+// more: two Horses and a player fill a four-handed table but for one. Hold'em is
+// offered with six and nine only, so the game is short deck, which Horses play.
+//
+// NOT PLAYED HERE: a Horse that goes broke. Nobody can make that happen in a
+// few hands without taking a Horse's whole stack, so it is run on PostgreSQL:
+// tests/unit/anOwnerBorrowsHorses.pg.test.ts (a rebuy inside the limit and one
+// past it) and aBorrowedHorseSurvivesAnEngineUpdate.pg.test.ts.
+//
+// The players check when they owe nothing. Until the hands this case needs are
+// dealt the first one also calls one big blind at most, which costs at worst
+// half a chip a hand. After that, through the long waits, both fold to any bet,
+// so only their blinds are spent. Each sits down with all it holds.
 import { randomUUID } from 'node:crypto';
 
-export const HORSE_LIMITS = Object.freeze({ horses: 2, chips: 30 });
-export const HORSE_GAME = Object.freeze({ sb: 0.05, bb: 0.1 });
+/** Two at once, and how many of the table's largest buy-ins each limit covers: one Horse, then both. */
+export const HORSE_LIMITS = Object.freeze({ horses: 2, one: 1.25, both: 2.5 });
+export const HORSE_GAME = Object.freeze({ variant: 'SHORT_DECK', seats: 4, sb: 0.05, bb: 0.1 });
 export const HORSE_HANDS = 3;
 /** The pace is 40 to 90 seconds after the player sits, then the floor's next look. */
 const ARRIVAL_MS = 6 * 60_000;
+/** The next one may come 2 to 4 minutes after the last, so its refusal can take as long. */
+const NEXT_MS = 7 * 60_000;
+const GIVES_WAY_MS = 4 * 60_000;
 const HANDS_MS = 6 * 60_000;
 const HOME_MS = 4 * 60_000;
 
@@ -33,22 +50,23 @@ const cents = (value) => {
  * days. Those losses count against any limit (20270102062114), and this club is played many times a day, so without them
  * the certificate would one day be stopped by its own earlier runs. Nought before that migration is installed.
  */
-export function runLimit(state) {
-  return (cents(HORSE_LIMITS.chips) + cents(state?.lost_7_days ?? 0)) / 100;
+export function runLimit(state, needed) {
+  return (cents(needed) + cents(state?.lost_7_days ?? 0)) / 100;
 }
 
 /**
  * What the player does with a hand: check, call up to one big blind, fold to more. Until 2027-01-02 it was given
  * ['check', 'fold'], and the engine turns a check that owes chips into a call: on the night of January 2 it called a
  * Horse's aces down with three-deuce, lost its five chips in the first hand, and the run waited for hands nobody was left
- * to play. A hand it cannot read is folded.
+ * to play. A hand it cannot read is folded, and so is every bet once calls()
+ * says no.
  */
-export function smallCaller(bb) {
+export function smallCaller(bb, calls = () => true) {
   return (state, userId) => {
     const me = state?.players?.find((player) => player.user_id === userId);
     const owes = me ? cents(state.current_bet) - cents(me.bet ?? 0) : Infinity;
     if (owes <= 0) return ['check'];
-    return owes <= cents(bb) ? ['call', 'fold'] : ['fold'];
+    return owes <= cents(bb) && calls() ? ['call', 'fold'] : ['fold'];
   };
 }
 
@@ -78,7 +96,7 @@ export function worstLent(legs) {
   return worst;
 }
 
-/** The bank and the player together lost exactly the rake, and the owner's figure is the bank's own change. */
+/** The bank and the players together lost exactly the rake, and the owner's figure is the bank's own change. */
 export function horseBooks({ bankBefore, walletBefore, state, walletAfter, hands, horseWallets }) {
   const rake = hands.reduce((sum, hand) => sum + cents(hand.rake_amount), 0);
   const jackpot = hands.reduce((sum, hand) => sum + cents(hand.bbj_amount), 0);
@@ -120,6 +138,7 @@ export async function runHorsesCase({
 }) {
   const owner = players.owner;
   const alone = players.A;
+  const second = players.B;
   const ask = () => rpc(owner.token, 'fn_club_horses_state', { p_club_id: clubId });
   const unknown = horsesRefusal(await ask());
   if (unknown) return unknown;
@@ -133,7 +152,7 @@ export async function runHorsesCase({
     worstRisk = Math.max(worstRisk, cents(body.at_risk));
     return body;
   };
-  let limit = HORSE_LIMITS.chips;
+  let limit = null;
   const set = (enabled) =>
     rpc(owner.token, 'fn_club_horses_set', {
       p_club_id: clubId,
@@ -141,9 +160,18 @@ export async function runHorsesCase({
       p_max_horses: HORSE_LIMITS.horses,
       p_max_chips: limit,
     });
-  const wallet = async () =>
-    (await one(`club_members?club_id=eq.${clubId}&user_id=eq.${alone.userId}&select=chip_balance`))
-      ?.chip_balance;
+  const people = [alone, second];
+  const held = async (who) =>
+    cents(
+      (await one(`club_members?club_id=eq.${clubId}&user_id=eq.${who.userId}&select=chip_balance`))
+        ?.chip_balance
+    ) / 100;
+  /** What both players hold between them. */
+  const wallet = async () => {
+    let total = 0;
+    for (const who of people) total += cents(await held(who));
+    return total / 100;
+  };
   const seatsAt = async (tableId) => {
     const rows = await svc(
       `table_seats?table_id=eq.${tableId}&left_at=is.null&select=user_id,seat_number,occupancy_id,stack`
@@ -151,6 +179,8 @@ export async function runHorsesCase({
     if (!Array.isArray(rows)) throw Error('could not read the seats');
     return rows;
   };
+  const horsesAt = async (tableId) =>
+    (await seatsAt(tableId)).filter((row) => !people.some((who) => who.userId === row.user_id));
 
   // Whoever has a record in the test club and is not one of its own accounts was borrowed: a borrowed Horse's row
   // carries no flag that says so.
@@ -159,12 +189,13 @@ export async function runHorsesCase({
 
   await part('horses', async () => {
     let tableId = null;
-    let game = null;
+    const games = [];
+    const check = () => games.forEach((game) => game.check());
+    let needed = 0;
     let dealt = false;
     const first = await state();
-    limit = runLimit(first);
     const walletBefore = await wallet();
-    // Whatever happens below, Horses end off, the player ends out of the chair and the game ends closed.
+    // Whatever happens below, Horses end off, the players end out of their chairs and the game ends closed.
     const putAway = async () => {
       const off = await set(false);
       const home = await until(
@@ -176,20 +207,23 @@ export async function runHorsesCase({
         HOME_MS,
         3000
       ).catch(() => null);
-      game?.stop();
+      games.forEach((game) => game.stop());
       if (tableId) {
         await until(
-          'the player to leave',
+          'the players to leave',
           async () => {
-            const mine = (await seatsAt(tableId)).find((seat) => seat.user_id === alone.userId);
-            if (!mine) return true;
-            await engine(
-              alone.token,
-              '/leave-occupancy',
-              { tableId, seatNumber: mine.seat_number, occupancyId: mine.occupancy_id },
-              5000
-            ).catch(() => {});
-            return null;
+            const seats = await seatsAt(tableId);
+            const still = people.filter((who) => seats.some((seat) => seat.user_id === who.userId));
+            for (const who of still) {
+              const mine = seats.find((seat) => seat.user_id === who.userId);
+              await engine(
+                who.token,
+                '/leave-occupancy',
+                { tableId, seatNumber: mine.seat_number, occupancyId: mine.occupancy_id },
+                5000
+              ).catch(() => {});
+            }
+            return still.length ? null : true;
           },
           HOME_MS,
           3000
@@ -204,59 +238,72 @@ export async function runHorsesCase({
       const made = await rpc(owner.token, 'fn_cash_game_create', {
         p_club_id: clubId,
         p_template: 'classic',
-        p_variant: 'NLH',
+        p_variant: HORSE_GAME.variant,
         p_sb: HORSE_GAME.sb,
         p_bb: HORSE_GAME.bb,
-        p_handedness: 6,
+        p_handedness: HORSE_GAME.seats,
         p_overrides: {},
         p_name: 'Cert RH Horses',
         p_must_move: false,
       });
       tableId = made.body?.table_id ?? null;
       const table = tableId
-        ? await one(`tables?id=eq.${tableId}&select=min_buy_in,max_buy_in`)
+        ? await one(`tables?id=eq.${tableId}&select=min_buy_in,max_buy_in,max_players`)
         : null;
-      step('horses: the owner opened a small cash game', !!table, table ?? made.body);
-      if (!table) return;
+      const small = Number(table?.max_players) === HORSE_GAME.seats && Number(table.max_buy_in) > 0;
+      step('horses: the owner opened a small four-handed cash game', small, table ?? made.body);
+      if (!small) return;
+      const allow = async (buyIns) => {
+        needed = Number(table.max_buy_in) * buyIns;
+        limit = runLimit(first, needed);
+        const answer = await set(true);
+        return {
+          body: answer.body,
+          ok:
+            answer.body?.success === true &&
+            answer.body.enabled === true &&
+            cents(answer.body.max_chips) === cents(limit),
+        };
+      };
+      const sit = async (who, seatNumber) =>
+        rpc(who.token, 'atomic_table_buyin', {
+          p_user_id: who.userId,
+          p_table_id: tableId,
+          p_seat_number: seatNumber,
+          p_amount: Math.min(Number(table.max_buy_in), await held(who)),
+          p_auto_rebuy: false,
+          p_club_id: clubId,
+          p_idempotency_key: randomUUID(),
+        });
+      const plays = (who) =>
+        games.push(
+          play({
+            tableId,
+            players: [who],
+            engine,
+            patch,
+            actions: smallCaller(HORSE_GAME.bb, () => !dealt),
+          })
+        );
 
-      const on = await set(true);
-      step(
-        'horses: the owner turned them on with a small limit',
-        on.body?.success === true &&
-          on.body.enabled === true &&
-          cents(on.body.max_chips) === cents(limit),
-        on.body
-      );
+      const on = await allow(HORSE_LIMITS.one);
+      step('horses: the owner turned them on with a limit that covers one', on.ok, on.body);
       if (on.body?.enabled !== true) return;
 
-      const seat = await rpc(alone.token, 'atomic_table_buyin', {
-        p_user_id: alone.userId,
-        p_table_id: tableId,
-        p_seat_number: 1,
-        p_amount: Number(table.min_buy_in),
-        p_auto_rebuy: false,
-        p_club_id: clubId,
-        p_idempotency_key: randomUUID(),
-      });
+      const seat = await sit(alone, 1);
       step(
         'horses: one player sat down alone',
         seat.status < 300,
         seat.status < 300 ? null : seat.body
       );
       if (seat.status >= 300) return;
-      game = play({
-        tableId,
-        players: [alone],
-        engine,
-        patch,
-        actions: smallCaller(HORSE_GAME.bb),
-      });
+      plays(alone);
 
       const came = await until(
         'a Horse to join',
         async () => {
-          game.check();
-          const others = (await seatsAt(tableId)).filter((row) => row.user_id !== alone.userId);
+          check();
+          const others = await horsesAt(tableId);
           const now = await state(); // after the seats, so it has counted whoever is in them
           return others.length ? { others: others.length, now } : null;
         },
@@ -274,7 +321,7 @@ export async function runHorsesCase({
       await until(
         `${HORSE_HANDS} hands to be dealt and settled`,
         async () => {
-          game.check();
+          check();
           await state();
           const rows = await svc(
             `hand_history?table_id=eq.${tableId}&ended_at=not.is.null&select=hand_number`
@@ -286,6 +333,72 @@ export async function runHorsesCase({
       );
       dealt = true;
       step(`horses: ${HORSE_HANDS} hands were dealt`, true);
+
+      const full = await until(
+        'the next Horse to be refused by the limit',
+        async () => {
+          check();
+          const now = await state();
+          return now.waiting_for === 'limit' ? now : null;
+        },
+        NEXT_MS,
+        3000
+      );
+      step(
+        'horses: the limit kept the next one away, and the owner is told it is his limit',
+        Number(full.playing) === 1 && (await horsesAt(tableId)).length === 1,
+        full
+      );
+
+      const more = await allow(HORSE_LIMITS.both);
+      step('horses: the owner raised the limit to cover both', more.ok, more.body);
+      const both = await until(
+        'the second Horse to join',
+        async () => {
+          check();
+          const others = await horsesAt(tableId);
+          const now = await state();
+          return others.length === 2 && Number(now.playing) === 2 ? now : null;
+        },
+        NEXT_MS,
+        3000
+      );
+      step(
+        "horses: two played at once, with the club bank's own chips",
+        cents(both.bank) === cents(first.bank) - cents(both.chips_out),
+        both
+      );
+
+      // One chair is left. A person takes it, and the table has none open until a Horse gives its own up.
+      const taken = (await seatsAt(tableId)).map((row) => Number(row.seat_number));
+      const open = Array.from({ length: HORSE_GAME.seats }, (_, i) => i + 1).find(
+        (number) => !taken.includes(number)
+      );
+      const last = await sit(second, open);
+      step(
+        'horses: another player took the last chair',
+        last.status < 300,
+        last.status < 300 ? { seat: open } : last.body
+      );
+      if (last.status >= 300) return;
+      plays(second);
+      const room = await until(
+        'a Horse to give its chair up',
+        async () => {
+          check();
+          const others = await horsesAt(tableId);
+          const now = await state();
+          return others.length === 1 && Number(now.playing) === 1 ? now : null;
+        },
+        GIVES_WAY_MS,
+        3000
+      );
+      const seated = (await seatsAt(tableId)).map((row) => row.user_id);
+      step(
+        'horses: one gave its chair up, and both players are still in theirs',
+        people.every((who) => seated.includes(who.userId)),
+        { seated: seated.length, playing: room.playing }
+      );
     } finally {
       away = await putAway();
     }
@@ -346,11 +459,11 @@ export async function runHorsesCase({
       ].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     }
     // Two promises: this run never had more out than it asked for, and what counts never passed the limit as set.
-    const needed = cents(HORSE_LIMITS.chips);
+    const most = cents(needed);
     step(
       'horses: the limit was never passed',
-      dealt && legs.length > 0 && worstLent(legs) <= needed && worstRisk <= cents(limit),
-      { needed, limit: cents(limit), worstLent: worstLent(legs), worstRisk, legs: legs.length }
+      dealt && legs.length > 0 && worstLent(legs) <= most && worstRisk <= cents(limit),
+      { most, limit: cents(limit), worstLent: worstLent(legs), worstRisk, legs: legs.length }
     );
   });
   return null;
