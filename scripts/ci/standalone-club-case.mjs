@@ -697,6 +697,23 @@ export async function runStandaloneClubCase({
     await runMessengerChipsCase({ clubId, players, svc, rpc, step });
   });
 
+  const { runHorsesCase } = await import('./standalone-club-horses-case.mjs');
+  const untried = await runHorsesCase({
+    clubId,
+    players,
+    svc,
+    rpc,
+    engine,
+    patch,
+    play,
+    part,
+    step,
+    one,
+    until,
+    closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+  });
+  unknown ??= untried;
+
   await part('owner screens', async () => {
     await inABrowser(async (browser) => {
       const { openOwnerPages, signedInPage } = await import('./standalone-club-pages.mjs');

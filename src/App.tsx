@@ -155,6 +155,7 @@ const AuthPage = lazyWithRetry(() => import('./pages/AuthPage'));
 const HomePage = lazyWithRetry(() => import('./pages/HomePage'));
 // Public landing for signed-out visitors and crawlers at the arena root.
 const PokerArenaLandingPage = lazyWithRetry(() => import('./pages/PokerArenaLandingPage'));
+const PublicDiscoverPage = lazyWithRetry(() => import('./pages/PublicDiscoverPage'));
 
 const ClubsPage = lazyWithRetry(() => import('./pages/ClubsPage'));
 const ClubHomePage = lazyWithRetry(() => import('./pages/ClubHomePage'));
@@ -1578,6 +1579,15 @@ function FullApp() {
                         <SearchPage />
                       </PageErrorBoundary>
                     </AuthGuard>
+                  }
+                />
+                {/* Features index is public so every tool has a crawlable door. */}
+                <Route
+                  path="features"
+                  element={
+                    <PageErrorBoundary pageName="Features">
+                      <PublicDiscoverPage path="/features" />
+                    </PageErrorBoundary>
                   }
                 />
                 {/* Help Center is public (no AuthGuard), like the legal

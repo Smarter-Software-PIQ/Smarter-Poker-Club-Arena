@@ -592,6 +592,7 @@ describe('every run plays in one club with the same accounts', () => {
         return { body: { ok: true } };
       },
       endTournament: async (id: string) => void done.push(`end ${id}`),
+      putHorsesAway: async () => void done.push('horses'),
       settleCashOuts: async () => void done.push('cash outs'),
       clearPrizes: async () => void done.push('prizes'),
       putRolesBack: async () => void done.push('roles'),
@@ -615,6 +616,7 @@ describe('every run plays in one club with the same accounts', () => {
     });
     expect(settled).toBe(true);
     expect(done).toEqual([
+      'horses',
       'fn_delete_tournament_schedule',
       'end t',
       'leave a',
@@ -628,7 +630,7 @@ describe('every run plays in one club with the same accounts', () => {
 
   it('changes nothing in an empty club', async () => {
     const { settled, done } = await empty({});
-    expect([settled, done]).toEqual([true, ['cash outs', 'prizes', 'roles']]);
+    expect([settled, done]).toEqual([true, ['horses', 'cash outs', 'prizes', 'roles']]);
   });
 
   it('is not stopped by the record a Horse leaves behind when its visit has ended', async () => {
@@ -1006,6 +1008,7 @@ describe('every part of the certificate is run by it', () => {
     ['createGamesThroughTheScreens', './standalone-club-create-case.mjs'],
     ['runClosingCase', './standalone-club-close-case.mjs'],
     ['runMessengerChipsCase', './standalone-club-messenger-case.mjs'],
+    ['runHorsesCase', './standalone-club-horses-case.mjs'],
   ])('%s', (name, file) => {
     expect(caseSource).toContain(`import('${file}')`);
     expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
@@ -1013,6 +1016,7 @@ describe('every part of the certificate is run by it', () => {
 
   it('puts the roles back before the club is emptied, and keeps no picture', () => {
     expect(runner).toContain('putRolesBack: (note) =>');
+    expect(runner).toContain('putHorsesAway: (note) =>');
     expect(runner).toContain('/storage/v1/object/club-assets');
     expect(caseSource).toContain('remove: removePictures');
   });

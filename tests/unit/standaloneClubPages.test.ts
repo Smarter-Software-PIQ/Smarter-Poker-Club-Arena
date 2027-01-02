@@ -423,4 +423,48 @@ describe('opening a page behind the terms window', () => {
     expect(went[0]).toBe('about:blank');
     expect(seen.map(({ problems }) => problems)).toEqual([[], []]);
   });
+
+  it.each([
+    ['one silence is a lost request and the page is asked again', 1, []],
+    [
+      'a second silence is the page',
+      2,
+      ['it is empty', 'it crashed: page.goto: Timeout 60000ms exceeded.'],
+    ],
+  ])('%s', async (_name, silences, problems) => {
+    // 2027-01-01: one address of a hundred never answered a co-owner, and the whole certificate failed for it.
+    const words = 'A page of the club with plenty to say. '.repeat(9);
+    const part = () => ({
+      isVisible: async () => false,
+      innerText: async () => words,
+      allInnerTexts: async () => ['The Club'],
+      count: async () => 3,
+    });
+    let url = '';
+    let left = silences;
+    const page = {
+      on: () => {},
+      goto: async (to: string) => {
+        if (to !== 'about:blank' && left-- > 0)
+          throw Error('page.goto: Timeout 60000ms exceeded.\nCall log:');
+        url = to;
+      },
+      waitForTimeout: async () => {},
+      url: () => url,
+      locator: part,
+      getByRole: part,
+    };
+    const said: string[] = [];
+    const [seen] = await openOwnerPages({
+      page,
+      origin: 'https://app',
+      clubId: 'club',
+      ids: { clubId: 'club' },
+      pages: [{ path: '/announcements' }],
+      judge: playerPageProblems,
+      log: (line: string) => said.push(line),
+    });
+    expect(seen.problems).toEqual(problems);
+    expect(said[0]).toMatch(/was asked again/);
+  });
 });

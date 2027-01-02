@@ -46,7 +46,6 @@ describe('resolveSeo', () => {
 
   it('marks every signed-in surface noindex', () => {
     for (const path of [
-      '/cashier',
       '/wallet',
       '/settings',
       '/table/abc',
@@ -63,7 +62,9 @@ describe('resolveSeo', () => {
   it('exposes the public paths for the sitemap', () => {
     expect(PUBLIC_PATHS).toContain('/');
     expect(PUBLIC_PATHS).toContain('/help');
-    expect(PUBLIC_PATHS).not.toContain('/cashier');
+    expect(PUBLIC_PATHS).toContain('/cashier');
+    expect(PUBLIC_PATHS).toContain('/play');
+    expect(PUBLIC_PATHS).toContain('/features');
   });
 });
 
@@ -109,7 +110,7 @@ describe('applySeo', () => {
   it('flips a private route to noindex, drops the canonical and leaves the title alone', () => {
     applySeo(resolveSeo('/'));
     document.title = 'Cashier | Smarter.Poker';
-    applySeo(resolveSeo('/cashier'));
+    applySeo(resolveSeo('/wallet'));
     expect(document.title).toBe('Cashier | Smarter.Poker');
     expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe(
       ROBOTS_NOINDEX

@@ -50,7 +50,7 @@ export const SMARTER_POKER_ADS: readonly SmarterPokerAdEntry[] = [
     id: 'magazine',
     title: 'Poker Magazine',
     line: 'Read The December Issue',
-    path: '/hub/magazine/2026-12',
+    path: '/hub/magazine/2026-12?view=reader',
     image: magazine,
     cover: magazineCover,
   },
@@ -190,13 +190,21 @@ function issueLine(period: string | null): string | null {
   return `Read The ${month} Issue`;
 }
 
+/**
+ * The magazine opens on its articles, ready to read. The issue's plain address
+ * opens the page-by-page flipbook, where a phone has to press Open Reader View.
+ */
+const readable = (path: string) =>
+  /^\/hub\/magazine\/[^/?#]+$/.test(path) ? `${path}?view=reader` : path;
+
 function entryFrom(row: LobbyAdRow, fresh: boolean): SmarterPokerAdEntry | null {
   const id = String(row.key)
     .replace(/^feature_/, '')
     .replace(/_/g, '-');
   const own = SMARTER_POKER_ADS.find((ad) => ad.id === id);
   const uploaded = isSafeAdImage(row.image);
-  const path = isSafeAdTarget(row.path) && row.path.startsWith('/hub/') ? row.path : own?.path;
+  const path =
+    isSafeAdTarget(row.path) && row.path.startsWith('/hub/') ? readable(row.path) : own?.path;
   const image = uploaded ? publicOrigin() + row.image : own?.image;
   if (!path || !image) return null;
   const issue = issueLine(row.issue);

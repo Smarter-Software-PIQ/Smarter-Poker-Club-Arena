@@ -47,6 +47,7 @@ import {
 } from './standalone-club-case.mjs';
 import { settleStandaloneCashOuts } from './standalone-club-owner-case.mjs';
 import { clearPrizes } from './standalone-club-prize-case.mjs';
+import { putHorsesAway } from './standalone-club-horses-case.mjs';
 import { putRolesBack } from './standalone-club-roles-case.mjs';
 import { clientReads } from './standalone-club-isolation-case.mjs';
 import {
@@ -1044,6 +1045,8 @@ async function main() {
             svc, rpc, sleep, note, tournamentId, ownerToken: P.owner.token,
             memberIds: roles.map((role) => P[role].userId),
           }),
+        putHorsesAway: (note) =>
+          putHorsesAway({ rpc, sleep, note, clubId: S.clubId, ownerToken: P.owner.token }),
         settleCashOuts: (note) =>
           settleStandaloneCashOuts({
             svc, rpc, note, clubId: S.clubId, ownerId: P.owner.userId,
