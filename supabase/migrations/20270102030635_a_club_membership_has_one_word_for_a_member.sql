@@ -14,16 +14,21 @@
 -- notice of theirs differs after it. It writes the usual history of a status change
 -- and the signals that make an open page read again.
 --
+-- TWO FILES: this one changes the first 250 rows, 20270102034914 the rest and adds the
+-- rule. All 499 at once took 3.8 s in the rehearsal, too near the 5 s a statement may
+-- take. If this one is refused one night, the other still changes every row.
+--
 -- WHY THE DAILY BREAK: adding the rule needs the whole table for a moment, and the
 -- change holds the cashier lock of both clubs. At 4 AM nobody is being dealt to.
 -- @install-window: daily-maintenance
 -- @locks: public.club_members
--- @live-proof: NOT EXISTS (SELECT 1 FROM public.club_members WHERE status = 'approved') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.club_members'::regclass AND conname = 'club_members_status_words' AND convalidated)
+-- @live-proof: (SELECT count(*) FROM public.club_members WHERE status = 'approved') < 250
 
 BEGIN;
 
 DO $one_word$
 DECLARE
+  c_most  constant integer := 250;
   v_users uuid[];
   v_clubs uuid[];
   v_rows  integer;
@@ -38,9 +43,8 @@ BEGIN
               WHERE NOT pg_try_advisory_xact_lock(hashtextextended('cashier-hierarchy:' || c::text, 0))) THEN
     RAISE EXCEPTION 'a cashier move is running in one of these clubs; nothing was changed';
   END IF;
-  PERFORM 1 FROM public.club_members WHERE status = 'approved' ORDER BY club_id, user_id FOR NO KEY UPDATE;
-  SELECT array_agg(DISTINCT user_id), count(*) INTO v_users, v_rows
-    FROM public.club_members WHERE status = 'approved';
+  SELECT array_agg(DISTINCT t.user_id) INTO v_users FROM (
+    SELECT user_id FROM public.club_members WHERE status = 'approved' ORDER BY club_id, user_id LIMIT c_most FOR NO KEY UPDATE) t;
 
   IF EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = ANY (v_users) AND p.phone_verified
                AND p.created_at >= smarter_private.free_signup_chips_from())
@@ -52,7 +56,8 @@ BEGIN
     IF v_pass = 2 THEN
       -- The welcome message is decided at commit. Decide it here, where it is counted.
       SET CONSTRAINTS public.deliver_club_messenger_welcome, public.club_staff_notice_membership IMMEDIATE;
-      UPDATE public.club_members SET status = 'active' WHERE status = 'approved';
+      UPDATE public.club_members SET status = 'active' WHERE status = 'approved' AND user_id = ANY (v_users);
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
     END IF;
     v_was := v_now;
     SELECT jsonb_build_object(
@@ -83,9 +88,5 @@ BEGIN
   RAISE NOTICE '% memberships now say active', v_rows;
 END
 $one_word$;
-
-ALTER TABLE public.club_members ADD CONSTRAINT club_members_status_words
-  CHECK (status IN ('active', 'pending', 'suspended', 'banned', 'automatic')) NOT VALID;
-ALTER TABLE public.club_members VALIDATE CONSTRAINT club_members_status_words;
 
 COMMIT;
