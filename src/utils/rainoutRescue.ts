@@ -103,7 +103,7 @@ export function hasExplicitArrivalIntent(rawSearch: string): boolean {
       return normalized === '1' || normalized === 'true';
     }
     if (key === 'return_clock') {
-      return /^[A-Z0-9_-]{3,16}$/i.test(trimmed);
+      return /^[A-Z0-9_-]{3,24}$/i.test(trimmed);
     }
     return true;
   });
@@ -450,11 +450,16 @@ export function buildClubArenaInviteUrl(clubJoinUrlOrCode: string | number): str
 
 export function buildWorldHubRescueReturnUrl(
   tableCode: string | null | undefined,
-  clubJoinUrlOrCode: string | number | null | undefined
+  clubJoinUrlOrCode: string | number | null | undefined,
+  mode?: RainoutArrivalMode
 ): string | null {
   const validTableCode = sanitizeTableCode(tableCode ?? null);
   if (!validTableCode || clubJoinUrlOrCode == null) return null;
   const clubJoinUrl = buildClubArenaInviteUrl(clubJoinUrlOrCode);
   if (!clubJoinUrl) return null;
-  return `${WORLD_HUB_WEB_ORIGIN}/tv/${encodeURIComponent(validTableCode)}?rescueUrl=${encodeURIComponent(clubJoinUrl)}`;
+  const encodedTable = encodeURIComponent(validTableCode);
+  const encodedUrl = encodeURIComponent(clubJoinUrl);
+  return mode === 'warmup'
+    ? `${WORLD_HUB_WEB_ORIGIN}/tv/${encodedTable}?warmupUrl=${encodedUrl}&mode=warmup`
+    : `${WORLD_HUB_WEB_ORIGIN}/tv/${encodedTable}?rescueUrl=${encodedUrl}`;
 }
