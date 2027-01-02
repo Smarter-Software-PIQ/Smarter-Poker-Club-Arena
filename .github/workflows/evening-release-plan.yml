@@ -21,7 +21,8 @@ name: Evening Release Plan
 # on UNKNOWN, so a plan that cannot be read, or a 04:00 that would keep the
 # current engine while engine commits wait, turns this workflow red on main,
 # and scripts/ci/check-main-is-green.mjs (production-integrity-audit.yml)
-# raises the main-health issue naming it. READY and NOTHING_OWED are green.
+# raises the main-health issue naming it. READY, NOTHING_OWED and CERTIFYING
+# (Backup is testing the owed commit and should finish in time) are green.
 # The full plan is in the job summary and the uploaded JSON artifact.
 on:
   schedule:
@@ -84,7 +85,7 @@ jobs:
             --readiness "$RUNNER_TEMP/evening-readiness.json" --summary --json-out artifacts/release-plan/plan.json || code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           case "$code" in
-            0) echo 'Plan: READY or NOTHING_OWED.' ;;
+            0) echo 'Plan: READY, CERTIFYING or NOTHING_OWED.' ;;
             1) echo '::error title=Evening release plan: NOT_READY::04:00 would keep the current engine or refuse a queued window migration; read the job summary.' ;;
             *) echo "::error title=Evening release plan: UNKNOWN (exit $code)::a source could not be read; the plan is not known. Read the job summary." ;;
           esac
