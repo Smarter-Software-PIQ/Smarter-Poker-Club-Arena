@@ -35,6 +35,15 @@
 -- CAUSE, fixed first in 20270102111433: the weekly payout now moves what a former agent is left with to their player
 -- wallet when its last round is done. This file makes the same movement through the same function.
 --
+-- ALREADY MADE WHOLE. Read on production on 2027-01-02, 7:49 to 7:51 AM Central, for all 65 people over every ledger row since
+-- the last commission reached one of these wallets (2026-11-02 18:23:37 UTC): 27,853 rows to them and 73,032 from
+-- them. Nothing entered or left an agent wallet, and no correction, adjustment, commission, agent send or credit of
+-- the same amount reached a player wallet. The ledger refuses every change and every delete, so that answer stands.
+-- The install reads what was written after row 38150000 (12:32 AM Central that day, hours before that read).
+-- The first install asked the whole question again, person by person: 0.75 s each on production, 49 s for 65, and
+-- its 8 s ended it at 7:42 AM Central with nothing moved. The read below took 1.4 s for 304,825 rows, three days
+-- of the ledger.
+--
 -- PROOF. The whole block runs with production's own functions and deferred ledger checks in a rehearsal copy, and is
 -- undone there: scripts/dev/rehearsals/20270102113002_sixty_five_former_agents_hold_their_own_chips_again.verify.sql.
 --
@@ -49,8 +58,8 @@ SET LOCAL statement_timeout = '8s';
 DO $settle$
 DECLARE
   c_total constant numeric := 46179.32;
-  -- The last commission reached one of these wallets at 2026-11-02 18:23:37 UTC.
-  c_last  constant timestamptz := '2026-11-02 18:24:00+00';
+  -- Every ledger row up to this number was read for all 65 before this was written (see the header).
+  c_read  constant bigint := 38150000;
   c_cases constant jsonb := '[
     ["2a1132b9-5ba2-42e6-9f01-30a7fcffebe3", "a9ff80c3-8482-4206-a6c0-ea4cdfd81698", 7862.13],
     ["2a1132b9-5ba2-42e6-9f01-30a7fcffebe3", "939e0a53-3152-49d0-8929-6c20447359ea", 7138.00],
@@ -120,6 +129,7 @@ DECLARE
   ]'::jsonb;
   v_probe boolean := COALESCE(current_setting('ca.former_agent_wallet_probe', true), '') = 'on';
   v_case jsonb; v_club uuid; v_user uuid; v_amount numeric; v_wallet numeric; v_after numeric; v_moved numeric;
+  v_left boolean;
   v_paid numeric := 0; v_people integer := 0;
 BEGIN
   IF (SELECT count(DISTINCT (c->>0) || (c->>1)) || ':' || sum((c->>2)::numeric) FROM jsonb_array_elements(c_cases) c)
@@ -131,26 +141,41 @@ BEGIN
     v_club := (v_case->>0)::uuid; v_user := (v_case->>1)::uuid; v_amount := (v_case->>2)::numeric;
 
     -- 1. It is still what was read: a player here, no longer an agent, holding exactly this and owing nothing.
-    SELECT m.chip_balance INTO v_wallet
-      FROM public.club_members m JOIN public.agents a ON a.club_id = m.club_id AND a.user_id = m.user_id
+    PERFORM 1 FROM public.club_members m JOIN public.agents a ON a.club_id = m.club_id AND a.user_id = m.user_id
      WHERE m.club_id = v_club AND m.user_id = v_user AND m.role = 'player' AND m.membership_lifecycle_status = 'active'
        AND a.status = 'suspended' AND a.agent_wallet_balance = v_amount
        AND COALESCE(a.promo_wallet_balance, 0) = 0 AND COALESCE(a.credit_used, 0) = 0
      FOR NO KEY UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'member % no longer holds % as a former agent', v_user, v_amount; END IF;
+  END LOOP;
 
-    -- 2. Nobody is paid twice: nothing entered or left this wallet since, and nobody made it good by hand.
-    IF EXISTS (SELECT 1 FROM public.chip_ledger l
-                WHERE l.club_id = v_club AND l.to_entity_id = v_user AND l.created_at > c_last
-                  AND (l.to_type = 'agent_wallet'
-                    OR (l.to_type = 'player_wallet' AND (l.category IN ('adjustment', 'correction', 'commission', 'agent_send')
-                      OR (l.amount = v_amount AND l.category IN ('club_bank_send', 'settlement', 'treasury_transfer', 'promo_send', 'transfer')))))) THEN
-      RAISE EXCEPTION 'a credit that may already have made member % whole was found', v_user;
-    END IF;
-    IF EXISTS (SELECT 1 FROM public.chip_ledger l
-                WHERE l.club_id = v_club AND l.from_entity_id = v_user AND l.from_type = 'agent_wallet' AND l.created_at > c_last) THEN
-      RAISE EXCEPTION 'chips left the agent wallet of member % after the list was read', v_user;
-    END IF;
+  -- 2. Nobody is paid twice: nothing entered or left one of these wallets since, and nobody made it good by hand.
+  -- All 65 are locked now, so nothing can reach them between this read and the movement. One read of the rows
+  -- written since, by their number, which only the ledger itself gives out.
+  WITH since AS MATERIALIZED (
+    SELECT l.club_id, l.from_type, l.from_entity_id, l.to_type, l.to_entity_id, l.category, l.amount
+      FROM public.chip_ledger l
+     WHERE l.chain_seq > c_read
+       AND (l.from_type = 'agent_wallet' OR l.to_type = 'agent_wallet' OR (l.to_type = 'player_wallet' AND l.category IN
+         ('adjustment', 'correction', 'commission', 'agent_send', 'club_bank_send', 'settlement', 'treasury_transfer', 'promo_send', 'transfer')))
+  ), people AS MATERIALIZED (
+    SELECT (c->>0)::uuid AS club_id, (c->>1)::uuid AS user_id, (c->>2)::numeric AS amount FROM jsonb_array_elements(c_cases) c
+  )
+  SELECT p.user_id, l.from_type = 'agent_wallet' AND l.from_entity_id = p.user_id INTO v_user, v_left
+    FROM since l JOIN people p ON p.club_id = l.club_id
+   WHERE (l.from_type = 'agent_wallet' AND l.from_entity_id = p.user_id)
+      OR (l.to_entity_id = p.user_id AND (l.to_type = 'agent_wallet'
+        OR (l.to_type = 'player_wallet' AND (l.category IN ('adjustment', 'correction', 'commission', 'agent_send') OR l.amount = p.amount))))
+   LIMIT 1;
+  IF FOUND AND v_left THEN
+    RAISE EXCEPTION 'chips left the agent wallet of member % after the list was read', v_user;
+  ELSIF FOUND THEN
+    RAISE EXCEPTION 'a credit that may already have made member % whole was found', v_user;
+  END IF;
+
+  FOR v_case IN SELECT c FROM jsonb_array_elements(c_cases) c ORDER BY c->>0, c->>1 LOOP
+    v_club := (v_case->>0)::uuid; v_user := (v_case->>1)::uuid; v_amount := (v_case->>2)::numeric;
+    SELECT m.chip_balance INTO STRICT v_wallet FROM public.club_members m WHERE m.club_id = v_club AND m.user_id = v_user;
 
     -- 3. The same movement the weekly payout makes (20270102111433), once under this key.
     v_moved := smarter_private.former_agent_wallet_to_player(v_club, v_user, 'stranded-20270102',
