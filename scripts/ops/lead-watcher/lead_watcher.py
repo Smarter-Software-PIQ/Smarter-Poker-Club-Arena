@@ -51,7 +51,7 @@ from html import escape as html_escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-VERSION = "7.3"
+VERSION = "7.4"
 HOME = Path(os.environ.get("LEAD_WATCHER_HOME") or Path(__file__).resolve().parent)
 CHICAGO = ZoneInfo("America/Chicago")
 OVERLAP_HOURS = 72
@@ -89,6 +89,11 @@ DEFAULTS = {
     "TWILIO_API_BASE": "https://api.twilio.com",
     "SMS_VERIFY_WAIT": "4",            # seconds to poll Twilio status for immediate carrier failure
     "SMS_LOW_BALANCE_USD": "10",       # warn when Twilio balance drops below this amount
+    "TEXT_ALERT_DELAY_SECONDS": "0",   # delay (seconds) from receipt before texting owner (0 = immediate; 300 = 5 min)
+    "REQUIRE_ACCOUNT_FOR_OWNER_SMS": "off",   # on: hold owner SMS until lead creates a Smarter.Poker account
+    "PLAYER_BRIDGE_SMS": "off",               # on: auto-text unconverted US leads their prefilled 1-tap signup link
+    "PLAYER_BRIDGE_SMS_DELAY_SECONDS": "60",  # seconds to wait before texting player (skip if they finished 1-click signup)
+    "PLAYER_BRIDGE_FOLLOWUP_SMS": "off",      # on: 1-time 2h reminder SMS (9am-8pm CT only) if still no account
     "FAST_LEAD_FETCH": "off",          # on: single-call /{page}/leadgen_forms?fields=...,leads.limit(25){...}
     "EXTRA_CHECKS_PER_RUN": "1",       # number of follow-up polls spaced by SECOND_CHECK_AFTER inside one check run
     "IMESSAGE_VERIFY": "on",           # verify Messages.app actually delivered via chat.db (catch error 22 etc.)
@@ -114,7 +119,7 @@ DEFAULTS = {
     "EOD_SUMMARY_HOUR": "0",           # 0 = 12:05 AM Central for the completed day; 1-23 = same-day hour; 24 = off
     "EOD_SUMMARY_MINUTE": "5",
     "EOD_INCLUDE_AD_SPEND": "on",      # read-only GET /{ad_id}/insights daily spend for EOD & weekly ROI
-    "DAILY_REPORT_EMAIL": "off",       # off by default (2026-12-28): consolidated into the single Daily Digest email (errors still email)
+    "DAILY_REPORT_EMAIL": "on",        # set off so EOD is strictly the one daily email (errors still email)
     "PREFILL_LINK_API": "",            # POST endpoint minting encrypted ?p= signup links via x-lead-key
     "SIGNUP_HEALTH_CHECK": "on",       # verify SIGNUP_URL returns HTTP 200 before sending lead emails
     "SIGNUP_HEALTH_URL": "",           # optional override for local test stand-ins
@@ -122,6 +127,11 @@ DEFAULTS = {
     "FOLLOWUP_CHECK_MINUTES": "30",
     "CONVERSION_ALERTS": "off",        # real-time SMS to owner when a recent lead signs up or upgrades to VIP
     "CONVERSION_CHECK_MINUTES": "15",
+    "KINGS_CLUB_LEAD_FEED_API": "https://smarter.poker/api/internal/kings-club-lead-feed",
+    "WEBSITE_SIGNUP_ALERTS": "off",    # off by default: owner SMS is for Facebook ad leads only (signups roll into EOD summary)
+    "WEBSITE_SIGNUP_CHECK_MINUTES": "2",
+    "FUNNEL_WATCHDOG_ALERTS": "on",    # rate-limited (6h) alerts for broken creatives, silent spend, or CAPI failures
+    "META_AD_ACCOUNT_ID": "act_2138826413405736",
     "BACKUP_ARCHIVE_DIR": "",          # optional off-Mac/SSD2 dir for sanitized code + seen.db backup (never .env)
     "REPLY_ALERTS": "on",              # instant text alert when a known lead replies to Support@Smarter.Poker
     "DOH_BASE": "https://dns.google/resolve",
@@ -536,6 +546,91 @@ def lead_fields(lead):
             "phone": (f.get("phone_number") or f.get("phone") or "").strip()}
 
 
+KNOWN_LEAD_FORM_NAMES = {
+    "2058182951513122": "Smarter Poker Player Form V4",
+    "1175032342182015": "Smarter Poker Signup Lead Form V3",
+    "1628937595585683": "Smarter Poker Signup Lead Form V2",
+    "1049630888175929": "Smarter Poker Signup Lead Form",
+}
+CONTACT_FIELD_NAMES = frozenset({
+    "full_name", "first_name", "last_name", "email", "phone_number", "phone",
+})
+
+
+def lead_form_label(lead):
+    """Human-readable name of the completed Facebook Lead Form."""
+    explicit = str(lead.get("form_name") or "").strip()
+    if explicit:
+        return explicit
+    fid = str(lead.get("form_id") or "").strip()
+    if fid in KNOWN_LEAD_FORM_NAMES:
+        return KNOWN_LEAD_FORM_NAMES[fid]
+    return f"Facebook Lead Form ({fid})" if fid else "Facebook Lead Form"
+
+
+def lead_profile_summary(lead):
+    """Extract all custom Lead Form qualifying answers (Form V4, Form V3, and any future custom questions)."""
+    parts = []
+    handled = set()
+    raw_items = []
+    for x in (lead.get("field_data") or []):
+        name = str(x.get("name") or "").strip()
+        val = ", ".join(str(v) for v in (x.get("values") or []) if str(v).strip()).strip()
+        if name and val:
+            raw_items.append((name, name.lower(), val))
+    raw = {low: val for _, low, val in raw_items}
+
+    rm = raw.get("do_you_play_poker_online_for_real_money?", "")
+    if rm:
+        handled.add("do_you_play_poker_online_for_real_money?")
+        low = rm.lower().replace("_", " ")
+        if "regularly" in low:
+            parts.append("Real Money: Yes, Regularly")
+        elif "sometimes" in low:
+            parts.append("Real Money: Yes, Sometimes")
+        elif "free" in low or low.startswith("no"):
+            parts.append("Real Money: No, Free Games Only")
+        else:
+            parts.append(f"Real Money: {rm.replace('_', ' ').title()}")
+
+    freq = raw.get("how_often_do_you_play_poker_online?", "")
+    if freq:
+        handled.add("how_often_do_you_play_poker_online?")
+        low = freq.lower().replace("_", " ")
+        if "daily" in low:
+            parts.append("Frequency: Daily")
+        elif "week" in low:
+            parts.append("Frequency: Few Times/Wk")
+        elif "month" in low:
+            parts.append("Frequency: Few Times/Mo")
+        elif "rarely" in low:
+            parts.append("Frequency: Rarely")
+        else:
+            parts.append(f"Frequency: {freq.replace('_', ' ').title()}")
+
+    has_acct_q = raw.get("do_you_already_have_a_smarter.poker_account?", "")
+    if has_acct_q:
+        handled.add("do_you_already_have_a_smarter.poker_account?")
+        clean_ans = re.sub(r"\bi\b", "I", has_acct_q.replace("_", " ").strip())
+        if clean_ans and clean_ans[0].islower():
+            clean_ans = clean_ans[0].upper() + clean_ans[1:]
+        parts.append(f"Has SP Account?: {clean_ans}")
+
+    # Capture any other custom question dynamically so no form answer is ever silently dropped
+    for orig_name, low_name, val in raw_items:
+        if low_name in CONTACT_FIELD_NAMES or low_name in handled:
+            continue
+        q_label = orig_name.replace("_", " ").strip()
+        if q_label and q_label[0].islower():
+            q_label = q_label[0].upper() + q_label[1:]
+        a_label = val.replace("_", " ").strip()
+        if a_label and a_label[0].islower():
+            a_label = a_label[0].upper() + a_label[1:]
+        parts.append(f"{q_label}: {a_label}")
+
+    return " | ".join(parts)
+
+
 def looks_like_test(lead):
     f = lead_fields(lead)
     blob = f"{f['name']} {f['email']}".lower()
@@ -577,20 +672,51 @@ def lead_flags(lead):
     return flags
 
 
-def format_alert(lead, is_test=False, retry=False, note="", signup_url="", account_status=""):
+def is_hot_lead(lead):
+    """True for Form V4 leads who play online poker for real money regularly and daily / few times a week."""
+    raw = {(x.get("name") or "").lower(): ", ".join(x.get("values") or []).strip().lower().replace("_", " ")
+           for x in (lead.get("field_data") or [])}
+    rm = raw.get("do_you_play_poker_online_for_real_money?", "")
+    freq = raw.get("how_often_do_you_play_poker_online?", "")
+    return ("regularly" in rm) and ("daily" in freq or "week" in freq)
+
+
+def format_alert(lead, is_test=False, retry=False, note="", signup_url="", account_status="", account_created_now=False):
     f = lead_fields(lead)
     ad = lead.get("ad_name") or (f"ad ID {lead['ad_id']}" if lead.get("ad_id") else "not provided by Meta")
-    head = "TEST LEAD, NOT A REAL PLAYER" if is_test else "NEW SMARTER POKER LEAD"
+    hot = (not is_test) and is_hot_lead(lead)
+    if is_test:
+        head = "TEST LEAD, NOT A REAL PLAYER"
+    elif account_created_now and hot:
+        head = "HOT REAL-MONEY PLAYER - ACCOUNT CREATED!"
+    elif account_created_now:
+        head = "NEW KINGS CLUB ACCOUNT CREATED!"
+    elif account_status:
+        head = "SMARTER POKER LEAD (ALREADY SIGNED UP)"
+    elif hot:
+        head = "HOT LEAD - REAL-MONEY REGULAR PLAYER (NEW SMARTER POKER LEAD)"
+    else:
+        head = "NEW SMARTER POKER LEAD"
     flags = lead_flags(lead)
     badge = lead_quality_badge(lead)
+    profile = "" if is_test else lead_profile_summary(lead)
+    form_lbl = lead_form_label(lead)
+    if account_created_now and account_status:
+        account_line = f"Account: {account_status}"
+    elif account_status:
+        account_line = f"Account: {account_status} (skip cold signup text)"
+    else:
+        account_line = "Account: Not created yet (no Smarter.Poker account found)"
     return "\n".join([
         head + (" (resent after a failed delivery)" if retry else ""),
+        f"Form: Completed ({form_lbl})",
         f"Name: {f['name'] or '(no name given)'}",
         f"Phone: {f['phone'] or '(no phone given)'}" + (f" [{badge}]" if not is_test else ""),
         f"Email: {f['email'] or '(no email given)'}",
         f"Time: {chicago(parse_time(lead['created_time']))}",
         f"Ad: {ad}",
-    ] + ([f"Account: {account_status}"] if account_status and not is_test else [])
+    ] + ([f"Answers: {profile}"] if profile else [])
+      + ([account_line] if not is_test else [])
       + ([f"Check: {'; '.join(flags)}"] if flags and not is_test else [])
       + ([note] if note else [])
       + ([f"Personal signup link: {signup_url}"] if signup_url and not is_test else [])
@@ -733,6 +859,44 @@ def _twilio_creds(cfg):
     return sid, tok, frm
 
 
+MAX_TWILIO_SMS_BODY = 1550
+_TWILIO_TOLL_FREE_RE = re.compile(r"^\+1(800|833|844|855|866|877|888)\d{7}$")
+
+
+def _truncate_sms_body(body, max_len=MAX_TWILIO_SMS_BODY):
+    """Ensure SMS body stays strictly below Twilio's 1,600-character limit (prevents error 21617)."""
+    text = str(body or "")
+    if len(text) <= max_len:
+        return text
+    suffix = "\n... (truncated for SMS)"
+    return text[: max(0, max_len - len(suffix))].rstrip() + suffix
+
+
+def _validate_twilio_destination(to_number, from_number=""):
+    """Reject fictional NANP 555 test numbers and non-NANP destinations from US toll-free senders."""
+    raw = str(to_number or "").strip()
+    digits = re.sub(r"\D", "", raw)
+    if not digits or digits.startswith("0") or len(digits) < 10 or len(digits) > 15:
+        raise RuntimeError("Twilio SMS rejected locally (invalid phone number)")
+    if len(set(digits)) == 1:
+        raise RuntimeError("Twilio SMS rejected locally (invalid repeated-digit phone number)")
+    if len(digits) == 10:
+        e164 = f"+1{digits}"
+    elif len(digits) == 11 and digits.startswith("1"):
+        e164 = f"+{digits}"
+    else:
+        e164 = f"+{digits}"
+    if e164.startswith("+1"):
+        if len(e164) != 12:
+            raise RuntimeError("Twilio SMS rejected locally (invalid NANP phone number)")
+        npa, nxx, line = e164[2:5], e164[5:8], e164[8:12]
+        if npa[0] < "2" or nxx[0] < "2" or npa == "555" or (nxx == "555" and "0100" <= line <= "0199"):
+            raise RuntimeError("Twilio SMS rejected locally (fictional or invalid NANP number)")
+    if from_number and _TWILIO_TOLL_FREE_RE.match(str(from_number).strip()) and not e164.startswith("+1"):
+        raise RuntimeError("Twilio SMS rejected locally (US toll-free sender cannot text non-NANP destination)")
+    return e164
+
+
 def _twilio_send(cfg, to_number, body):
     """Send carrier SMS via Twilio REST API and verify acceptance (plus brief delivery poll)."""
     sid, tok, frm = _twilio_creds(cfg)
@@ -740,9 +904,11 @@ def _twilio_send(cfg, to_number, body):
         raise RuntimeError("Twilio SMS requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER")
     if not to_number:
         raise RuntimeError("SMS_TO (or IMESSAGE_TO) is not set")
+    dest = _validate_twilio_destination(to_number, frm)
+    safe_body = _truncate_sms_body(body)
     base = (cfg.get("TWILIO_API_BASE") or "https://api.twilio.com").rstrip("/")
     auth = base64.b64encode(f"{sid}:{tok}".encode("utf-8")).decode("ascii")
-    payload = urllib.parse.urlencode({"From": frm, "To": to_number, "Body": body}).encode("utf-8")
+    payload = urllib.parse.urlencode({"From": frm, "To": dest, "Body": safe_body}).encode("utf-8")
     req = urllib.request.Request(
         f"{base}/2010-04-01/Accounts/{sid}/Messages.json",
         data=payload,
@@ -1110,8 +1276,10 @@ def title_case(text):
     return re.sub(r"(^|[\s(\"'])([a-z])", lambda m: m.group(1) + m.group(2).upper(), text)
 
 
-def personal_signup_url(cfg, lead, skip_followups=False):
+def personal_signup_url(cfg, lead, skip_followups=False, prefer_email_url=False, email_urls_out=None):
     """Requests a zero-PII encrypted ?p= signup prefill URL for this lead via World Hub.
+    When World Hub returns `emailUrl` (carrying a signed emailProven claim for email-only
+    links), caches it in `email_urls_out` (or returns it when `prefer_email_url=True`).
     Always falls back cleanly to cfg['SIGNUP_URL'] on any error or when not configured."""
     api = (cfg.get("PREFILL_LINK_API") or "").strip()
     key = (cfg.get("LEAD_SYNC_KEY") or "").strip()
@@ -1133,8 +1301,9 @@ def personal_signup_url(cfg, lead, skip_followups=False):
         "phone": f["phone"],
         "inviteCode": m.group(1) if m else "ZG9YGMZ",
     }
-    if lead.get("id") or lead.get("lead_id"):
-        payload["leadgenId"] = str(lead.get("id") or lead.get("lead_id")).strip()
+    lead_key_id = str(lead.get("id") or lead.get("lead_id") or "").strip()
+    if lead_key_id:
+        payload["leadgenId"] = lead_key_id
     if lead.get("ad_id"):
         payload["adId"] = str(lead.get("ad_id")).strip()
     if lead.get("adset_id") or lead.get("adgroup_id"):
@@ -1157,8 +1326,15 @@ def personal_signup_url(cfg, lead, skip_followups=False):
         with urllib.request.urlopen(req, timeout=10) as r:
             res = json.loads(r.read().decode() or "{}")
             url = (res.get("url") or "").strip()
-            if url.startswith("https://smarter.poker/i/") and "?p=" in url:
-                return url, True
+            email_url = (res.get("emailUrl") or "").strip()
+            valid_url = url if (url.startswith("https://smarter.poker/i/") and "?p=" in url) else ""
+            valid_email_url = email_url if (email_url.startswith("https://smarter.poker/i/") and "?p=" in email_url) else ""
+            if valid_email_url and isinstance(email_urls_out, dict) and lead_key_id:
+                email_urls_out[lead_key_id] = valid_email_url
+            if prefer_email_url and valid_email_url:
+                return valid_email_url, True
+            if valid_url:
+                return valid_url, True
     except Exception:
         pass
     return cfg["SIGNUP_URL"], False
@@ -1216,7 +1392,7 @@ def build_welcome(cfg, lead, to=None, signup_url=None):
         "offer": "$1 First Month VIP",
         "button": "Claim My $1 VIP Month",
         "terms": "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation. The 25 Chips Are For New Players.",
-        "help": "Questions? For The Fastest Response, Text Our Customer Service Number At 708-886-3172 "
+        "help": "Questions? Message Us Directly On Smarter.Poker "
                 "Or Just Reply To This Email.",
         "why": "You Are Receiving This Because You Asked For Information Through Our Signup Form. "
                "To Stop Receiving Our Emails, Reply STOP.",
@@ -1298,7 +1474,7 @@ color:#e8edf4;">{T['only']}</td></tr>
 <td width="120" height="2" style="font-size:0;line-height:0;background:#22c7e6;
 background-image:linear-gradient(90deg,#0d1117 0%,#22c7e6 50%,#0d1117 100%);">&nbsp;</td></tr></table></td></tr>
 <tr><td align="center" style="padding:18px 40px 8px;{F}font-size:14px;line-height:22px;color:#a9b4c3;">
-{T['help'].replace("708-886-3172", '<span style="white-space:nowrap;color:#e8edf4;">708-886-3172</span>')}</td></tr>
+{T['help']}</td></tr>
 <tr><td align="center" style="padding:16px 36px 26px;border-top:1px solid #1f2733;{F}font-size:11px;
 line-height:17px;color:#5f6b7a;">{T['why']}{("<br>" + addr) if addr else ""}</td></tr>
 </table></td></tr></table></body></html>"""
@@ -1334,7 +1510,7 @@ def validate_welcome(cfg, msg, signup_url=None):
         problems.append("the logo is not attached")
     if len(re.findall(r"height:44px", html)) != 3 or len(re.findall(r"height:34px", html)) != 3:
         problems.append("the three offer boxes are not identical")
-    for must in ("$1 First Month VIP", "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation.", "Reply STOP", "708-886-3172",
+    for must in ("$1 First Month VIP", "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation.", "Reply STOP", "Smarter.Poker",
                  "Sign Up And Start Playing Today", "Only At Smarter.Poker"):
         if must not in plain or must not in visible:
             problems.append(f"the line '{must}' is missing")
@@ -1382,7 +1558,7 @@ def build_followup(cfg, lead_row, stage, signup_url=None):
     T.update({
         "offer": "$1 First Month VIP — 25 Chips, 500 Diamonds, 1 Month VIP",
         "terms": "Then $20 A Month. Cancel Anytime After The First 10 Days Of Activation. The 25 Chips Are For New Players.",
-        "help": "Questions? Text Us At 708-886-3172 Or Reply Directly To This Email.",
+        "help": "Questions? Message Us Directly On Smarter.Poker Or Reply Directly To This Email.",
         "why": "You Are Receiving This Because You Requested Information Through Our Facebook Form And Have Not Finished Signing Up Yet. Reply STOP To Opt Out Anytime.",
         "sign": "Smarter.Poker Support",
     })
@@ -1464,7 +1640,7 @@ def process_followups(cfg, db):
             break
         if claim != "marked":
             continue
-        use_url, _ = personal_signup_url(cfg, row)
+        use_url, _ = personal_signup_url(cfg, row, prefer_email_url=True)
         try:
             msg = build_followup(cfg, row, stage, signup_url=use_url)
             smtp_send(cfg, msg)
@@ -1605,7 +1781,7 @@ def sync_contacts(cfg, db, token, by_id, failed):
     if list_blocker(cfg, db):
         return 0
     rows = db.execute("SELECT lead_id, submitted_at, ad_name, list_attempts FROM seen WHERE is_test=0 "
-                      "AND list_status IS NULL AND status IN ('alerted','baseline') ORDER BY submitted_at "
+                      "AND list_status IS NULL AND status IN ('alerted','awaiting_account','baseline') ORDER BY submitted_at "
                       "LIMIT 50").fetchall()
     added = 0
     for lead_id, submitted, ad_name, tries in rows:
@@ -1884,7 +2060,8 @@ def process_stop_replies(cfg, db):
 
 SEEN_COLUMNS = {"ad_name": "TEXT", "ad_id": "TEXT", "is_test": "INTEGER DEFAULT 0", "email_fp": "TEXT", "dup_of": "TEXT",
                 "list_status": "TEXT", "list_attempts": "INTEGER DEFAULT 0",
-                "welcome_status": "TEXT", "welcome_attempts": "INTEGER DEFAULT 0"}
+                "welcome_status": "TEXT", "welcome_attempts": "INTEGER DEFAULT 0",
+                "bridge_sms_status": "TEXT", "bridge_followup_status": "TEXT"}
 
 
 def _connect():
@@ -2020,7 +2197,7 @@ def _mark_conv_notified(db, lead_id, signed_up=False, is_vip=False):
         set_state(db, "conv_notified_vips", json.dumps(arr))
 
 
-def _lookup_lead_account_status(cfg, db, lead_id, lead=None):
+def _lookup_lead_account_status(cfg, db, lead_id, lead=None, mark_notified=True, meta_out=None):
     """Best-effort instant check for whether a newly arrived lead already has a Smarter.Poker account or VIP.
     Upserts the lead into Supabase first (if not yet synced) so fn_lead_capture_day_status can match
     brand-new leads against existing Smarter.Poker profiles immediately on the first SMS.
@@ -2050,42 +2227,281 @@ def _lookup_lead_account_status(cfg, db, lead_id, lead=None):
         st = res.get(str(lead_id)) if isinstance(res, dict) else None
         if not isinstance(st, dict):
             return "", added
+        if isinstance(meta_out, dict):
+            meta_out["signed_up_at"] = st.get("signed_up_at")
+            meta_out["is_vip"] = bool(st.get("is_vip"))
+            meta_out["username"] = (st.get("username") or "").strip()
         uname = (st.get("username") or "").strip()
         if st.get("is_vip"):
-            _mark_conv_notified(db, lead_id, signed_up=True, is_vip=True)
+            if mark_notified:
+                _mark_conv_notified(db, lead_id, signed_up=True, is_vip=True)
             tier = f" ({st['vip_tier']})" if st.get("vip_tier") else ""
             return f"ALREADY VIP{tier}" + (f" (@{uname})" if uname else ""), added
         if st.get("signed_up"):
-            _mark_conv_notified(db, lead_id, signed_up=True, is_vip=False)
+            if mark_notified:
+                _mark_conv_notified(db, lead_id, signed_up=True, is_vip=False)
             return "ALREADY SIGNED UP" + (f" (@{uname})" if uname else ""), added
     except Exception:
         pass
     return "", added
 
 
-def process_conversion_alerts(cfg, db):
-    """Checks recent 14-day real leads against Supabase every CONVERSION_CHECK_MINUTES (zero Meta API calls).
-    Texts the owner once when a lead creates an account and once when they upgrade to VIP.
-    First run seeds already-converted historical leads silently to prevent any backlog blast."""
-    if (cfg.get("CONVERSION_ALERTS") or "off").lower() != "on":
+def _is_preexisting_account(lead, acct_meta=None, dup_of=None):
+    """Returns True when a lead matched an EXISTING Smarter.Poker account rather than creating a brand-new one.
+    Prevents texting the owner 'NEW KINGS CLUB ACCOUNT CREATED!' for existing players who re-submit an ad form."""
+    if dup_of and dup_of != "recovery":
+        return True
+    meta = acct_meta if isinstance(acct_meta, dict) else {}
+    signed_ts = _parse_iso_utc(meta.get("signed_up_at"))
+    lead_ts = _parse_iso_utc((lead or {}).get("created_time"))
+    if signed_ts is not None and lead_ts is not None:
+        if (lead_ts - signed_ts).total_seconds() > 300:
+            return True
+    raw = {(x.get("name") or "").lower(): ", ".join(str(v) for v in (x.get("values") or [])).strip().lower().replace("_", " ")
+           for x in ((lead or {}).get("field_data") or [])}
+    has_acct = raw.get("do_you_already_have_a_smarter.poker_account?", "")
+    if has_acct and (has_acct.startswith("yes") or "already" in has_acct):
+        return True
+    return False
+
+
+def _normalize_us_player_phone(raw):
+    """Return E.164 +1XXXXXXXXXX strictly for valid 10-digit US/CA phone numbers; empty string otherwise."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if text.startswith("+") and not text.startswith("+1"):
+        return ""
+    digits = re.sub(r"\D+", "", text)
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
+    if len(digits) != 10:
+        return ""
+    if digits[0] in ("0", "1") or digits[3] in ("0", "1"):
+        return ""
+    if len(set(digits[-7:])) == 1:
+        return ""
+    return f"+1{digits}"
+
+
+def _is_player_sms_quiet_hours(current_time=None):
+    """True outside 9:00 AM - 8:00 PM America/Chicago (used for delayed 2h follow-up SMS)."""
+    dt = (current_time or now()).astimezone(CHICAGO)
+    return dt.hour < 9 or dt.hour >= 20
+
+
+def _build_player_bridge_sms(lead, signup_url, followup=False):
+    """Friendly, compliant 1-tap personal signup bridge SMS carrying zero PII in URL (?p= sealed)."""
+    f = lead_fields(lead)
+    first = re.sub(r"[^A-Za-z'\-]", "", (f["name"] or "").split(" ")[0][:24]).strip()
+    first = (first[0].upper() + first[1:].lower()) if first else "there"
+    ad_low = str(lead.get("ad_name") or "").lower()
+    offer_txt = (
+        "Free 35K Tournament Ticket"
+        if ("ticket" in ad_low or "35k" in ad_low or "offer=ticket35" in signup_url)
+        else "25 Free Chips"
+    )
+    if followup:
+        return (
+            f"Hey {first}, quick reminder from Daniel at Smarter.Poker - your Kings Club seat "
+            f"& {offer_txt} are still waiting. Your Facebook info is already saved so finishing takes 30s: "
+            f"{signup_url} (Reply STOP to opt out)"
+        )
+    return (
+        f"Hi {first}, it's Daniel from Smarter.Poker (Kings Club). Your Facebook info is already filled in - "
+        f"tap your personal link to finish creating your free account & claim your {offer_txt}: "
+        f"{signup_url} (Reply STOP to opt out)"
+    )
+
+
+def process_player_bridge_sms(cfg, db, token, by_id, minted_urls=None):
+    """Automatically texts unconverted US Facebook Lead Form leads their personal 1-tap prefilled
+    Smarter.Poker signup link after PLAYER_BRIDGE_SMS_DELAY_SECONDS (default 60s), skipping anyone
+    who already finished creating an account. Atomic 'sending' lock prevents any double-text."""
+    if (cfg.get("PLAYER_BRIDGE_SMS") or "off").lower() != "on":
+        return 0
+    sid, tok, frm = _twilio_creds(cfg)
+    if not (sid and tok and frm):
+        return 0
+    delay_s = max(0, as_int(cfg, "PLAYER_BRIDGE_SMS_DELAY_SECONDS"))
+    current_time = now()
+    minted_urls = minted_urls or {}
+    sent = 0
+
+    rows = db.execute(
+        "SELECT lead_id, submitted_at, first_seen_at, dup_of, ad_name, email_fp FROM seen "
+        "WHERE is_test=0 AND status IN ('awaiting_account','alerted','pending') "
+        "AND bridge_sms_status IS NULL ORDER BY submitted_at ASC LIMIT 25"
+    ).fetchall()
+    for lead_id, submitted_at, first_seen_at, dup_of, ad_name, email_fp in rows:
+        if dup_of:
+            # Only skip duplicate leads if this person ALREADY received a bridge SMS on an earlier lead.
+            # If their prior lead was days ago (before PLAYER_BRIDGE_SMS existed) and they still have no
+            # Smarter.Poker account, let them receive one fresh 1-tap prefilled bridge SMS now.
+            already_bridged = False
+            if email_fp:
+                already_bridged = db.execute(
+                    "SELECT 1 FROM seen WHERE email_fp=? AND lead_id!=? AND bridge_sms_status LIKE 'sent %' LIMIT 1",
+                    (email_fp, lead_id),
+                ).fetchone() is not None
+            if not already_bridged and dup_of != "recovery":
+                already_bridged = db.execute(
+                    "SELECT 1 FROM seen WHERE lead_id=? AND bridge_sms_status LIKE 'sent %' LIMIT 1",
+                    (dup_of,),
+                ).fetchone() is not None
+            if already_bridged or dup_of == "recovery":
+                db.execute("UPDATE seen SET bridge_sms_status='skipped (duplicate lead)' WHERE lead_id=?", (lead_id,))
+                db.commit()
+                continue
+        sub_dt = _parse_iso_utc(submitted_at)
+        if sub_dt and (current_time - sub_dt) > timedelta(hours=2):
+            db.execute("UPDATE seen SET bridge_sms_status='skipped (older than 2h)' WHERE lead_id=?", (lead_id,))
+            db.commit()
+            continue
+        ref_dt = _parse_iso_utc(first_seen_at) or sub_dt
+        if delay_s > 0 and ref_dt and (current_time - ref_dt).total_seconds() < delay_s:
+            continue
+        try:
+            lead = by_id.get(lead_id) or graph_get(f"{cfg['GRAPH_BASE']}/{lead_id}", token, {"fields": LEAD_FIELDS})
+        except RateLimitError:
+            raise
+        except (AccessError, TransientError):
+            continue
+        if looks_like_test(lead):
+            db.execute("UPDATE seen SET bridge_sms_status='skipped (test lead)' WHERE lead_id=?", (lead_id,))
+            db.commit()
+            continue
+        acct_status, _ = _lookup_lead_account_status(cfg, db, lead_id, lead=lead, mark_notified=False)
+        if acct_status:
+            db.execute("UPDATE seen SET bridge_sms_status='skipped (has_account)' WHERE lead_id=?", (lead_id,))
+            db.commit()
+            continue
+        to_phone = _normalize_us_player_phone(lead_fields(lead).get("phone"))
+        if not to_phone:
+            db.execute("UPDATE seen SET bridge_sms_status='skipped (non-US or invalid phone)' WHERE lead_id=?", (lead_id,))
+            db.commit()
+            continue
+        purl = minted_urls.get(lead_id)
+        if not purl:
+            purl, _ = personal_signup_url(cfg, lead, skip_followups=True)
+        # Crash-safe atomic lock BEFORE network send so a lead can never be double-texted.
+        cur = db.execute(
+            "UPDATE seen SET bridge_sms_status='sending' WHERE lead_id=? AND bridge_sms_status IS NULL",
+            (lead_id,),
+        )
+        db.commit()
+        if cur.rowcount != 1:
+            continue
+        try:
+            body = _build_player_bridge_sms(lead, purl, followup=False)
+            _twilio_send(cfg, to_phone, body)
+            db.execute("UPDATE seen SET bridge_sms_status=? WHERE lead_id=?", (f"sent {now().isoformat()}", lead_id))
+            db.commit()
+            sent += 1
+            log_check(f"player signup bridge SMS sent for lead {lead_id}")
+        except Exception as e:
+            detail = str(e).strip()[:120] or e.__class__.__name__
+            db.execute("UPDATE seen SET bridge_sms_status=? WHERE lead_id=?", (f"failed ({detail})", lead_id))
+            db.commit()
+            log_check(f"player signup bridge SMS failed for lead {lead_id}: {detail}")
+
+    # Optional 1-time 2h follow-up SMS (9am-8pm CT quiet hours only) if still no Smarter.Poker account
+    if (cfg.get("PLAYER_BRIDGE_FOLLOWUP_SMS") or "off").lower() == "on" and not _is_player_sms_quiet_hours(current_time):
+        frows = db.execute(
+            "SELECT lead_id, submitted_at, bridge_sms_status FROM seen "
+            "WHERE is_test=0 AND dup_of IS NULL AND status IN ('awaiting_account','alerted') "
+            "AND bridge_sms_status LIKE 'sent %' AND bridge_followup_status IS NULL "
+            "ORDER BY submitted_at ASC LIMIT 15"
+        ).fetchall()
+        for lead_id, submitted_at, b_status in frows:
+            sent_dt = _parse_iso_utc(b_status.split(" ", 1)[1]) if " " in (b_status or "") else _parse_iso_utc(submitted_at)
+            if not sent_dt:
+                continue
+            age = current_time - sent_dt
+            if age < timedelta(hours=2):
+                continue
+            if age > timedelta(hours=18):
+                db.execute("UPDATE seen SET bridge_followup_status='skipped (window elapsed)' WHERE lead_id=?", (lead_id,))
+                db.commit()
+                continue
+            try:
+                lead = by_id.get(lead_id) or graph_get(f"{cfg['GRAPH_BASE']}/{lead_id}", token, {"fields": LEAD_FIELDS})
+            except RateLimitError:
+                raise
+            except (AccessError, TransientError):
+                continue
+            acct_status, _ = _lookup_lead_account_status(cfg, db, lead_id, lead=lead, mark_notified=False)
+            if acct_status:
+                db.execute("UPDATE seen SET bridge_followup_status='skipped (has_account)' WHERE lead_id=?", (lead_id,))
+                db.commit()
+                continue
+            to_phone = _normalize_us_player_phone(lead_fields(lead).get("phone"))
+            if not to_phone:
+                db.execute("UPDATE seen SET bridge_followup_status='skipped (non-US or invalid phone)' WHERE lead_id=?", (lead_id,))
+                db.commit()
+                continue
+            purl, _ = personal_signup_url(cfg, lead, skip_followups=True)
+            cur = db.execute(
+                "UPDATE seen SET bridge_followup_status='sending' WHERE lead_id=? AND bridge_followup_status IS NULL",
+                (lead_id,),
+            )
+            db.commit()
+            if cur.rowcount != 1:
+                continue
+            try:
+                body = _build_player_bridge_sms(lead, purl, followup=True)
+                _twilio_send(cfg, to_phone, body)
+                db.execute("UPDATE seen SET bridge_followup_status=? WHERE lead_id=?", (f"sent {now().isoformat()}", lead_id))
+                db.commit()
+                sent += 1
+                log_check(f"player signup 2h follow-up SMS sent for lead {lead_id}")
+            except Exception as e:
+                detail = str(e).strip()[:120] or e.__class__.__name__
+                db.execute("UPDATE seen SET bridge_followup_status=? WHERE lead_id=?", (f"failed ({detail})", lead_id))
+                db.commit()
+                log_check(f"player signup 2h follow-up SMS failed for lead {lead_id}: {detail}")
+    return sent
+
+
+def process_conversion_alerts(cfg, db, token=None, by_id=None):
+    """Checks recent 14-day real leads against Supabase every CONVERSION_CHECK_MINUTES (zero Meta API calls
+    unless a lead actually converted). Texts the owner once with full Form + Answers + @username when a lead
+    creates a Smarter.Poker account, and once when they upgrade to VIP.
+    First run seeds already-converted historical leads silently (except fresh awaiting_account rows) to prevent backlog blasts."""
+    conv_on = (cfg.get("CONVERSION_ALERTS") or "off").lower() == "on"
+    req_acct = (cfg.get("REQUIRE_ACCOUNT_FOR_OWNER_SMS") or "off").lower() == "on"
+    if not conv_on and not req_acct:
         return 0
     if list_blocker(cfg, db):
         return 0
     mins = max(1, as_int(cfg, "CONVERSION_CHECK_MINUTES"))
     last = get_state(db, "last_conversion_check")
+    stale_gap = False
     if last:
         try:
-            if now() - datetime.fromisoformat(last) < timedelta(minutes=mins):
+            elapsed_since_last = now() - datetime.fromisoformat(last)
+            if elapsed_since_last < timedelta(minutes=mins):
                 return 0
+            stale_gap = elapsed_since_last > timedelta(hours=2)
         except ValueError:
-            pass
+            stale_gap = True
     cutoff = (now() - timedelta(days=14)).isoformat()
-    rows = db.execute("SELECT lead_id, ad_name FROM seen WHERE is_test=0 AND submitted_at >= ? ORDER BY submitted_at DESC LIMIT 400",
-                      (cutoff,)).fetchall()
+    if conv_on:
+        rows = db.execute(
+            "SELECT lead_id, ad_name, status, submitted_at FROM seen WHERE is_test=0 AND submitted_at >= ? ORDER BY submitted_at DESC LIMIT 400",
+            (cutoff,),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT lead_id, ad_name, status, submitted_at FROM seen WHERE is_test=0 AND status='awaiting_account' AND submitted_at >= ? ORDER BY submitted_at DESC LIMIT 400",
+            (cutoff,),
+        ).fetchall()
     set_state(db, "last_conversion_check", now().isoformat())
     if not rows:
         return 0
     ad_by_id = {r[0]: (r[1] or "not provided") for r in rows}
+    status_by_id = {r[0]: (r[2] or "") for r in rows}
+    submitted_by_id = {r[0]: (r[3] or "") for r in rows}
     try:
         status_map = db_rpc(cfg, "fn_lead_capture_day_status", {"p_lead_ids": list(ad_by_id.keys())})
     except Exception:
@@ -2099,22 +2515,65 @@ def process_conversion_alerts(cfg, db):
         seen_vips = set(json.loads(raw_vips))
     except ValueError:
         seen_signups, seen_vips = set(), set()
-    seeded = get_state(db, "conversion_alerts_seeded") == "1"
+    # Storm circuit-breaker: if CONVERSION_ALERTS is off (awaiting_account-only mode),
+    # or was off for >2h, or >5 historical conversions appear at once, never blast old alerted rows.
+    pending_conv = sum(
+        (1 if (isinstance(st, dict) and st.get("signed_up") and lid not in seen_signups and status_by_id.get(lid) != "awaiting_account") else 0)
+        + (1 if (isinstance(st, dict) and st.get("is_vip") and lid not in seen_vips) else 0)
+        for lid, st in status_map.items()
+    )
+    seeded = conv_on and (get_state(db, "conversion_alerts_seeded") == "1") and (not stale_gap) and (pending_conv <= 5)
     sent_count = 0
     new_signups, new_vips = [], []
+    by_id = by_id or {}
     for lid, st in status_map.items():
         if not isinstance(st, dict):
             continue
         uname = (st.get("username") or "").strip()
         ad = ad_by_id.get(lid, "not provided")
+        was_awaiting = (status_by_id.get(lid) == "awaiting_account")
         if st.get("signed_up") and lid not in seen_signups:
             seen_signups.add(lid)
             new_signups.append(lid)
-            if seeded:
-                info = parse_alert_log_lead(lid) or {}
-                who = f"{info.get('name')} (@{uname})" if info.get("name") and uname else (f"@{uname}" if uname else info.get("name") or f"Lead {lid}")
-                notice(cfg, f"conv-signup-{lid}", "LEAD SIGNED UP!",
-                       f"Player: {who}\nAd: {ad}\nLead ID: {lid}", send_email=False)
+            signed_ts = _parse_iso_utc(st.get("signed_up_at"))
+            sub_ts = _parse_iso_utc(submitted_by_id.get(lid))
+            preexisting = (signed_ts is not None and sub_ts is not None and (sub_ts - signed_ts).total_seconds() > 300)
+            if preexisting:
+                if was_awaiting:
+                    db.execute("UPDATE seen SET status='alerted', alerted_at=? WHERE lead_id=? AND status='awaiting_account'",
+                               (now().isoformat(), lid))
+                    db.commit()
+                    log_check(f"skipping owner SMS for lead {lid} (matched pre-existing account, not a new signup)")
+                continue
+            if seeded or was_awaiting:
+                lead_obj = by_id.get(lid)
+                if lead_obj is None and token:
+                    try:
+                        lead_obj = graph_get(f"{cfg['GRAPH_BASE']}/{lid}", token, {"fields": LEAD_FIELDS})
+                    except Exception:
+                        lead_obj = None
+                if lead_obj is not None:
+                    acct_lbl = f"CREATED (@{uname})" if uname else "CREATED"
+                    if st.get("is_vip"):
+                        tier = f" ({st['vip_tier']})" if st.get("vip_tier") else ""
+                        acct_lbl = f"CREATED + VIP{tier}" + (f" (@{uname})" if uname else "")
+                    full_lines = format_alert(lead_obj, is_test=False, account_status=acct_lbl, account_created_now=True).splitlines()
+                    full_body = "\n".join(full_lines[1:]) if len(full_lines) > 1 else "\n".join(full_lines)
+                    if was_awaiting:
+                        title = "HOT REAL-MONEY PLAYER - ACCOUNT CREATED!" if is_hot_lead(lead_obj) else "NEW KINGS CLUB ACCOUNT CREATED!"
+                    else:
+                        title = "LEAD SIGNED UP!"
+                    notice(cfg, f"conv-signup-{lid}", title, full_body, send_email=False)
+                else:
+                    info = parse_alert_log_lead(lid) or {}
+                    who = f"{info.get('name')} (@{uname})" if info.get("name") and uname else (f"@{uname}" if uname else info.get("name") or f"Lead {lid}")
+                    notice(cfg, f"conv-signup-{lid}", "NEW KINGS CLUB ACCOUNT CREATED!",
+                           f"Player: {who}\nAccount: CREATED" + (f" (@{uname})" if uname else "") + f"\nAd: {ad}\nLead ID: {lid}",
+                           send_email=False)
+                if was_awaiting:
+                    db.execute("UPDATE seen SET status='alerted', alerted_at=? WHERE lead_id=? AND status='awaiting_account'",
+                               (now().isoformat(), lid))
+                    db.commit()
                 sent_count += 1
         if st.get("is_vip") and lid not in seen_vips:
             seen_vips.add(lid)
@@ -2133,6 +2592,568 @@ def process_conversion_alerts(cfg, db):
     if not seeded:
         set_state(db, "conversion_alerts_seeded", "1")
     return sent_count
+
+
+def _kings_club_feed(cfg, payload):
+    """Calls World Hub's x-lead-key-authenticated read-only Kings Club feed. Returns dict or None."""
+    url = (cfg.get("KINGS_CLUB_LEAD_FEED_API") or "").strip()
+    key = (cfg.get("LEAD_SYNC_KEY") or "").strip()
+    if not url or not key or not url.startswith("http"):
+        return None
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("x-lead-key", key)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8") or "{}")
+            return data if isinstance(data, dict) and data.get("ok") else None
+    except Exception:
+        return None
+
+
+def _format_website_signup_sms(row):
+    """Formats a crisp SMS alert for a real human Kings Club signup."""
+    uname = (row.get("username") or "").strip()
+    fname = (row.get("fullName") or "").strip()
+    who = f"{fname} (@{uname})" if fname and uname else (f"@{uname}" if uname else fname or "New Player")
+    phone = (row.get("phone") or "").strip()
+    email = (row.get("email") or "").strip()
+    p_tag = "Verified" if row.get("phoneVerified") else "Unverified"
+    e_tag = "Verified" if row.get("emailVerified") else "Unverified"
+    offer_type = (row.get("offerType") or "").strip().lower()
+    offer_lbl = "35K Ticket" if offer_type == "ticket35" else ("25 Chips" if offer_type == "chips25" else "Standard")
+    ad_lbl = (row.get("adLabel") or row.get("adId") or "Direct").strip()
+    o_status = (row.get("offerStatus") or "").strip().lower()
+    wb_status = (row.get("welcomeBackStatus") or "").strip().lower()
+    if o_status == "auto_issued":
+        status_lbl = f"Auto-Issued ({offer_lbl})"
+    elif o_status == "manual_review":
+        status_lbl = f"MANUAL REVIEW ({row.get('holdReason') or 'check'})"
+    elif wb_status == "awarded":
+        status_lbl = "25 Chips Paid"
+    elif not row.get("phoneVerified"):
+        status_lbl = "Needs Phone Verify"
+    elif not row.get("emailVerified"):
+        status_lbl = "Needs Email Verify"
+    else:
+        status_lbl = o_status or "Joined"
+    lines = [
+        f"Player: {who}",
+        f"Phone: {phone or 'none'} [{p_tag}]",
+        f"Email: {email or 'none'} [{e_tag}]",
+        f"Offer: {offer_lbl} | Ad: {ad_lbl}",
+        f"Status: {status_lbl}",
+    ]
+    return "\n".join(lines)
+
+
+def _parse_iso_utc(raw):
+    """Parses ISO-8601 timestamps from Supabase/Meta into timezone-aware UTC datetimes."""
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    elif re.search(r"[+-]\d{2}$", s):
+        s = s + ":00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _is_within_text_delay(row_ts, text_delay_s, item_key, first_seen_map, current_time):
+    """Returns True if the alert should still be held for TEXT_ALERT_DELAY_SECONDS."""
+    if text_delay_s <= 0:
+        return False
+    ts = _parse_iso_utc(row_ts)
+    if ts is None:
+        raw_seen = first_seen_map.get(item_key)
+        ts = _parse_iso_utc(raw_seen) if raw_seen else None
+        if ts is None:
+            first_seen_map[item_key] = current_time.isoformat()
+            return True
+    return (current_time - ts).total_seconds() < text_delay_s
+
+
+def process_website_signup_alerts(cfg, db):
+    """Polls direct Website Conversion Kings Club signups & manual reviews (zero Meta API calls).
+    Silently seeds historical rows on first run so it never blasts old backlog.
+    Honors TEXT_ALERT_DELAY_SECONDS (e.g. 300s = 5 min) before texting the owner so players
+    have time to finish picking a username, verifying phone/email, and receiving promo chips."""
+    if (cfg.get("WEBSITE_SIGNUP_ALERTS") or "off").lower() != "on":
+        return 0
+    if not (cfg.get("LEAD_SYNC_KEY") or "").strip():
+        return 0
+    mins = max(1, as_int(cfg, "WEBSITE_SIGNUP_CHECK_MINUTES"))
+    last = get_state(db, "last_website_signup_check")
+    if last:
+        try:
+            if now() - datetime.fromisoformat(last) < timedelta(minutes=mins):
+                return 0
+        except ValueError:
+            pass
+    set_state(db, "last_website_signup_check", now().isoformat())
+    data = _kings_club_feed(cfg, {"action": "signups", "limit": 60})
+    if not data:
+        return 0
+    raw_signups = get_state(db, "website_notified_signups") or "[]"
+    raw_reviews = get_state(db, "website_notified_reviews") or "[]"
+    raw_first_seen = get_state(db, "website_alert_first_seen") or "{}"
+    try:
+        seen_signups = set(json.loads(raw_signups))
+        seen_reviews = set(json.loads(raw_reviews))
+    except ValueError:
+        seen_signups, seen_reviews = set(), set()
+    try:
+        first_seen_map = json.loads(raw_first_seen)
+        if not isinstance(first_seen_map, dict):
+            first_seen_map = {}
+    except ValueError:
+        first_seen_map = {}
+    first_seen_before = dict(first_seen_map)
+    seeded = get_state(db, "website_signup_alerts_seeded") == "1"
+    text_delay_s = max(0, as_int(cfg, "TEXT_ALERT_DELAY_SECONDS"))
+    current_time = now()
+    sent_count = 0
+    new_signups, new_reviews = [], []
+    for row in reversed(data.get("signups") or []):
+        uid = str(row.get("userId") or "").strip()
+        if not uid or uid in seen_signups:
+            continue
+        # Never text organic/direct signups; only Facebook-ad-attributed signups (real adId) qualify.
+        if not str(row.get("adId") or "").strip():
+            seen_signups.add(uid)
+            new_signups.append(uid)
+            continue
+        if seeded:
+            row_ts = row.get("joinedAt") or row.get("createdAt")
+            if _is_within_text_delay(row_ts, text_delay_s, f"signup:{uid}", first_seen_map, current_time):
+                continue
+        seen_signups.add(uid)
+        new_signups.append(uid)
+        first_seen_map.pop(f"signup:{uid}", None)
+        if seeded:
+            notice(cfg, f"web-signup-{uid}", "NEW KINGS CLUB SIGNUP",
+                   _format_website_signup_sms(row), send_email=False)
+            sent_count += 1
+    for rev in reversed(data.get("manualReviews") or []):
+        oid = str(rev.get("offerId") or "").strip()
+        if not oid or oid in seen_reviews:
+            continue
+        if seeded:
+            rev_ts = rev.get("createdAt")
+            if _is_within_text_delay(rev_ts, text_delay_s, f"review:{oid}", first_seen_map, current_time):
+                continue
+        seen_reviews.add(oid)
+        new_reviews.append(oid)
+        first_seen_map.pop(f"review:{oid}", None)
+        if seeded:
+            uname = (rev.get("username") or "").strip()
+            fname = (rev.get("fullName") or "").strip()
+            who = f"{fname} (@{uname})" if fname and uname else (f"@{uname}" if uname else fname or rev.get("userId"))
+            body = (f"Player: {who}\n"
+                    f"Phone: {rev.get('phone') or 'none'}\n"
+                    f"Offer: {rev.get('offerType') or 'chips25'}\n"
+                    f"Reason: {rev.get('holdReason') or 'manual_review'}\n"
+                    f"Ad: {rev.get('adLabel') or rev.get('adId') or 'Direct'}")
+            notice(cfg, f"web-review-{oid}", "KINGS CLUB MANUAL REVIEW NEEDED", body, send_email=True)
+            sent_count += 1
+    if new_signups:
+        set_state(db, "website_notified_signups", json.dumps(_append_capped_ids(raw_signups, new_signups)))
+    if new_reviews:
+        set_state(db, "website_notified_reviews", json.dumps(_append_capped_ids(raw_reviews, new_reviews)))
+    if first_seen_map != first_seen_before:
+        if len(first_seen_map) > 200:
+            for old_k in list(first_seen_map.keys())[:-200]:
+                first_seen_map.pop(old_k, None)
+        set_state(db, "website_alert_first_seen", json.dumps(first_seen_map))
+    if not seeded:
+        set_state(db, "website_signup_alerts_seeded", "1")
+    return sent_count
+
+
+def _build_per_ad_scorecard_lines(cfg):
+    """Combines Meta 24h ad spend with Supabase real-player Kings Club funnel_health."""
+    health = _kings_club_feed(cfg, {"action": "funnel_health", "hours": 24})
+    if not health:
+        return []
+    totals = health.get("totals") or {}
+    lines = [
+        f"Kings Club 24h Real Players: {totals.get('realKingsClubSignups', 0)} joined, "
+        f"{totals.get('phoneVerified', 0)} phone-verified, {totals.get('bothVerified', 0)} dual-verified, "
+        f"{totals.get('firstHand', 0)} played first hand, {totals.get('purchases', 0)} purchases "
+        f"(CAPI ok: {totals.get('capiSent', 0)}, failed: {totals.get('capiFailed', 0)})."
+    ]
+    spend_by_ad = {}
+    token = (cfg.get("META_TOKEN") or "").strip()
+    acct = (cfg.get("META_AD_ACCOUNT_ID") or "").strip()
+    if token and acct:
+        for preset in ("last_24h", "yesterday"):
+            try:
+                ins = graph_get(f"{cfg['GRAPH_BASE']}/{acct}/insights", token, {
+                    "date_preset": preset,
+                    "level": "ad",
+                    "fields": "ad_id,ad_name,spend,frequency,actions",
+                })
+                for r in (ins.get("data") or []):
+                    aid = str(r.get("ad_id") or "")
+                    if not aid:
+                        continue
+                    acts = {a.get("action_type"): int(float(a.get("value") or 0)) for a in (r.get("actions") or [])}
+                    meta_leads = acts.get("lead") or acts.get("onsite_conversion.lead_grouped") or 0
+                    spend_by_ad[aid] = {
+                        "spend": float(r.get("spend") or 0.0),
+                        "name": r.get("ad_name") or aid,
+                        "freq": float(r.get("frequency") or 0.0),
+                        "meta_leads": meta_leads,
+                    }
+                break
+            except Exception:
+                continue
+    by_ad_map = {str(r.get("adId")): r for r in (health.get("byAd") or [])}
+    all_keys = list(dict.fromkeys(list(spend_by_ad.keys()) + list(by_ad_map.keys())))
+    if all_keys:
+        lines.append("Per-Ad Scorecard (24h):")
+        for aid in all_keys[:12]:
+            row = by_ad_map.get(aid) or {}
+            m = spend_by_ad.get(aid) or {}
+            spend = float(m.get("spend") or 0.0)
+            freq = float(m.get("freq") or 0.0)
+            label = row.get("label") or m.get("name") or aid
+            leads = max(int(row.get("leads") or 0), int(m.get("meta_leads") or 0))
+            signups = int(row.get("signups") or 0)
+            verified = int(row.get("phoneVerified") or 0)
+            first_hand = int(row.get("firstHand") or 0)
+            buyers = int(row.get("purchases") or 0)
+            cpl = f"${spend / leads:.2f}/lead" if spend > 0 and leads > 0 else "n/a"
+            cpv = f"${spend / verified:.2f}/ver" if spend > 0 and verified > 0 else "n/a"
+            cpfh = f"${spend / first_hand:.2f}/1stH" if spend > 0 and first_hand > 0 else "n/a"
+            freq_s = f" | freq {freq:.2f}" if freq > 0 else ""
+            lines.append(
+                f"  - {label}: ${spend:.2f}{freq_s} | {leads} leads ({cpl}) | {signups} reg | "
+                f"{verified} ver ({cpv}) | {first_hand} 1stH ({cpfh}) | {buyers} buyers"
+            )
+    return lines
+
+
+def _check_funnel_and_creative_health(cfg, st):
+    """Rate-limited (6h) silent-funnel, broken-creative, and CAPI failure watchdog checks."""
+    if (cfg.get("FUNNEL_WATCHDOG_ALERTS") or "on").lower() != "on":
+        return
+    def _alert_if_due(key, title, msg):
+        last_t = st.get(f"funnel_alert_{key}")
+        if last_t:
+            try:
+                if now() - datetime.fromisoformat(last_t) < timedelta(hours=6):
+                    return
+            except ValueError:
+                pass
+        st[f"funnel_alert_{key}"] = now().isoformat()
+        notice(cfg, now().strftime(f"funnel-{key} %Y-%m-%d %H:%M"), title, msg)
+
+    health = _kings_club_feed(cfg, {"action": "funnel_health", "hours": 6})
+    totals = (health or {}).get("totals") or {}
+    capi_failed = int(totals.get("capiFailed") or 0)
+    if health and capi_failed >= 3:
+        _alert_if_due(
+            "capi_failures",
+            "META CAPI DELIVERY FAILURES",
+            f"{capi_failed} Meta CAPI conversion events failed in the last 6 hours "
+            f"(sent: {totals.get('capiSent', 0)}). Check META_CAPI_TOKEN and Vercel logs."
+        )
+
+    # Midway Union promo wallet floor alert (prevents silent weekend payout stalls)
+    promo_chips = totals.get("promoWalletChips")
+    promo_floor = int(totals.get("promoWalletFloor") or 10000)
+    warn_floor = max(10000, promo_floor)
+    if health and promo_chips is not None and int(promo_chips) < warn_floor:
+        _alert_if_due(
+            "promo_wallet_low",
+            "MIDWAY UNION PROMO WALLET LOW",
+            f"Midway Union promo wallet is at {int(promo_chips):,} chips "
+            f"(safety warning floor: {warn_floor:,}). Top up so KINGS CLUB auto-payouts never stall."
+        )
+
+    # Silent SMS OTP stall canary (signups arriving, 0 phone verifications in 6h)
+    real_signups_6h = int(totals.get("realKingsClubSignups") or 0)
+    phone_verified_6h = int(totals.get("phoneVerified") or 0)
+    if health and real_signups_6h >= 3 and phone_verified_6h == 0:
+        _alert_if_due(
+            "otp_stall",
+            "SMS PHONE VERIFICATION STALL (6H)",
+            f"{real_signups_6h} real Kings Club signups arrived in the last 6 hours but 0 verified their phone. "
+            f"Check Twilio Verify and /hub/verify-phone immediately."
+        )
+
+    # Dual-verified auto-payout queue stall canary + ALL CLEAR recovery
+    pending_dual = int(totals.get("pendingDualVerified") or 0)
+    if health and pending_dual >= 2:
+        breakdown = totals.get("stalledBreakdown") or {}
+        oldest_min = totals.get("oldestStalledMinutes")
+        detail_parts = []
+        if isinstance(breakdown, dict) and breakdown:
+            reason_summary = ", ".join(f"{k}={v}" for k, v in sorted(breakdown.items()))
+            detail_parts.append(f"Reasons: {reason_summary}.")
+        if oldest_min is not None:
+            detail_parts.append(f"Oldest pending: {int(oldest_min)}m.")
+        detail_str = (" " + " ".join(detail_parts)) if detail_parts else ""
+        st["funnel_payout_stall_active"] = True
+        _alert_if_due(
+            "payout_queue_stall",
+            "KINGS CLUB AUTO-PAYOUT QUEUE STALLED",
+            f"{pending_dual} dual-verified player(s) are still pending auto-payout in the last 6 hours.{detail_str} "
+            f"Check /admin/signup-health and Midway Union promo wallet."
+        )
+    elif health and pending_dual == 0 and st.get("funnel_payout_stall_active"):
+        st["funnel_payout_stall_active"] = False
+        notice(
+            cfg,
+            now().strftime("funnel-payout-recovered %Y-%m-%d %H:%M"),
+            "KINGS CLUB AUTO-PAYOUT QUEUE RECOVERED",
+            "ALL CLEAR: KINGS CLUB dual-verified auto-payout queue is back to 0 pending."
+        )
+
+    # Proactive preflight checks: daily cap utilization, pause switches, reconcile cron health
+    if health:
+        cap_pct = int(totals.get("dailyCapUtilizationPct") or 0)
+        today_issued = int(totals.get("todayAutoIssued") or 0)
+        daily_cap = int(totals.get("dailyCap") or 100)
+        if cap_pct >= 80:
+            _alert_if_due(
+                "payout_daily_cap_high",
+                "KINGS CLUB AUTO-PAYOUT DAILY CAP NEAR LIMIT",
+                f"Daily auto-payout usage is at {cap_pct}% ({today_issued}/{daily_cap}). "
+                f"Review kings_club_ad_offer_daily_cap on /admin/signup-health before payouts cap out."
+            )
+        paused_flags = []
+        if totals.get("pausedAll"):
+            paused_flags.append("paused_all")
+        if totals.get("pausedChips25"):
+            paused_flags.append("paused_chips25")
+        if totals.get("pausedTicket35"):
+            paused_flags.append("paused_ticket35")
+        if paused_flags:
+            _alert_if_due(
+                "payout_pause_switch_active",
+                "KINGS CLUB AUTO-PAYOUT PAUSE SWITCH ACTIVE",
+                f"Auto-payout pause switch(es) active: {', '.join(paused_flags)}. "
+                f"Verify this pause is intentional on /admin/signup-health."
+            )
+        cron_status = str(totals.get("reconcileCronStatus") or "").strip().lower()
+        cron_last = totals.get("reconcileCronLastRunAt")
+        cron_stale = False
+        if cron_last:
+            try:
+                last_dt = datetime.fromisoformat(str(cron_last).replace("Z", "+00:00"))
+                if (datetime.now(timezone.utc) - last_dt) > timedelta(minutes=65):
+                    cron_stale = True
+            except ValueError:
+                pass
+        if (cron_status and cron_status not in ("succeeded", "running", "starting")) or cron_stale:
+            _alert_if_due(
+                "payout_reconcile_cron_unhealthy",
+                "KINGS CLUB RECONCILE CRON STALE OR FAILED",
+                f"ca-verified-signup-bonus-settle-30m status={cron_status or 'unknown'}, "
+                f"last_run={cron_last or 'unknown'}. Check Supabase pg_cron job_run_details."
+            )
+
+    token = (cfg.get("META_TOKEN") or "").strip()
+    acct = (cfg.get("META_AD_ACCOUNT_ID") or "").strip()
+    if not (token and acct):
+        return
+
+    # Ad account billing / settlement / disable / spend-cap check (prevents silent 0-lead days)
+    acct_active = False
+    try:
+        acct_info = graph_get(f"{cfg['GRAPH_BASE']}/{acct}", token, {
+            "fields": "account_status,disable_reason,amount_spent,spend_cap,balance,currency",
+        })
+        st_code = int(acct_info.get("account_status") or 0)
+        acct_active = (st_code == 1)
+        bal_usd = float(acct_info.get("balance") or 0) / 100.0
+        spent_usd = float(acct_info.get("amount_spent") or 0) / 100.0
+        cap_usd = float(acct_info.get("spend_cap") or 0) / 100.0
+        if st_code and st_code != 1:
+            st_names = {
+                2: "DISABLED",
+                3: "UNSETTLED (BILLING / FAILED PAYMENT)",
+                7: "PENDING_RISK_REVIEW",
+                8: "PENDING_SETTLEMENT",
+                9: "IN_GRACE_PERIOD",
+                100: "PENDING_CLOSURE",
+                101: "CLOSED",
+            }
+            st_label = st_names.get(st_code, f"STATUS_{st_code}")
+            _alert_if_due(
+                "ad_account_billing_hold",
+                "META AD ACCOUNT PAUSED - BILLING / STATUS HOLD",
+                f"Ad account {acct} is {st_label} (balance due: ${bal_usd:.2f}). "
+                f"All ads are frozen until resolved in Meta Billing & Payments: "
+                f"https://business.facebook.com/billing_hub/accounts/details?asset_id={acct.replace('act_', '')}"
+            )
+        elif cap_usd > 0 and spent_usd >= cap_usd * 0.90:
+            _alert_if_due(
+                "ad_account_spend_cap",
+                "META AD ACCOUNT NEAR SPEND CAP",
+                f"Ad account {acct} has spent ${spent_usd:.2f} of its ${cap_usd:.2f} spend cap. "
+                f"Raise or reset the spend cap in Meta Billing so ad delivery does not pause."
+            )
+    except Exception:
+        pass
+
+    active_ad_ids = set()
+    try:
+        ads_resp = graph_get(f"{cfg['GRAPH_BASE']}/{acct}/ads", token, {
+            "filtering": json.dumps([{"field": "effective_status", "operator": "IN", "value": ["ACTIVE", "DISAPPROVED", "WITH_ISSUES"]}]),
+            "fields": "id,name,effective_status,campaign{name},creative{id,object_type,url_tags,object_story_spec}",
+            "limit": 50,
+        })
+        broken_ads = []
+        rejected_ads = []
+        no_form_ads = []
+        lead_form_ads_count = 0
+        missing_tags = 0
+        for ad in (ads_resp.get("data") or []):
+            eff = str(ad.get("effective_status") or "").upper()
+            if eff in ("DISAPPROVED", "WITH_ISSUES"):
+                rejected_ads.append(f"{ad.get('name') or ad.get('id')} ({eff})")
+                continue
+            if eff == "ACTIVE" and ad.get("id"):
+                active_ad_ids.add(str(ad.get("id")))
+            cr = ad.get("creative") or {}
+            oss = cr.get("object_story_spec") or {}
+            vd = oss.get("video_data") or {}
+            ld = oss.get("link_data") or {}
+            cta_val = ((vd.get("call_to_action") or ld.get("call_to_action") or {}).get("value") or {})
+            is_lead_form_ad = bool(cta_val.get("lead_gen_form_id"))
+            if eff == "ACTIVE":
+                if is_lead_form_ad:
+                    lead_form_ads_count += 1
+                else:
+                    camp_nm = ((ad.get("campaign") or {}).get("name") or "").strip()
+                    ad_nm = (ad.get("name") or ad.get("id") or "unknown").strip()
+                    no_form_ads.append(f"{ad_nm} ({camp_nm})" if camp_nm else ad_nm)
+            msg_txt = (vd.get("message") or ld.get("message") or "").strip()
+            if (cr.get("object_type") == "SHARE" and not vd) or not msg_txt:
+                broken_ads.append(ad.get("name") or ad.get("id"))
+            if not is_lead_form_ad and not (cr.get("url_tags") or "").strip():
+                missing_tags += 1
+        if no_form_ads:
+            sample_nf = ", ".join(no_form_ads[:4]) + (f" (+{len(no_form_ads) - 4} more)" if len(no_form_ads) > 4 else "")
+            _alert_if_due(
+                "funnel_drift_no_form",
+                "META ADS FUNNEL DRIFT - NO-FORM AD ACTIVE",
+                f"{len(no_form_ads)} active Meta ad(s) have NO Instant Lead Form (sending clicks off-funnel): {sample_nf}. "
+                f"Pause no-form campaigns and keep Instant Form campaigns active."
+            )
+        if acct_active and lead_form_ads_count == 0 and isinstance(ads_resp.get("data"), list):
+            _alert_if_due(
+                "funnel_drift_no_instant_forms",
+                "META ADS FUNNEL DRIFT - ZERO INSTANT FORM ADS ACTIVE",
+                f"Ad account {acct} is ACTIVE but 0 Instant Lead Form ads are currently running. "
+                f"Re-enable your Instant Form campaigns in Meta Ads Manager immediately."
+            )
+        if rejected_ads:
+            sample_rej = ", ".join(rejected_ads[:4]) + (f" (+{len(rejected_ads) - 4} more)" if len(rejected_ads) > 4 else "")
+            _alert_if_due(
+                "rejected_ads",
+                "META AD DISAPPROVED OR FLAGGED",
+                f"{len(rejected_ads)} Meta ad(s) need attention: {sample_rej}. Check Meta Ads Manager."
+            )
+        if broken_ads:
+            sample = ", ".join(broken_ads[:4]) + (f" (+{len(broken_ads) - 4} more)" if len(broken_ads) > 4 else "")
+            _alert_if_due(
+                "broken_creatives",
+                "META ADS MISSING VIDEO OR COPY",
+                f"{len(broken_ads)} active Meta ad(s) are serving without video or ad copy: {sample}. "
+                f"Active ads missing url_tags: {missing_tags}. Restore creatives in Meta Ads Manager."
+            )
+        elif missing_tags > 0:
+            _alert_if_due(
+                "missing_url_tags",
+                "META ADS MISSING UTM TRACKING TAGS",
+                f"{missing_tags} active Meta ad(s) have blank url_tags so per-ad offer/ROI tracking is blind. "
+                f"Restore utm_content={{{{ad.id}}}} in Meta Ads Manager."
+            )
+    except Exception:
+        pass
+
+    # Per-ad wasted spend canary (>= $25 over matching 72h window on ACTIVE ads with 0 verified players)
+    try:
+        health_72h = _kings_club_feed(cfg, {"action": "funnel_health", "hours": 72})
+        by_ad_72 = {str(r.get("adId")): r for r in ((health_72h or {}).get("byAd") or [])}
+        ins_ad = graph_get(f"{cfg['GRAPH_BASE']}/{acct}/insights", token, {
+            "date_preset": "last_3d",
+            "level": "ad",
+            "fields": "ad_id,ad_name,spend,frequency,actions",
+        })
+        bleeders = []
+        cpl_spikes = []
+        fatigued_ads = []
+        for r in (ins_ad.get("data") or []):
+            aid = str(r.get("ad_id") or "")
+            sp = float(r.get("spend") or 0.0)
+            freq = float(r.get("frequency") or 0.0)
+            if not aid:
+                continue
+            if active_ad_ids and aid not in active_ad_ids:
+                continue
+            name = r.get("ad_name") or aid
+            acts = {a.get("action_type"): int(float(a.get("value") or 0)) for a in (r.get("actions") or [])}
+            meta_leads = acts.get("lead") or acts.get("onsite_conversion.lead_grouped") or 0
+            if sp >= 15.0 and meta_leads > 0 and (sp / meta_leads) > 2.25:
+                cpl_spikes.append(f"{name} (${sp / meta_leads:.2f}/lead on ${sp:.2f})")
+            elif sp >= 15.0 and meta_leads == 0:
+                cpl_spikes.append(f"{name} ($0 leads on ${sp:.2f})")
+            if freq >= 2.2 and sp >= 10.0:
+                fatigued_ads.append(f"{name} (freq {freq:.2f})")
+            if sp < 25.0:
+                continue
+            row = by_ad_72.get(aid)
+            if row is not None and int(row.get("phoneVerified") or 0) == 0:
+                bleeders.append(f"{name} (${sp:.2f}, 0 verified in 72h)")
+        if bleeders:
+            _alert_if_due(
+                "ad_bleeder",
+                "HIGH-SPEND AD WITH ZERO VERIFIED PLAYERS",
+                f"Active Meta ad(s) spent >= $25 in 72h with 0 verified Kings Club players: {', '.join(bleeders[:3])}."
+            )
+        if cpl_spikes:
+            _alert_if_due(
+                "cpl_spike",
+                "META AD CPL SPIKE (> $2.25/LEAD)",
+                f"Active Meta ad(s) exceeded $2.25 CPL over last 3d: {', '.join(cpl_spikes[:3])}. Review or rotate creative."
+            )
+        if fatigued_ads:
+            _alert_if_due(
+                "creative_fatigue",
+                "META AD CREATIVE FATIGUE (FREQ >= 2.2)",
+                f"Active Meta ad(s) reached frequency >= 2.2 over last 3d: {', '.join(fatigued_ads[:3])}. Rotate fresh hook before CPL rises."
+            )
+    except Exception:
+        pass
+
+    if health and int(totals.get("realKingsClubSignups") or 0) == 0:
+        try:
+            ins = graph_get(f"{cfg['GRAPH_BASE']}/{acct}/insights", token, {
+                "date_preset": "today",
+                "level": "account",
+                "fields": "spend",
+            })
+            spend_today = sum(float(r.get("spend") or 0.0) for r in (ins.get("data") or []))
+            if spend_today >= 15.0:
+                _alert_if_due(
+                    "silent_funnel",
+                    "META SPENDING WITH ZERO SIGNUPS (6H)",
+                    f"Meta Ads spent ${spend_today:.2f} today but 0 real human Kings Club signups arrived in the last 6 hours. "
+                    f"Check smarter.poker/i/ZG9YGMZ and Facebook OAuth immediately."
+                )
+        except Exception:
+            pass
 
 
 OFFMAC_BACKUP_FILES = ("lead_watcher.py", "watchdog.py", "test_run.py", "install.sh", "RUNBOOK.txt", "logo.png")
@@ -2292,9 +3313,11 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
     alerted, pre_listed, failed = 0, 0, []
     broken_channels = {}
     minted_urls = {}
-    pending = db.execute("SELECT lead_id, delivered, attempts, is_test, dup_of FROM seen "
+    minted_email_urls = {}
+    text_delay_s = max(0, as_int(cfg, "TEXT_ALERT_DELAY_SECONDS"))
+    pending = db.execute("SELECT lead_id, delivered, attempts, is_test, dup_of, first_seen_at FROM seen "
                          "WHERE status='pending' ORDER BY submitted_at").fetchall()
-    for lead_id, delivered_json, attempts, is_test, dup_of in pending:
+    for lead_id, delivered_json, attempts, is_test, dup_of, first_seen_at in pending:
         delivered = json.loads(delivered_json)
         try:
             lead = by_id.get(lead_id) or graph_get(
@@ -2314,24 +3337,74 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
                 "Note: same email as an earlier lead, so this is probably the same person" if dup_of else "")
         personal_url = ""
         acct_status = ""
+        acct_meta = {}
         if not is_test:
             # Upsert + check existing Smarter.Poker account BEFORE minting prefill link so Resend follow-ups
             # are never scheduled for existing accounts, VIPs, or repeat leads.
-            acct_status, pre_add = _lookup_lead_account_status(cfg, db, lead_id, lead=lead)
+            acct_status, pre_add = _lookup_lead_account_status(cfg, db, lead_id, lead=lead, meta_out=acct_meta)
             pre_listed += pre_add
-            purl, is_personal = personal_signup_url(cfg, lead, skip_followups=bool(dup_of or acct_status))
-            if is_personal:
-                personal_url = purl
-                minted_urls[lead_id] = purl
+            # Skip printing a cold signup link if the player already signed up, BUT still sync
+            # ad_id/ad_name/form_id into meta_lead_ads_intake once (with skip_followups=True) so
+            # fast 1-click Thank-You-button signups never lose ad attribution in funnel_health.
+            if not acct_status:
+                purl, is_personal = personal_signup_url(
+                    cfg, lead, skip_followups=bool(dup_of), email_urls_out=minted_email_urls
+                )
+                if is_personal:
+                    personal_url = purl
+                    minted_urls[lead_id] = purl
+            elif not attempts:
+                personal_signup_url(cfg, lead, skip_followups=True)
+        # Owner policy (Dan Dec 25-26, 2026): when REQUIRE_ACCOUNT_FOR_OWNER_SMS=on:
+        # 1. NEVER text Dan an unconverted lead ("Not created yet") — hold quietly in awaiting_account until they create a new account.
+        # 2. NEVER text Dan a pre-existing account (already signed up before this lead, repeat lead, or "Yes, I already play") — log to file only.
+        # Texts are strictly for genuinely NEW accounts that need to be welcomed/texted.
+        require_acct_for_owner = (cfg.get("REQUIRE_ACCOUNT_FOR_OWNER_SMS") or "off").lower() == "on"
+        if require_acct_for_owner and not is_test and acct_status and _is_preexisting_account(lead, acct_meta, dup_of):
+            if "file" not in delivered:
+                write_alert_file(f"[lead {lead_id}]", format_alert(lead, False, note=note,
+                                                                   signup_url=personal_url, account_status=acct_status))
+                delivered.append("file")
+            db.execute("UPDATE seen SET delivered=?, status='alerted', alerted_at=? WHERE lead_id=?",
+                       (json.dumps(delivered), now().isoformat(), lead_id))
+            db.commit()
+            log_check(f"skipping owner SMS for lead {lead_id} (pre-existing account, not a new signup)")
+            continue
+        if require_acct_for_owner and not is_test and not acct_status:
+            if "file" not in delivered:
+                write_alert_file(f"[lead {lead_id}]", format_alert(lead, False, note=note,
+                                                                   signup_url=personal_url, account_status=""))
+                delivered.append("file")
+            db.execute("UPDATE seen SET delivered=?, status='awaiting_account' WHERE lead_id=?",
+                       (json.dumps(delivered), lead_id))
+            db.commit()
+            log_check(f"holding owner SMS for lead {lead_id} (awaiting Smarter.Poker account creation)")
+            continue
         body = format_alert(lead, bool(is_test), retry=attempts > 0 and bool(delivered), note=note,
-                            signup_url=personal_url, account_status=acct_status)
+                            signup_url=personal_url, account_status=acct_status,
+                            account_created_now=bool(require_acct_for_owner and acct_status and not is_test))
         title = "TEST lead (not a real player)" if is_test else "New Smarter Poker lead"
         ok = True
+        text_deferred = False
+        text_failed = False
+        elapsed_since_seen = None
+        if text_delay_s > 0 and not is_test and first_seen_at:
+            try:
+                elapsed_since_seen = (now() - datetime.fromisoformat(first_seen_at)).total_seconds()
+            except ValueError:
+                elapsed_since_seen = None
         for ch in channels(cfg):
             if ch in delivered:
                 continue
+            if (ch in ("sms", "imessage") and text_delay_s > 0 and not is_test
+                    and not (require_acct_for_owner and acct_status)
+                    and elapsed_since_seen is not None and elapsed_since_seen < text_delay_s):
+                ok = False
+                text_deferred = True
+                continue
             if ch in broken_channels:
                 ok = False
+                text_failed = True
                 detail = broken_channels[ch]
                 failed.append(f"{lead_id}: {ch} delivery failed ({detail})")
                 if (ch in ("imessage", "sms")
@@ -2371,6 +3444,7 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
                 db.commit()
             except Exception as e:
                 ok = False
+                text_failed = True
                 detail = str(e).strip() or e.__class__.__name__
                 broken_channels[ch] = detail
                 failed.append(f"{lead_id}: {ch} delivery failed ({detail})")
@@ -2390,8 +3464,12 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
                             db.commit()
                         except Exception:
                             pass
-        db.execute("UPDATE seen SET attempts=attempts+1, status=?, alerted_at=? WHERE lead_id=?",
-                   ("alerted" if ok else "pending", now().isoformat() if ok else None, lead_id))
+        if text_deferred and not text_failed:
+            # Intentionally holding text for TEXT_ALERT_DELAY_SECONDS: keep status='pending' without counting as a failure.
+            db.execute("UPDATE seen SET status='pending' WHERE lead_id=?", (lead_id,))
+        else:
+            db.execute("UPDATE seen SET attempts=attempts+1, status=?, alerted_at=? WHERE lead_id=?",
+                       ("alerted" if ok else "pending", now().isoformat() if ok else None, lead_id))
         db.commit()
         alerted += ok
 
@@ -2410,8 +3488,8 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
                               f"{link_err}. Leads stay queued and alerts are not affected.")
         else:
             set_state(db, "daily_notice_signup-link-broken", None)
-            rows = db.execute("SELECT lead_id, is_test FROM seen WHERE status='alerted' AND welcome_status IS NULL "
-                              "AND welcome_attempts < 3").fetchall()
+            rows = db.execute("SELECT lead_id, is_test FROM seen WHERE (status IN ('alerted','awaiting_account') OR delivered LIKE '%\"file\"%') "
+                              "AND welcome_status IS NULL AND welcome_attempts < 3").fetchall()
             use_claim = not list_blocker(cfg, db)
             for lead_id, is_test in rows:
                 try:
@@ -2469,9 +3547,9 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
                             pass
 
                 try:
-                    send_url = minted_urls.get(lead_id)
+                    send_url = minted_email_urls.get(lead_id) or minted_urls.get(lead_id)
                     if not send_url:
-                        send_url, _ = personal_signup_url(cfg, lead)
+                        send_url, _ = personal_signup_url(cfg, lead, prefer_email_url=True)
                     send_welcome(cfg, lead, signup_url=send_url)
                     db.execute("UPDATE seen SET welcome_status=? WHERE lead_id=?",
                                (f"sent {now().isoformat()}", lead_id))
@@ -2512,12 +3590,14 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
                    "AND welcome_status IS NULL")
         db.commit()
 
+    bridge_sms_sent = 0 if baseline else process_player_bridge_sms(cfg, db, token, by_id, minted_urls=minted_urls)
     stopped = process_stop_replies(cfg, db)
     followed_up = process_followups(cfg, db)
-    conv_alerts = process_conversion_alerts(cfg, db)
+    conv_alerts = process_conversion_alerts(cfg, db, token=token, by_id=by_id)
+    web_alerts = process_website_signup_alerts(cfg, db)
     # Periodic lightweight Supabase heartbeat (every 4h) so cloud >6h silence canary never false-alarms overnight.
     if not list_blocker(cfg, db):
-        if listed or welcomed or stopped or followed_up or conv_alerts:
+        if listed or welcomed or stopped or followed_up or conv_alerts or web_alerts:
             set_state(db, "last_db_heartbeat", now().isoformat())
         else:
             last_hb = get_state(db, "last_db_heartbeat")
@@ -2575,6 +3655,8 @@ def run_check(cfg, db, baseline=False, cache=None, fast_tick=False, force_test_l
         line += " | FORM PROBLEM: " + "; ".join(form_problems)
     if welcomed:
         line += f" | welcome emails sent {welcomed}"
+    if bridge_sms_sent:
+        line += f" | player bridge SMS sent {bridge_sms_sent}"
     if listed:
         line += f" | added to marketing list {listed}"
     if stopped:
@@ -2716,17 +3798,21 @@ def daily_report(cfg, db):
         except (ListSyncError, KeyError, TypeError) as e:
             body.append(f"Marketing list: could not read totals ({e}).")
         waiting = db.execute("SELECT COUNT(*) FROM seen WHERE is_test=0 AND list_status IS NULL "
-                             "AND status IN ('alerted','baseline')").fetchone()[0]
+                             "AND status IN ('alerted','awaiting_account','baseline')").fetchone()[0]
         if waiting:
             body.append(f"Leads waiting to be added to the marketing list: {waiting}.")
         unsubs = sum("replied STOP" in l for l in lines)
         if unsubs:
             body.append(f"Unsubscribed by STOP reply in the last 24 hours: {unsubs}.")
-    stuck = db.execute("SELECT COUNT(*) FROM seen WHERE is_test=0 AND status='alerted' AND "
+    stuck = db.execute("SELECT COUNT(*) FROM seen WHERE is_test=0 AND status IN ('alerted','awaiting_account') AND "
                        "(welcome_status IS NULL OR welcome_status='sending' OR welcome_status LIKE 'failed%')"
                        ).fetchone()[0] if not wb else 0
     if stuck:
         body.append(f"Welcome emails not delivered: {stuck}. See 'show' on the Mac for which.")
+    try:
+        body.extend(_build_per_ad_scorecard_lines(cfg))
+    except Exception:
+        pass
     try:
         backup_seen(db)
         if (HOME / ".env").exists():
@@ -2735,7 +3821,7 @@ def daily_report(cfg, db):
     except Exception as e:
         body.append(f"Backup of the seen list failed ({e.__class__.__name__}).")
     notice(cfg, f"daily {today}", "Lead watcher daily report", "\n".join(body),
-           send_email=cfg.get("DAILY_REPORT_EMAIL", "off").lower() == "on")
+           send_email=cfg.get("DAILY_REPORT_EMAIL", "on").lower() == "on")
     log_check(f"daily report sent | 24h leads {d_total} | old alert records deleted {removed}")
 
 
@@ -2944,6 +4030,23 @@ def _eod_health_lines(cfg, db):
                 )
         except (ListSyncError, KeyError, TypeError):
             pass
+    try:
+        req = urllib.request.Request(
+            "https://smarter.poker/api/health/signup",
+            headers={"User-Agent": "SmarterPokerLeadWatcher/7.5"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            hdata = json.loads(resp.read().decode("utf-8", "replace"))
+        ap = hdata.get("adOfferAutoPayout") if isinstance(hdata, dict) else None
+        if isinstance(ap, dict) and ap.get("available"):
+            wchips = ap.get("promoWalletChips")
+            paid24 = ap.get("paidLast24h", 0)
+            pend24 = ap.get("pendingPhoneVerify24h", ap.get("pendingLast24h", 0))
+            if wchips is not None:
+                prefix = "WARNING — Midway promo wallet low" if ap.get("walletLowWarning") or wchips < 10000 else "Midway promo wallet"
+                out.append(f"{prefix}: {wchips:,} chips | 24h auto-payouts: {paid24} paid, {pend24} waiting phone verify.")
+    except Exception:
+        pass
     return out
 
 
@@ -3112,9 +4215,17 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
             reconcile_issues.append(f"{len(missing_from_seen)} Meta lead(s) not yet in watcher seen list")
     elif count > 0:
         reconcile_issues.append("Meta live check unavailable — showing local watcher + DB records")
-    unalerted = sum(1 for x in items if x["status"] != "alerted")
+    awaiting_acct_count = sum(1 for x in items if x["status"] == "awaiting_account")
+    unalerted = sum(1 for x in items if x["status"] not in ("alerted", "awaiting_account"))
     if unalerted:
         reconcile_issues.append(f"{unalerted} lead(s) still pending alert delivery")
+    bridge_sent_ids = {
+        r[0] for r in db.execute(
+            "SELECT lead_id FROM seen WHERE is_test=0 AND bridge_sms_status LIKE 'sent %'"
+        ).fetchall()
+    }
+    bridge_sent_today = sum(1 for x in items if x["lead_id"] in bridge_sent_ids)
+    bridge_converted_today = sum(1 for x in items if x["lead_id"] in bridge_sent_ids and x["signed_up"])
     if not list_blocker(cfg, db):
         unsynced = sum(1 for x in items if x["list_label"] in ("Pending", "Failed"))
         if unsynced:
@@ -3169,16 +4280,18 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
         f"Texted ({text_via}): {texted_count} / {count}" + (f" (Alerted: {alerted_count} / {count})" if texted_count != alerted_count else ""),
         f"Welcome Emails Sent: {welcome_count} / {count}",
         f"Marketing List Synced: {list_count} / {count}",
-    ]
+    ] + ([f"Awaiting Account Creation: {awaiting_acct_count} (held from owner SMS; guided via bridge SMS/email)"] if awaiting_acct_count else []) + ([f"Player Bridge SMS: {bridge_sent_today} sent | {bridge_converted_today} converted to account"] if bridge_sent_today else [])
     if total_spend is not None:
         plain_lines.append(f"Ad Spend: {_fmt_money(total_spend)} | CPL: {_fmt_money(overall_cpl)} | Cost/Signup: {_fmt_money(overall_cps)}")
     if ad_rows:
         plain_lines.append("")
         plain_lines.append("Per-Ad Quality & ROI Scorecard:")
         for r in ad_rows:
+            waste = (r["spend"] is not None and r["spend"] >= 25.0 and r["signups"] == 0) or (r["cps"] is not None and r["cps"] >= 30.0)
+            w_tag = " [WASTE GUARD: review/pause]" if waste else ""
             sp_part = f" | Spend: {_fmt_money(r['spend'])} | CPL: {_fmt_money(r['cpl'])} | CPS: {_fmt_money(r['cps'])}" if r["spend"] is not None else ""
             plain_lines.append(
-                f"  - {r['ad']}: {r['leads']} leads | Valid {r['valid_pct']}% | Signups: {r['signups']} ({r['conv_pct']}%){sp_part}"
+                f"  - {r['ad']}: {r['leads']} leads | Valid {r['valid_pct']}% | Signups: {r['signups']} ({r['conv_pct']}%){sp_part}{w_tag}"
             )
     plain_lines.append("")
     if not items:
@@ -3222,7 +4335,10 @@ def build_eod_summary(cfg, db, target_date, token=None, by_id=None, to_addr=None
 
     ad_table_rows = "".join(
         f'<tr>'
-        f'<td style="padding:7px 8px;border-bottom:1px solid #1e293b;color:#e2e8f0;font-size:12px;">{html_escape(r["ad"])}</td>'
+        f'<td style="padding:7px 8px;border-bottom:1px solid #1e293b;color:#e2e8f0;font-size:12px;">{html_escape(r["ad"])}'
+        + (' <span style="background:#7f1d1d;color:#fecaca;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:700;">WASTE GUARD</span>'
+           if ((r["spend"] is not None and r["spend"] >= 25.0 and r["signups"] == 0) or (r["cps"] is not None and r["cps"] >= 30.0)) else '')
+        + f'</td>'
         f'<td style="padding:7px 8px;border-bottom:1px solid #1e293b;color:#fff;font-size:12px;font-weight:600;">{r["leads"]}</td>'
         f'<td style="padding:7px 8px;border-bottom:1px solid #1e293b;color:#cbd5e1;font-size:12px;">{r["valid_pct"]}%</td>'
         f'<td style="padding:7px 8px;border-bottom:1px solid #1e293b;color:#4ade80;font-size:12px;font-weight:600;">{r["signups"]} ({r["conv_pct"]}%)</td>'
@@ -3591,6 +4707,10 @@ def watchdog(cfg):
         else:
             notice(cfg, now().strftime("watchdog-ok %Y-%m-%d %H:%M"), "Lead watcher is running again",
                    f"Checks have resumed. Last check: {chicago(last)}.")
+    try:
+        _check_funnel_and_creative_health(cfg, st)
+    except Exception:
+        pass
     st["last_run"] = now().isoformat()
     path.write_text(json.dumps(st))
     return 0
@@ -3705,6 +4825,8 @@ def doctor(cfg):
     line(mode == "0o600", "settings file is private to this user" if mode == "0o600"
          else f"settings file permissions are {mode}, expected 0o600")
     print("INFO  conversion alerts: " + ("on" if (cfg.get("CONVERSION_ALERTS") or "off").lower() == "on" else "off"))
+    td = max(0, as_int(cfg, "TEXT_ALERT_DELAY_SECONDS"))
+    print(f"INFO  text alert delay: {td}s ({td / 60:.1f} min after receipt)" if td > 0 else "INFO  text alert delay: immediate (0s)")
     bdir = (cfg.get("BACKUP_ARCHIVE_DIR") or "").strip()
     if bdir:
         bp = Path(bdir)

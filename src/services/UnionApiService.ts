@@ -145,12 +145,17 @@ export const unionApi = {
   apply(unionId: string, clubId: string, message?: string) {
     return callUnionApi('union-application', { action: 'apply', unionId, clubId, message });
   },
-  applicationStatus(unionId: string, clubId: string) {
+  /** Without a union: the one the club is in, or the one it can join. */
+  applicationStatus(unionId: string | undefined, clubId: string) {
     return callUnionApi(
       'union-application',
       { action: 'status', unionId, clubId },
       { idempotent: false }
     );
+  },
+  /** An owner takes back his own open request. */
+  withdraw(unionId: string, clubId: string, what: 'application' | 'leave') {
+    return callUnionApi('union-application', { action: 'withdraw', unionId, clubId, what });
   },
   listApplications(unionId: string, statusFilter = 'pending') {
     return callUnionApi(

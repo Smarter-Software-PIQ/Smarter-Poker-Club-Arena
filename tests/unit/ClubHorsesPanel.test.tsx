@@ -61,6 +61,22 @@ describe('who sees it', () => {
   });
 });
 
+it('arriving from the club lobby opens the page at the section, once it is there', async () => {
+  const scroll = vi.fn();
+  const before = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  window.history.replaceState(null, '', '#settings-horses');
+  try {
+    answers(STATE);
+    await open();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(screen.getByText('Horses'));
+  } finally {
+    Element.prototype.scrollIntoView = before;
+    window.history.replaceState(null, '', ' ');
+  }
+});
+
 it('the guide is folded until the owner opens it', async () => {
   answers(STATE);
   await open();
@@ -197,5 +213,92 @@ describe('while they are on', () => {
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'down' } });
     await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)));
     expect(screen.getByRole('status').textContent).toContain('Could Not Be Refreshed');
+  });
+});
+
+describe('Sit & Gos and tournaments', () => {
+  const MAY = {
+    ...STATE,
+    events_available: true,
+    events_enabled: false,
+    events_waiting: 0,
+    events_finishing: 0,
+    events_waiting_for: null,
+  };
+  const ON = { ...MAY, enabled: true, max_horses: 3, max_chips: 1000 };
+  const LABEL = 'Horses In Sit & Gos And Tournaments';
+  const second = () => screen.queryByRole('switch', { name: LABEL }) as HTMLButtonElement | null;
+  const press = async () => {
+    await act(async () => void fireEvent.click(second()!));
+  };
+  const row = () => second()!.closest('.toggle-row')!.textContent;
+
+  it.each([
+    ['a database without it', { ...STATE, enabled: true }],
+    ['a club it is not open to', { ...ON, events_available: false }],
+    ['an answer with a count missing', { ...ON, events_waiting: undefined }],
+  ])('is not there for %s, and the guide still says never', async (_who, answer) => {
+    answers(answer);
+    await open();
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
+    expect(screen.getByText(/Never In Tournaments, Sit & Gos/)).toBeTruthy();
+  });
+
+  it('waits for the first switch, then sends its own answer and nothing else', async () => {
+    answers(MAY);
+    await open();
+    expect(second()!.disabled).toBe(true);
+    expect(row()).toContain('Turn On Horses First');
+    cleanup();
+    answers(ON, { ...ON, events_enabled: true });
+    await open();
+    expect(screen.getByText(/With The Second Switch On/)).toBeTruthy();
+    await press();
+    expect(rpc).toHaveBeenLastCalledWith('fn_club_horses_set_events', {
+      p_club_id: 'club',
+      p_enabled: true,
+    });
+    expect(second()!.getAttribute('aria-checked')).toBe('true');
+    expect(toast.success).toHaveBeenCalledWith('Horses May Enter Events');
+  });
+
+  it('a refusal is said and the switch stays where it was', async () => {
+    answers(ON, { success: false, error: 'Turn On Horses First' });
+    await open();
+    await press();
+    expect(screen.getByRole('alert').textContent).toBe('Turn On Horses First');
+    expect(second()!.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('says what they are doing, and why no more come', async () => {
+    for (const [waitingFor, words] of [
+      ['limit', 'The Next Entries Would Pass Your Limit.'],
+      ['bank', 'The Club Bank Cannot Cover The Next Entries.'],
+      ['horse', 'No Horse Is Free Right Now.'],
+    ]) {
+      answers({
+        ...ON,
+        playing: 3,
+        events_enabled: true,
+        events_waiting: 1,
+        events_finishing: 2,
+        events_waiting_for: waitingFor,
+      });
+      await open();
+      expect(row()).toContain('1 Horse Is In Events That Have Not Started. 2 Horses Are Playing');
+      expect(row()).toContain(words);
+      cleanup();
+    }
+  });
+
+  it('off says an event that started is played out, and never that they finish a hand', async () => {
+    answers({ ...MAY, max_horses: 3, max_chips: 1000, playing: 2, events_finishing: 2 });
+    await open();
+    expect(row()).toContain('2 Horses Are Playing An Event To Its End.');
+    expect(screen.queryByText(/Finish Their Hand, Then/)).toBeNull();
+    cleanup();
+    answers({ ...MAY, max_horses: 3, max_chips: 1000, playing: 3, events_finishing: 2 });
+    await open();
+    expect(screen.getByText(/Finish Their Hand, Then/)).toBeTruthy();
   });
 });

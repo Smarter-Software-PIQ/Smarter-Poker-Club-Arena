@@ -3,7 +3,13 @@ import { ArenaReadings } from '../ops/ArenaOps';
 import ClubHorsesGuide from './ClubHorsesGuide';
 import { useToast } from '../common/Toast';
 import { exactChips, winLossChips } from '../../utils/format';
-import { readClubHorses, readLimits, saveClubHorses, type ClubHorses } from '../../lib/clubHorses';
+import {
+  readClubHorses,
+  readLimits,
+  saveClubHorseEvents,
+  saveClubHorses,
+  type ClubHorses,
+} from '../../lib/clubHorses';
 
 const REFRESH_MS = 20_000;
 
@@ -22,9 +28,32 @@ const STOPPED: Record<string, string> = {
   staff_changed: 'Turned Off Because The Person Who Turned Them On No Longer Runs This Club.',
 };
 
+const EVENTS_WAITING = {
+  limit: 'No More Horses Will Enter: The Next Entries Would Pass Your Limit.',
+  bank: 'No More Horses Will Enter: The Club Bank Cannot Cover The Next Entries.',
+  horse: 'No Horse Is Free Right Now. One Will Enter As Soon As It Is.',
+} as const;
+
+const horsesIn = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'Horse Is' : 'Horses Are'}`;
+
+/** What Horses are doing in events. One that has started is played to its end whatever the switches say. */
+function eventsLine({ events }: ClubHorses): string | null {
+  if (!events) return null;
+  const line = [
+    events.waiting > 0 && `${horsesIn(events.waiting)} In Events That Have Not Started.`,
+    events.playing > 0 &&
+      (events.enabled
+        ? `${horsesIn(events.playing)} Playing In Events.`
+        : `${horsesIn(events.playing)} Playing An Event To Its End. What It Pays Goes To The Bank.`),
+    events.enabled && events.waitingFor && EVENTS_WAITING[events.waitingFor],
+  ].filter(Boolean);
+  return line.length > 0 ? line.join(' ') : null;
+}
+
 function statusLine(state: ClubHorses): string | null {
   if (state.enabled) return state.waitingFor ? WAITING[state.waitingFor] : null;
-  if (state.playing > 0)
+  const atTables = state.playing - (state.events ? state.events.waiting + state.events.playing : 0);
+  if (atTables > 0)
     return 'The Horses Still Here Finish Their Hand, Then Their Chips Go Back To The Bank.';
   return state.refusal ?? (state.stoppedReason ? (STOPPED[state.stoppedReason] ?? null) : null);
 }
@@ -74,6 +103,13 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
     void refresh(true);
   }, [clubId, refresh]);
 
+  // Arriving from the club lobby: the section is not on the page until the database has answered.
+  const shown = state !== null;
+  useEffect(() => {
+    if (shown && window.location.hash === '#settings-horses')
+      document.getElementById('settings-horses')?.scrollIntoView?.({ block: 'start' });
+  }, [shown]);
+
   const live = state !== null && (state.enabled || state.playing > 0);
   useEffect(() => {
     if (!live) return;
@@ -112,6 +148,25 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
     toast.success(!enabled ? 'Horses Are Off' : state.enabled ? 'Limits Saved' : 'Horses Are On');
   };
 
+  const saveEvents = async (enabled: boolean) => {
+    if (savingRef.current) return;
+    setProblem(null);
+    savingRef.current = true;
+    setSaving(true);
+    const answer = await saveClubHorseEvents(clubId, enabled);
+    savingRef.current = false;
+    setSaving(false);
+    if (clubRef.current !== clubId) return;
+    if (!answer.ok) {
+      setProblem(answer.message);
+      return;
+    }
+    setState(answer.state);
+    toast.success(enabled ? 'Horses May Enter Events' : 'Horses No Longer Enter Events');
+  };
+
+  const { events } = state;
+  const inEvents = eventsLine(state);
   const typed = readLimits(horses, chips);
   const changed =
     typeof typed === 'string' ||
@@ -128,7 +183,10 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
         Horses Sit Down At A Cash Table When A Member Is There And Needs Players. Your Club Bank
         Pays Their Buy-Ins. Chips They Win Go To The Bank, And Chips They Lose Are Gone From It.
       </p>
-      <ClubHorsesGuide limitDays={state.lostLately === null ? null : state.limitDays} />
+      <ClubHorsesGuide
+        limitDays={state.lostLately === null ? null : state.limitDays}
+        events={events !== null}
+      />
       <div className="toggle-row">
         <div className="toggle-info">
           <span className="toggle-label">Horses In This Club</span>
@@ -148,6 +206,36 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
           </button>
         </div>
       </div>
+      {events && (
+        <div className="toggle-row">
+          <div className="toggle-info">
+            <span className="toggle-label">Sit &amp; Gos And Tournaments</span>
+            <span className="toggle-desc">
+              {state.enabled || events.enabled
+                ? 'They Enter Only Events A Member Has Entered, Within The Same Limits'
+                : 'Turn On Horses First'}
+            </span>
+            {inEvents && (
+              <span className="toggle-desc" role="status">
+                {inEvents}
+              </span>
+            )}
+          </div>
+          <div className="arena-switch settings-toggle">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={events.enabled}
+              aria-label="Horses In Sit & Gos And Tournaments"
+              className={events.enabled ? 'toggle-btn active' : 'toggle-btn'}
+              onClick={() => void saveEvents(!events.enabled)}
+              disabled={saving || (!events.enabled && !state.enabled)}
+            >
+              {events.enabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="form-row">
         <div className="form-group">
           <label htmlFor="club-horses-most">Most Horses At Once</label>

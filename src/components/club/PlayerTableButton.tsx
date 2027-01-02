@@ -5,6 +5,8 @@ import { useSharedMinuteTick } from '../../hooks/useSharedMinuteTick';
 import { bigBlindResult, bigBlindResultText, resultTone } from '../../lib/rosterLiveView';
 import { withStakes } from '../../utils/tableEyebrow';
 import { titleCase } from '../../utils/titleCase';
+import { formatBuyInShort } from '../../utils/buyIn';
+import { tournamentTitleFromTableName } from '../../utils/formatGameTitle';
 
 type Tone = 'up' | 'down';
 type Stat = readonly [label: string, value: string | undefined, tone?: Tone];
@@ -38,8 +40,8 @@ export function PlayerTableButton({
   /** The card's lit Watch Table key; a second strip on one card leaves it out. */
   watchKey?: boolean;
 }) {
-  const name = titleCase(table.name);
   const tournament = Boolean(table.tournament_id || table.is_tournament);
+  const name = titleCase(tournament ? tournamentTitleFromTableName(table.name) : table.name);
   const now = useSharedMinuteTick(!tournament && table.seatedAt !== undefined);
   const count = (value: number | undefined) => value?.toLocaleString('en-US');
   /* On screen, this strip asks for a fresher read (seatedCardVisibility.ts). */
@@ -76,6 +78,14 @@ export function PlayerTableButton({
         ],
       ];
   const sittingOut = !tournament && table.sittingOut === true;
+  /* A tournament prints its title, buy-in and level, a line each; never the
+     game code, the table number or the blinds (Dan, 2027-01-01). */
+  const terms: readonly string[] = tournament
+    ? [
+        ...(table.entry === undefined ? [] : [`Buy-In: ${formatBuyInShort(table.entry, 0)}`]),
+        ...(table.level === undefined ? [] : [`Level ${count(table.level)}`]),
+      ]
+    : [];
   return (
     <button
       ref={strip}
@@ -83,7 +93,7 @@ export function PlayerTableButton({
       className="member-seated member-seated--table"
       data-table-scene={table.scene ?? (tournament ? 'mtt' : 'cash')}
       aria-label={`Watch At Table, ${name}`}
-      aria-description={[...(sittingOut ? ['Sitting Out'] : []), ...stats, ...extras]
+      aria-description={[...(sittingOut ? ['Sitting Out'] : []), ...terms, ...stats, ...extras]
         .map((stat) =>
           typeof stat === 'string' ? stat : stat[0] + ' ' + (stat[1] ?? 'unavailable')
         )
@@ -100,7 +110,12 @@ export function PlayerTableButton({
         </span>
       )}
       <strong className="player-game">
-        {withStakes(name, titleCase(table.stakes))}
+        {tournament ? name : withStakes(name, titleCase(table.stakes))}
+        {terms.map((line) => (
+          <span key={line} className="player-term">
+            {line}
+          </span>
+        ))}
         {sittingOut && <i className="player-tag">Sitting Out</i>}
       </strong>
       <b className="player-field">
