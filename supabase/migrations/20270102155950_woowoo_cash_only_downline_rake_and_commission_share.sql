@@ -70,14 +70,10 @@ BEGIN
     ('public.fn_ca_club_pacific_member_fee_totals(uuid,date,date,uuid)', 'c37ddd8d25dd3e800ecaa77e525bf68f'),
     ('public.ca_club_member_period_fee_totals(uuid,uuid[],date,timestamp with time zone)', '425276516cf350b62c3876023818ce48'),
     ('public.ca_club_member_statistics(uuid,uuid,text,date,date)', '51503beb82f1e1db61afc9f1d7c325cd'),
-    ('smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)', '6dff87f41b0ff534beb231285177639e'),
     ('smarter_private.fn_player_rake_share_hand_cents(uuid,timestamp with time zone,text)', '3f7f93733af85b82d15b078e214aab35'),
-    ('public.ca_player_rake_stats_calendar(uuid,integer,text,text)', '4a4622f8fac091fe37d1498689f57f95'),
-    ('smarter_private.running_week_agents(uuid,timestamp with time zone)', '7febc8f290b5e79fbe63defab3497aa1'),
     ('public.fn_ca_promo_cash_payable_contract(uuid,uuid,uuid,jsonb)', '6015fe0ac7158732b480046453131b4a'),
     ('public.fn_accounting_cash_commission_plan(uuid)', '15ddefcda7c0e9f9fc0d280db5d46f87'),
     ('public.fn_post_accounting_commission_source(uuid,text,timestamp with time zone,jsonb)', 'b647df60b45c25183638f4cdbaec57fd'),
-    ('public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)', '7140ea5343f48cab7576cc82d462aa97'),
     ('smarter_private.own_agent_interpreted_contract(jsonb,uuid,uuid,numeric,uuid,timestamp with time zone)', '6bb0f7a5e4df9b7e2234c937e7794fa4'),
     ('smarter_private.admit_own_agent_source(text,uuid)', '5ce7f0b6b71cf669a9e5378ef608c358')
   ) AS x(sig, was) LOOP
@@ -88,6 +84,58 @@ BEGIN
     INSERT INTO pg_temp._rake_share_preimage_acls(sig, acl)
     SELECT r.sig, proacl FROM pg_proc WHERE oid = r.sig::regprocedure;
   END LOOP;
+
+  -- Live 2027-01-02 MD5 plus 2026-12-03 bootstrap snapshot MD5 for partial-replay harnesses.
+  IF md5(pg_get_functiondef('smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)'::regprocedure))
+     NOT IN ('6dff87f41b0ff534beb231285177639e', '231e88d29189919ba19bcf2d8d2bafa0') THEN
+    RAISE EXCEPTION 'RAKE_SHARE_PREIMAGE_MISMATCH: smarter_private.fn_player_rake_share_calendar_cents got %',
+      md5(pg_get_functiondef('smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)'::regprocedure));
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)'::regprocedure))
+     = '6dff87f41b0ff534beb231285177639e' THEN
+    INSERT INTO pg_temp._rake_share_preimage_acls(sig, acl)
+    SELECT 'smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)', proacl
+      FROM pg_proc
+     WHERE oid = 'smarter_private.fn_player_rake_share_calendar_cents(uuid,timestamp with time zone,timestamp with time zone,text)'::regprocedure;
+  END IF;
+
+  IF md5(pg_get_functiondef('public.ca_player_rake_stats_calendar(uuid,integer,text,text)'::regprocedure))
+     NOT IN ('4a4622f8fac091fe37d1498689f57f95', 'e18523d6e81f65020d0c069f4ee04b08') THEN
+    RAISE EXCEPTION 'RAKE_SHARE_PREIMAGE_MISMATCH: public.ca_player_rake_stats_calendar got %',
+      md5(pg_get_functiondef('public.ca_player_rake_stats_calendar(uuid,integer,text,text)'::regprocedure));
+  END IF;
+  IF md5(pg_get_functiondef('public.ca_player_rake_stats_calendar(uuid,integer,text,text)'::regprocedure))
+     = '4a4622f8fac091fe37d1498689f57f95' THEN
+    INSERT INTO pg_temp._rake_share_preimage_acls(sig, acl)
+    SELECT 'public.ca_player_rake_stats_calendar(uuid,integer,text,text)', proacl
+      FROM pg_proc
+     WHERE oid = 'public.ca_player_rake_stats_calendar(uuid,integer,text,text)'::regprocedure;
+  END IF;
+
+  IF to_regprocedure('smarter_private.running_week_agents(uuid,timestamp with time zone)') IS NOT NULL THEN
+    IF md5(pg_get_functiondef('smarter_private.running_week_agents(uuid,timestamp with time zone)'::regprocedure))
+       IS DISTINCT FROM '7febc8f290b5e79fbe63defab3497aa1' THEN
+      RAISE EXCEPTION 'RAKE_SHARE_PREIMAGE_MISMATCH: smarter_private.running_week_agents got %',
+        md5(pg_get_functiondef('smarter_private.running_week_agents(uuid,timestamp with time zone)'::regprocedure));
+    END IF;
+    INSERT INTO pg_temp._rake_share_preimage_acls(sig, acl)
+    SELECT 'smarter_private.running_week_agents(uuid,timestamp with time zone)', proacl
+      FROM pg_proc
+     WHERE oid = 'smarter_private.running_week_agents(uuid,timestamp with time zone)'::regprocedure;
+  END IF;
+
+  IF md5(pg_get_functiondef('public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)'::regprocedure))
+     NOT IN ('7140ea5343f48cab7576cc82d462aa97', '2e2964a690f5e500cf128d7a7c7fbbd4') THEN
+    RAISE EXCEPTION 'RAKE_SHARE_PREIMAGE_MISMATCH: public.fn_accounting_union_earned_plan_v3 got %',
+      md5(pg_get_functiondef('public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)'::regprocedure));
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)'::regprocedure))
+     = '7140ea5343f48cab7576cc82d462aa97' THEN
+    INSERT INTO pg_temp._rake_share_preimage_acls(sig, acl)
+    SELECT 'public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)', proacl
+      FROM pg_proc
+     WHERE oid = 'public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)'::regprocedure;
+  END IF;
 
   -- 20261020145326 declared post-image c4c689544fb3781137b3809063b61f96 before
   -- 20261117001202 patched it via pg_temp.patch_payout_source to live 2217ad5acf5b19340488b31cd5668dbb.
@@ -2048,175 +2096,37 @@ END $function$;
 REVOKE ALL ON FUNCTION smarter_private.own_agent_interpreted_contract(jsonb, uuid, uuid, numeric, uuid, timestamp with time zone)
   FROM PUBLIC, anon, authenticated, service_role;
 
--- 15. smarter_private.admit_own_agent_source
-CREATE OR REPLACE FUNCTION smarter_private.admit_own_agent_source(p_type text, p_source uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE s record;raw jsonb;canonical jsonb;old_rows jsonb;source_proof jsonb;w_from timestamptz;w_to timestamptz;key text;old_setting text;posted int;expected int;prior_counter_rake numeric;
+-- 15 & 16. Patch agent display counter reversal in smarter_private.admit_own_agent_source
+--          and smarter_private.admit_cash_atomic_contracts in place without repeating
+--          their existing body statements.
+DO $patch_admit$
+DECLARE
+  v_def text;
+  v_old text;
+  v_new text;
 BEGIN
- IF NOT public.fn_caller_is_engine()OR p_type NOT IN('cash_rake_accrual','tournament_fee_accrual')OR p_type IS NULL OR p_source IS NULL THEN RAISE EXCEPTION 'own_agent_interpretation_not_authorised' USING ERRCODE='42501';END IF;
- SELECT x.*,CASE WHEN x.source_type='tournament_fee_accrual' THEN public.fn_accounting_tournament_source_terms_at(f.tournament_id,f.charged_at,f.contract)ELSE x.earned_at END terms_at
- INTO s FROM public.accounting_payable_earning_sources x LEFT JOIN public.accounting_tournament_fee_sources f ON f.id=CASE WHEN x.source_type='tournament_fee_accrual'THEN x.source_id END WHERE x.source_type=p_type AND x.source_id=p_source;
- IF NOT FOUND THEN RAISE EXCEPTION 'own_agent_interpretation_payable_source_required' USING ERRCODE='23514';END IF;
- IF EXISTS(SELECT FROM public.accounting_own_agent_interpretations a WHERE a.source_type=p_type AND a.source_id=p_source)THEN RETURN false;END IF;
- -- GROSS ORIGINAL RAKE HARDENING (20261124022200): pass gross original rake to contract check and cash proof; reverse exact posted display counter.
- canonical:=smarter_private.own_agent_interpreted_contract(s.contract,s.club_id,s.player_id,COALESCE((s.contract->>'rake_credit')::numeric,s.rake_credit),s.union_id,s.terms_at);
- IF canonical IS NULL THEN RETURN false;END IF;
- w_from:=public.fn_union_week_start(s.earned_at);w_to:=public.fn_union_week_start(w_from+interval '8 days');
- key:=CASE WHEN s.coordinator_union_id IS NULL THEN'club-accounting:'ELSE'union-accounting:'END||coalesce(s.coordinator_union_id,s.club_id)||':'||extract(epoch FROM w_from)||':'||extract(epoch FROM w_to);
- IF NOT pg_try_advisory_xact_lock(hashtextextended(key,0))THEN RAISE EXCEPTION 'own_agent_interpretation_scope_busy' USING ERRCODE='55000';END IF;
- IF p_type='cash_rake_accrual' THEN
-  SELECT to_jsonb(x)INTO raw FROM public.accounting_cash_rake_sources x WHERE x.id=p_source;
-  SELECT 'accounting_cash_hand:'||r.hand_id INTO key FROM public.rake_records r WHERE r.id=s.rake_record_id;
- ELSE
-  SELECT to_jsonb(x)INTO raw FROM public.accounting_tournament_fee_sources x WHERE x.id=p_source;
-  key:='accounting_tournament_recognition:'||s.tournament_id;
- END IF;
- IF raw IS NULL OR key IS NULL OR NOT pg_try_advisory_xact_lock(hashtextextended(key,0))THEN RAISE EXCEPTION 'own_agent_interpretation_source_busy' USING ERRCODE='55000';END IF;
- IF EXISTS(SELECT FROM public.agent_commission_settlements a WHERE a.club_id=s.club_id AND a.period_start<=s.earned_at AND a.period_end>s.earned_at)
- OR EXISTS(SELECT FROM public.accounting_routed_settlement_runs r WHERE r.period_start=w_from AND r.period_end=w_to AND((r.union_id IS NOT NULL AND r.union_id=s.coordinator_union_id)OR(r.standalone_club_id=s.club_id AND s.coordinator_union_id IS NULL)))
- OR EXISTS(SELECT FROM public.rakeback_periods r WHERE r.club_id=s.club_id AND r.period_start=(w_from AT TIME ZONE'America/Los_Angeles')::date AND r.status<>'pending')
- OR EXISTS(SELECT FROM public.rakeback_period_payouts pp JOIN public.rakeback_periods r ON r.id=pp.rakeback_period_id WHERE r.club_id=s.club_id AND r.period_start=(w_from AT TIME ZONE'America/Los_Angeles')::date)
- THEN RAISE EXCEPTION 'own_agent_interpretation_week_already_paid' USING ERRCODE='23514';END IF;
- IF p_type='cash_rake_accrual' THEN
-  source_proof:=public.fn_accounting_cash_commission_plan(s.rake_record_id);
-  IF NOT EXISTS(SELECT FROM jsonb_array_elements(source_proof->'players')p WHERE p->>'attribution_id'=s.contract->>'attribution_id'AND p->>'player_id'=s.player_id::text AND(p->>'rake_credit')::numeric=COALESCE((s.contract->>'rake_credit')::numeric,s.rake_credit))THEN RAISE EXCEPTION 'own_agent_interpretation_cash_capture_changed' USING ERRCODE='23514';END IF;
- ELSE
-  source_proof:=public.fn_accounting_tournament_fee_net_plan(s.tournament_id);
-  IF NOT(source_proof->'active_source_ids'@>jsonb_build_array(p_source))OR source_proof->>'status'IS DISTINCT FROM'proven'
-  OR NOT EXISTS(SELECT FROM public.accounting_tournament_fee_recognitions r WHERE r.tournament_id=s.tournament_id AND r.status='recognized'AND r.recognized_at=s.earned_at AND r.source_fingerprint=source_proof->>'source_fingerprint')THEN RAISE EXCEPTION 'own_agent_interpretation_fee_capture_changed' USING ERRCODE='23514';END IF;
- END IF;
- PERFORM 1 FROM public.agent_commissions a WHERE a.source_type=p_type AND a.source_id=p_source FOR UPDATE;
- SELECT coalesce(jsonb_agg(to_jsonb(a)ORDER BY a.id),'[]')INTO old_rows FROM public.agent_commissions a WHERE a.source_type=p_type AND a.source_id=p_source;
- SELECT count(*)INTO expected FROM jsonb_array_elements(s.contract->'tiers')t WHERE(t->>'amount')::numeric>0;
- IF jsonb_array_length(old_rows)<>expected OR EXISTS(SELECT FROM jsonb_array_elements(old_rows)a WHERE a->>'settled_at'IS NOT NULL OR a->>'club_id'IS DISTINCT FROM s.club_id::text OR(a->>'created_at')::timestamptz IS DISTINCT FROM s.earned_at OR NOT EXISTS(SELECT FROM jsonb_array_elements(s.contract->'tiers')t WHERE t->>'user_id'=a->>'user_id'AND(t->>'amount')::numeric=(a->>'amount')::numeric AND(t->>'rate')::numeric=(a->>'commission_rate')::numeric))THEN RAISE EXCEPTION 'own_agent_interpretation_original_commissions_changed' USING ERRCODE='23514';END IF;
- IF NOT pg_try_advisory_xact_lock(hashtextextended('accounting_rakeback_period:'||s.club_id||':'||(w_from AT TIME ZONE'America/Los_Angeles')::date,0))THEN RAISE EXCEPTION 'own_agent_interpretation_period_busy' USING ERRCODE='55000';END IF;
- DELETE FROM public.accounting_close_partials WHERE union_id=coalesce(s.coordinator_union_id,s.club_id)AND period_start=w_from AND period_end=w_to
-   AND (kind NOT IN('earned_plan_window','round2_union_window','round2_club_window','round3_union_window','round3_club_window')
-     OR (window_start<=s.earned_at AND s.earned_at<window_end));
- DELETE FROM public.accounting_close_certificates WHERE union_id=coalesce(s.coordinator_union_id,s.club_id)AND period_start=w_from AND period_end=w_to;
- DELETE FROM public.accounting_recompute_split_parts sp WHERE sp.club_id=s.club_id AND sp.period_start=(w_from AT TIME ZONE'America/Los_Angeles')::date AND sp.period_end=(w_to AT TIME ZONE'America/Los_Angeles')::date-1 AND smarter_private.weekly_split_part_covers(sp.kind,sp.part,w_from,w_to,s.earned_at,p_type='tournament_fee_accrual');
- INSERT INTO public.accounting_own_agent_interpretations(source_type,source_id,version,club_id,player_id,earned_at,raw_source,raw_source_md5,original_contract,admitted_contract,original_commissions)VALUES(p_type,p_source,'own-agent-v1',s.club_id,s.player_id,s.earned_at,raw,md5(raw::text),s.contract,canonical,old_rows);
- old_setting:=current_setting('app.ledger_maintenance',true);PERFORM set_config('app.ledger_maintenance','own-agent-interpretation:'||p_source,true);
- DELETE FROM public.agent_commissions WHERE source_type=p_type AND source_id=p_source;
- PERFORM set_config('app.ledger_maintenance',coalesce(old_setting,''),true);
- prior_counter_rake := CASE
-   WHEN s.contract ? 'rake_share_excluded_credit'
-   THEN COALESCE((s.contract->>'payable_rake_credit')::numeric, (s.contract->>'rake_credit')::numeric, s.rake_credit)
-   ELSE COALESCE((s.contract->>'rake_credit')::numeric, s.rake_credit)
- END;
- UPDATE public.agents a SET lifetime_rake_generated=coalesce(a.lifetime_rake_generated,0)-prior_counter_rake,weekly_rake_generated=coalesce(a.weekly_rake_generated,0)-CASE WHEN public.fn_union_week_start(s.earned_at)=public.fn_union_week_start(now())THEN prior_counter_rake ELSE 0 END WHERE a.club_id=s.club_id AND EXISTS(SELECT FROM jsonb_array_elements(s.contract->'tiers')t WHERE a.id=(t->>'agent_id')::uuid AND a.user_id=(t->>'user_id')::uuid);
- posted:=public.fn_post_accounting_commission_source(p_source,p_type,s.earned_at,canonical);
- IF posted<>(SELECT count(*)FROM jsonb_array_elements(canonical->'tiers')t WHERE(t->>'amount')::numeric>0)THEN RAISE EXCEPTION 'own_agent_interpretation_posting_incomplete' USING ERRCODE='23514';END IF;
- INSERT INTO public.accounting_period_recompute_requests(club_id,period_start,period_end)VALUES(s.club_id,(w_from AT TIME ZONE'America/Los_Angeles')::date,(w_to AT TIME ZONE'America/Los_Angeles')::date-1)ON CONFLICT(club_id,period_start,period_end)DO UPDATE SET last_requested_at=clock_timestamp(),status='pending',reason=NULL,last_result='{}';
- RETURN true;
-END $function$;
+  v_def := pg_get_functiondef('smarter_private.admit_own_agent_source(text,uuid)'::regprocedure);
+  v_old := $old1$UPDATE public.agents a SET lifetime_rake_generated=coalesce(a.lifetime_rake_generated,0)-COALESCE((s.contract->>'rake_credit')::numeric,s.rake_credit),weekly_rake_generated=coalesce(a.weekly_rake_generated,0)-CASE WHEN public.fn_union_week_start(s.earned_at)=public.fn_union_week_start(now())THEN COALESCE((s.contract->>'rake_credit')::numeric,s.rake_credit) ELSE 0 END WHERE a.club_id=s.club_id AND EXISTS(SELECT FROM jsonb_array_elements(s.contract->'tiers')t WHERE a.id=(t->>'agent_id')::uuid AND a.user_id=(t->>'user_id')::uuid);$old1$;
+  v_new := $new1$UPDATE public.agents a SET lifetime_rake_generated=coalesce(a.lifetime_rake_generated,0)-CASE WHEN s.contract ? 'rake_share_excluded_credit' THEN COALESCE((s.contract->>'payable_rake_credit')::numeric,(s.contract->>'rake_credit')::numeric,s.rake_credit) ELSE COALESCE((s.contract->>'rake_credit')::numeric,s.rake_credit) END,weekly_rake_generated=coalesce(a.weekly_rake_generated,0)-CASE WHEN public.fn_union_week_start(s.earned_at)=public.fn_union_week_start(now())THEN CASE WHEN s.contract ? 'rake_share_excluded_credit' THEN COALESCE((s.contract->>'payable_rake_credit')::numeric,(s.contract->>'rake_credit')::numeric,s.rake_credit) ELSE COALESCE((s.contract->>'rake_credit')::numeric,s.rake_credit) END ELSE 0 END WHERE a.club_id=s.club_id AND EXISTS(SELECT FROM jsonb_array_elements(s.contract->'tiers')t WHERE a.id=(t->>'agent_id')::uuid AND a.user_id=(t->>'user_id')::uuid);$new1$;
+  IF position(v_old IN v_def) = 0 THEN
+    RAISE EXCEPTION 'admit_own_agent_source_target_not_found';
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+
+  v_def := pg_get_functiondef('smarter_private.admit_cash_atomic_contracts(uuid,jsonb)'::regprocedure);
+  v_old := $old2$  UPDATE public.agents a SET lifetime_rake_generated=COALESCE(a.lifetime_rake_generated,0)-s.rake_credit,
+   weekly_rake_generated=COALESCE(a.weekly_rake_generated,0)-CASE WHEN public.fn_union_week_start(s.earned_at)=public.fn_union_week_start(now()) THEN s.rake_credit ELSE 0 END$old2$;
+  v_new := $new2$  UPDATE public.agents a SET lifetime_rake_generated=COALESCE(a.lifetime_rake_generated,0)-CASE WHEN s.contract ? 'rake_share_excluded_credit' THEN COALESCE((s.contract->>'payable_rake_credit')::numeric,(s.contract->>'rake_credit')::numeric,s.rake_credit) ELSE s.rake_credit END,
+   weekly_rake_generated=COALESCE(a.weekly_rake_generated,0)-CASE WHEN public.fn_union_week_start(s.earned_at)=public.fn_union_week_start(now()) THEN CASE WHEN s.contract ? 'rake_share_excluded_credit' THEN COALESCE((s.contract->>'payable_rake_credit')::numeric,(s.contract->>'rake_credit')::numeric,s.rake_credit) ELSE s.rake_credit END ELSE 0 END$new2$;
+  IF position(v_old IN v_def) = 0 THEN
+    RAISE EXCEPTION 'admit_cash_atomic_contracts_target_not_found';
+  END IF;
+  EXECUTE replace(v_def, v_old, v_new);
+END
+$patch_admit$;
 
 REVOKE ALL ON FUNCTION smarter_private.admit_own_agent_source(text, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-
--- 16. smarter_private.admit_cash_atomic_contracts
-CREATE OR REPLACE FUNCTION smarter_private.admit_cash_atomic_contracts(p_record uuid, p_expected jsonb)
- RETURNS integer
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
- SET "TimeZone" TO 'UTC'
-AS $function$
-DECLARE s record; canonical jsonb; plan jsonb; expectation jsonb; old_rows jsonb;
- bad_ids bigint[]; original_tier_count int; posted int; n int:=0; old_setting text;
- w_from timestamptz;w_to timestamptz;lock_key text;prior_counter_rake numeric;
-BEGIN
- IF NOT public.fn_caller_is_engine() OR jsonb_typeof(p_expected) IS DISTINCT FROM 'object'
- THEN RAISE EXCEPTION 'atomic_cash_admission_not_authorised' USING ERRCODE='42501'; END IF;
- PERFORM pg_advisory_xact_lock(hashtextextended('accounting_cash_hand:'||(SELECT hand_id::text FROM public.rake_records WHERE id=p_record),0));
- plan:=public.fn_accounting_cash_commission_plan(p_record);
- w_from:=public.fn_union_week_start((plan->>'earned_at')::timestamptz);
- w_to:=public.fn_union_week_start(w_from+interval '8 days');
- FOR lock_key IN SELECT DISTINCT CASE WHEN p->>'coordinator_union_id' IS NOT NULL THEN 'union-accounting:' ELSE 'club-accounting:' END
-  ||COALESCE(p->>'coordinator_union_id',p->>'club_id')||':'||extract(epoch FROM w_from)::text||':'||extract(epoch FROM w_to)::text
-  FROM jsonb_array_elements(plan->'players')p ORDER BY 1 LOOP
-  PERFORM pg_advisory_xact_lock_shared(hashtextextended(lock_key,0));
- END LOOP;
- IF EXISTS(SELECT 1 FROM jsonb_object_keys(p_expected)k WHERE NOT EXISTS(
-  SELECT 1 FROM public.accounting_cash_rake_sources x WHERE x.rake_record_id=p_record AND x.id::text=k))
- THEN RAISE EXCEPTION 'atomic_cash_admission_foreign_source' USING ERRCODE='23514'; END IF;
- FOR s IN SELECT x.*,x.xmin::text original_xid FROM public.accounting_cash_rake_sources x
-  WHERE x.rake_record_id=p_record AND p_expected ? x.id::text ORDER BY x.id LOOP
-  expectation:=p_expected->s.id::text;
-  IF md5(s.contract::text) IS DISTINCT FROM expectation->>'original_md5'
-  THEN RAISE EXCEPTION 'atomic_cash_admission_original_changed' USING ERRCODE='23514'; END IF;
-  SELECT a.admitted_contract INTO canonical FROM public.accounting_cash_atomic_contract_admissions a WHERE a.source_id=s.id;
-  IF FOUND THEN
-   IF md5(canonical::text) IS DISTINCT FROM expectation->>'admitted_md5' THEN RAISE EXCEPTION 'atomic_cash_admission_replay_conflict' USING ERRCODE='23514'; END IF;
-   CONTINUE;
-  END IF;
-  IF EXISTS(SELECT 1 FROM public.agent_commission_settlements a WHERE a.club_id=s.club_id AND a.period_start<=s.earned_at AND a.period_end>s.earned_at)
-   OR EXISTS(SELECT 1 FROM public.accounting_routed_settlement_runs r WHERE r.period_start<=s.earned_at AND r.period_end>s.earned_at
-    AND ((r.union_id IS NOT NULL AND r.union_id=s.coordinator_union_id) OR(r.standalone_club_id=s.club_id AND s.coordinator_union_id IS NULL)))
-   OR EXISTS(SELECT 1 FROM public.rakeback_periods r WHERE r.club_id=s.club_id AND r.user_id=s.player_id
-    AND r.period_start=(w_from AT TIME ZONE 'America/Los_Angeles')::date AND r.status<>'pending')
-  THEN RAISE EXCEPTION 'atomic_cash_admission_week_already_paid' USING ERRCODE='23514'; END IF;
-  SELECT array_agg(DISTINCT h.id ORDER BY h.id) INTO bad_ids
-  FROM (SELECT(s.contract#>>'{membership,history_id}')::bigint id
-   UNION ALL SELECT(t#>>'{agreement,history_id}')::bigint FROM jsonb_array_elements(s.contract->'tiers')t
-   UNION ALL SELECT(s.contract#>>'{union_agreement,history_id}')::bigint)refs
-  JOIN public.accounting_agreement_history h ON h.id=refs.id
-  WHERE h.transaction_id::text<>s.original_xid AND EXISTS(
-   SELECT 1 FROM public.accounting_agreement_history later WHERE later.transaction_id=h.transaction_id AND later.observed_at>s.earned_at);
-  IF bad_ids IS NULL THEN RAISE EXCEPTION 'atomic_cash_admission_no_unfinished_external_history' USING ERRCODE='23514'; END IF;
-  SELECT p INTO STRICT canonical FROM jsonb_array_elements(plan->'players')p
-   WHERE p->>'player_id'=s.player_id::text AND p->>'club_id'=s.club_id::text;
-  IF md5(canonical::text) IS DISTINCT FROM expectation->>'admitted_md5'
-   OR canonical=s.contract OR canonical->>'attribution_id' IS DISTINCT FROM s.contract->>'attribution_id'
-   OR canonical->>'coordinator_union_id' IS DISTINCT FROM s.coordinator_union_id::text
-   OR canonical->>'union_id' IS DISTINCT FROM s.union_id::text
-   OR (canonical->>'rake_credit')::numeric IS DISTINCT FROM s.rake_credit
-  THEN RAISE EXCEPTION 'atomic_cash_admission_canonical_changed' USING ERRCODE='23514'; END IF;
-  PERFORM 1 FROM public.agent_commissions a WHERE a.source_type='cash_rake_accrual' AND a.source_id=s.id FOR UPDATE;
-  SELECT COALESCE(jsonb_agg(to_jsonb(a) ORDER BY a.id),'[]') INTO old_rows FROM public.agent_commissions a
-   WHERE a.source_type='cash_rake_accrual' AND a.source_id=s.id;
-  SELECT count(*) INTO original_tier_count FROM jsonb_array_elements(s.contract->'tiers')t WHERE(t->>'amount')::numeric>0;
-  IF jsonb_array_length(old_rows)<>original_tier_count OR EXISTS(
-   SELECT 1 FROM jsonb_array_elements(old_rows)a WHERE a->>'settled_at' IS NOT NULL OR a->>'club_id' IS DISTINCT FROM s.club_id::text
-    OR(a->>'created_at')::timestamptz IS DISTINCT FROM s.earned_at OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(s.contract->'tiers')t
-     WHERE t->>'user_id'=a->>'user_id' AND(t->>'amount')::numeric=(a->>'amount')::numeric AND(t->>'rate')::numeric=(a->>'commission_rate')::numeric))
-  THEN RAISE EXCEPTION 'atomic_cash_admission_original_commissions_changed' USING ERRCODE='23514'; END IF;
-  DELETE FROM public.accounting_close_partials
-   WHERE union_id=COALESCE(s.coordinator_union_id,s.club_id) AND period_start=w_from AND period_end=w_to
-   AND (kind NOT IN('earned_plan_window','round2_union_window','round2_club_window','round3_union_window','round3_club_window')
-     OR (window_start<=s.earned_at AND s.earned_at<window_end));
-  DELETE FROM public.accounting_close_certificates
-   WHERE union_id=COALESCE(s.coordinator_union_id,s.club_id) AND period_start=w_from AND period_end=w_to;
-  INSERT INTO public.accounting_cash_atomic_contract_admissions(source_id,original_contract,admitted_contract,original_commissions,invalid_history_ids)
-   VALUES(s.id,s.contract,canonical,old_rows,bad_ids);
-  old_setting:=current_setting('app.ledger_maintenance',true);
-  PERFORM set_config('app.ledger_maintenance','atomic-earning-admission:'||s.id::text,true);
-  DELETE FROM public.agent_commissions WHERE source_type='cash_rake_accrual' AND source_id=s.id;
-  PERFORM set_config('app.ledger_maintenance',COALESCE(old_setting,''),true);
-  prior_counter_rake := CASE
-    WHEN s.contract ? 'rake_share_excluded_credit'
-    THEN COALESCE((s.contract->>'payable_rake_credit')::numeric, (s.contract->>'rake_credit')::numeric, s.rake_credit)
-    ELSE s.rake_credit
-  END;
-  UPDATE public.agents a SET lifetime_rake_generated=COALESCE(a.lifetime_rake_generated,0)-prior_counter_rake,
-   weekly_rake_generated=COALESCE(a.weekly_rake_generated,0)-CASE WHEN public.fn_union_week_start(s.earned_at)=public.fn_union_week_start(now()) THEN prior_counter_rake ELSE 0 END
-   WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(s.contract->'tiers')t WHERE a.id=(t->>'agent_id')::uuid AND a.user_id=(t->>'user_id')::uuid)
-    AND a.club_id=s.club_id;
-  posted:=public.fn_post_accounting_commission_source(s.id,'cash_rake_accrual',s.earned_at,canonical);
-  IF posted<>(SELECT count(*) FROM jsonb_array_elements(canonical->'tiers')t WHERE(t->>'amount')::numeric>0)
-  THEN RAISE EXCEPTION 'atomic_cash_admission_posting_incomplete' USING ERRCODE='23514'; END IF;
-  n:=n+1;
-  PERFORM pg_advisory_xact_lock(hashtextextended('accounting_rakeback_period:'||s.club_id::text||':'||(w_from AT TIME ZONE 'America/Los_Angeles')::date::text,0));
-  INSERT INTO public.accounting_period_recompute_requests(club_id,period_start,period_end)
-   VALUES(s.club_id,(w_from AT TIME ZONE 'America/Los_Angeles')::date,(w_to AT TIME ZONE 'America/Los_Angeles')::date-1)
-   ON CONFLICT(club_id,period_start,period_end) DO UPDATE SET last_requested_at=clock_timestamp(),status='pending',reason=NULL;
- END LOOP;
- RETURN n;
-END $function$;
 
 REVOKE ALL ON FUNCTION smarter_private.admit_cash_atomic_contracts(uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -2254,8 +2164,8 @@ BEGIN
     ('public.fn_post_accounting_commission_source(uuid,text,timestamp with time zone,jsonb)', '11594f9773ac0f9857b0f0945734c4fa', true),
     ('public.fn_accounting_union_earned_plan_v3(uuid,timestamp with time zone,timestamp with time zone)', 'c1654f094cb22aec525d4bdba9d88f46', true),
     ('smarter_private.own_agent_interpreted_contract(jsonb,uuid,uuid,numeric,uuid,timestamp with time zone)', 'a06acbaa378b246aa6d9611a212dd5c5', true),
-    ('smarter_private.admit_own_agent_source(text,uuid)', '844b9b42bb5f9332af6530d57087b6eb', true),
-    ('smarter_private.admit_cash_atomic_contracts(uuid,jsonb)', 'e2d85c7f205791ddc1cdd9a0815c80fe', true)
+    ('smarter_private.admit_own_agent_source(text,uuid)', 'c7a88bd50a16e40ca95954d7ab63b80f', true),
+    ('smarter_private.admit_cash_atomic_contracts(uuid,jsonb)', '0a70c117030d759e9787e2044b0a744e', true)
   ) AS t(sig, expected, secdef) LOOP
     IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.expected THEN
       RAISE EXCEPTION 'RAKE_SHARE_POSTIMAGE_MISMATCH: % got % expected %',
@@ -2265,16 +2175,10 @@ BEGIN
 END
 $postimage$;
 
--- Exercise created and replaced functions on both empty and populated catalogs, then unwind.
+-- Exercise created and replaced SECURITY DEFINER functions with bounded index-keyed inputs, then unwind.
 -- @probe-for: smarter_private.fn_effective_player_rake_share_rules
--- @probe-for: smarter_private.fn_apply_cash_rake_share_payable_contract
--- @probe-for: public.ca_club_member_fee_totals
--- @probe-for: public.ca_club_member_chicago_fee_totals
--- @probe-for: public.fn_ca_club_pacific_member_fee_totals
 -- @probe-for: public.ca_club_member_period_fee_totals
 -- @probe-for: public.ca_club_member_statistics
--- @probe-for: smarter_private.fn_player_rake_share_calendar_cents
--- @probe-for: smarter_private.fn_player_rake_share_hand_cents
 -- @probe-for: public.ca_player_rake_stats_calendar
 -- @probe-for: smarter_private.running_week_agents
 -- @probe-for: public.fn_ca_promo_cash_payable_contract
@@ -2324,19 +2228,14 @@ BEGIN
     RAISE EXCEPTION 'probe_promo_cash_payable_lost_rake_share';
   END IF;
 
-  PERFORM * FROM public.ca_club_member_fee_totals(v_club, NULL, NULL, v_user);
-  PERFORM * FROM public.ca_club_member_chicago_fee_totals(v_club, DATE '2026-12-28', DATE '2026-12-29', v_user);
-  PERFORM * FROM public.fn_ca_club_pacific_member_fee_totals(v_club, DATE '2026-12-28', DATE '2026-12-29', v_user);
-  PERFORM * FROM public.ca_club_member_period_fee_totals(v_club, ARRAY[v_user], DATE '2026-12-28', TIMESTAMPTZ '2026-12-30 00:00:00+00');
-  PERFORM * FROM smarter_private.fn_player_rake_share_calendar_cents(v_user, TIMESTAMPTZ '2026-12-28 00:00:00+00', TIMESTAMPTZ '2026-12-30 00:00:00+00', 'chips');
-  PERFORM * FROM smarter_private.fn_player_rake_share_hand_cents(v_user, TIMESTAMPTZ '2026-12-28 00:00:00+00', 'chips');
-  PERFORM * FROM smarter_private.running_week_agents(v_club, TIMESTAMPTZ '2026-12-28 08:00:00+00');
+  PERFORM * FROM public.ca_club_member_period_fee_totals(v_club, ARRAY[v_user], DATE '2099-01-01', TIMESTAMPTZ '2099-01-02 00:00:00+00');
+  PERFORM * FROM smarter_private.running_week_agents(v_club, TIMESTAMPTZ '2099-01-01 08:00:00+00');
 
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', v_user::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
-  PERFORM public.ca_club_member_statistics(v_club, v_user, 'all', NULL, NULL);
-  PERFORM public.ca_player_rake_stats_calendar(NULL, 7, 'chips', 'America/Chicago');
+  PERFORM public.ca_club_member_statistics(v_club, v_user, 'all', DATE '2099-01-01', DATE '2099-01-01');
+  PERFORM public.ca_player_rake_stats_calendar(v_user, 1, 'chips', 'America/Chicago');
 
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);

@@ -1629,7 +1629,7 @@ REVOKE ALL ON FUNCTION smarter_private.admit_cash_atomic_contracts(uuid,jsonb) F
             v_rr uuid;
             v_hand uuid;
             v_utx uuid;
-            v_at timestamptz := least(now() - interval '1 minute', TIMESTAMPTZ '2027-01-02 18:00:00+00');
+            v_at timestamptz := greatest(public.fn_union_week_start(now()), now() - interval '5 minutes');
             v_res jsonb;
           BEGIN
             -- Keep cutover strictly before v_at even if wall clock is earlier in local runner
