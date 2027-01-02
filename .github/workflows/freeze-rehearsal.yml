@@ -30,7 +30,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: freeze-rehearsal-${{ github.ref }}
+  # A draft's run is skipped, so it must not cancel the run of the same commit once it is ready.
+  group: freeze-rehearsal-${{ github.ref }}-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 jobs:

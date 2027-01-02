@@ -422,10 +422,14 @@ export class Stage {
     const event = (await this.rows(`SELECT status, prize_pool::numeric, payout_structure, starting_chips FROM public.tournaments WHERE id = $1`, [TOURNAMENT]))[0];
     check('never cancelled', event.status === 'COMPLETED', event.status);
 
-    // Who finished where, against the hands themselves: the later a player lost the last chip,
-    // the higher they finish, and of two in one hand the one who started it with more.
+    // Who finished where, against the hands themselves, by the platform's own rule (bustOrder.ts): the later
+    // the hand that took the last chip was committed, the higher the finish; of two in one hand the one who
+    // started it with more, then the user id. A hand's row is made before its commit, so two tables can
+    // disagree by that clock.
     const places = await this.rows(`SELECT user_id, position, prize::numeric AS prize, chips FROM public.tournament_players WHERE tournament_id = $1 ORDER BY position`, [TOURNAMENT]);
-    const hands = await this.rows(`SELECT id, table_id, created_at, players FROM public.hand_history WHERE tournament_id = $1 ORDER BY created_at, id`, [TOURNAMENT]);
+    const hands = await this.rows(`SELECT h.id, h.table_id, c.committed_at, h.players FROM public.hand_history h
+         LEFT JOIN public.hand_atomic_commits c ON c.hand_id = h.id WHERE h.tournament_id = $1 ORDER BY c.committed_at, h.id`, [TOURNAMENT]);
+    check('every hand has its commit', hands.every((h) => h.committed_at !== null), hands.filter((h) => h.committed_at === null).length);
     const held = new Map(places.map((p) => [p.user_id, Number(event.starting_chips)]));
     const out = [];
     for (const hand of hands) {
@@ -434,7 +438,7 @@ export class Stage {
         if (Number(stack) === 0 && held.get(userId) > 0) gone.push([held.get(userId), userId]);
         held.set(userId, Number(stack));
       }
-      out.push(...gone.sort((a, b) => a[0] - b[0]).map(([, user]) => user));
+      out.push(...gone.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1)).map(([, user]) => user));
     }
     const winner = places.find((p) => Number(p.chips) > 0)?.user_id;
     const expected = [...out, winner].reverse();
