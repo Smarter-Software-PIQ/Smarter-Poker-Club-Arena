@@ -39,6 +39,7 @@ const SCHEMA = String.raw`
     credit_used numeric DEFAULT 0, agent_wallet_balance numeric DEFAULT 0, promo_wallet_balance numeric DEFAULT 0, updated_at timestamptz);
   CREATE TABLE public.agent_commissions(club_id uuid, user_id uuid, amount numeric, created_at timestamptz DEFAULT now(), settled_at timestamptz);
   CREATE TABLE public.agent_commission_settlements(club_id uuid, user_id uuid, period_start timestamptz, period_end timestamptz);
+  CREATE TABLE public.ca_money_rpc_registry(proname text PRIMARY KEY, status text, notes text);
   CREATE TABLE public.audit_trail(actor_id uuid, actor_role text, action text, target_type text, target_id uuid,
     club_id uuid, before_state jsonb, after_state jsonb, reason text, created_at timestamptz DEFAULT clock_timestamp());
   -- What else a removal reads; nobody here has any of it.

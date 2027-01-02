@@ -71,6 +71,12 @@ REVOKE ALL ON FUNCTION smarter_private.leads_members(uuid, uuid) FROM PUBLIC, an
 COMMENT ON FUNCTION smarter_private.leads_members(uuid, uuid) IS
   'True while this member may have members under them: an owner, staff or agent whose membership is in force.';
 
+-- It writes the club_members row it guards and, now, one link in agents; the guard on new money functions
+-- asks for a row first.
+INSERT INTO public.ca_money_rpc_registry (proname, status, notes) VALUES
+  ('fn_guard_membership_lifecycle_write', 'system', 'Trigger on club_members. Moves no chips: it reads the balances only to refuse an ending membership that still holds some, and writes the role, agent_id and agents.parent_agent_id of a member coming back.')
+ON CONFLICT (proname) DO NOTHING;
+
 DO $patch$
 DECLARE
   c_fn constant regprocedure := 'public.fn_guard_membership_lifecycle_write()'::regprocedure;
