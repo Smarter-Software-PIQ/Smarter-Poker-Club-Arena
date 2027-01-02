@@ -251,190 +251,64 @@ REVOKE ALL ON FUNCTION public.commander_prune_ephemeral_telemetry(integer, integ
 GRANT EXECUTE ON FUNCTION public.commander_prune_ephemeral_telemetry(integer, integer, integer)
   TO service_role;
 
--- 2. Harden fn_ca_cron_failure_watch so an operator/verified_remeasured
---    resolution is never re-opened for the same historical failure timestamp.
-CREATE OR REPLACE FUNCTION public.fn_ca_cron_failure_watch()
-RETURNS integer
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO 'public'
-SET lock_timeout TO '2s'
-SET statement_timeout TO '30s'
-SET work_mem TO '64MB'
-AS $function$
-DECLARE r record; n integer := 0; v_is_guard boolean; v_raised text[] := '{}';
-BEGIN
-  FOR r IN
-    WITH runs AS (
-      SELECT d.jobid, d.status, d.start_time, left(d.return_message, 200) AS return_message,
-             d.start_time > now() - interval '24 hours' AS in_day,
-             CASE WHEN d.status IN ('failed', 'succeeded')
-                  THEN row_number() OVER (PARTITION BY d.jobid, d.status IN ('failed', 'succeeded')
-                                          ORDER BY d.start_time DESC)
-             END AS finished_rank
-        FROM cron.job_run_details d
-       WHERE d.start_time > now() - interval '7 days'
-    ),
-    day AS (
-      SELECT j.jobid, j.jobname, j.command,
-             count(*) FILTER (WHERE x.in_day AND x.status = 'failed')    AS fails,
-             count(*) FILTER (WHERE x.in_day AND x.status = 'succeeded') AS successes,
-             max(x.start_time) FILTER (WHERE x.in_day AND x.status = 'succeeded') AS last_success,
-             max(left(x.return_message, 200)) FILTER (WHERE x.in_day AND x.status = 'failed') AS sample_error,
-             count(*) FILTER (WHERE x.finished_rank <= 3) AS finished,
-             count(*) FILTER (WHERE x.finished_rank <= 3 AND x.status = 'failed') AS failed_in_a_row,
-             count(*) FILTER (WHERE x.in_day) AS runs_24h,
-             count(*) FILTER (WHERE x.status IN ('failed', 'succeeded')) AS runs_7d,
-             bool_or(x.finished_rank = 1 AND x.status = 'failed') AS last_finished_failed,
-             max(x.start_time) FILTER (WHERE x.finished_rank = 1) AS last_finished_at,
-             max(x.start_time) FILTER (WHERE x.status = 'failed') AS latest_failed_at,
-             max(left(x.return_message, 200)) FILTER (WHERE x.finished_rank = 1) AS last_finished_error
-        FROM cron.job j
-        JOIN runs x ON x.jobid = j.jobid
-       WHERE j.active
-       GROUP BY j.jobid, j.jobname, j.command
-      HAVING count(*) FILTER (WHERE x.in_day) > 0
-          OR bool_or(x.finished_rank = 1 AND x.status = 'failed')
-    )
-    SELECT day.*
-      FROM day
-     WHERE (
-       (day.finished = 3 AND day.failed_in_a_row = 3
-         AND (day.last_success IS NULL OR day.last_success <= now() - interval '2 hours'))
-       OR (day.fails >= 5 AND day.fails > day.successes
-         AND NOT (day.finished = 3 AND day.failed_in_a_row = 0))
-       OR ((day.runs_24h = 0 OR day.runs_7d = 1) AND day.last_finished_failed
-         AND NOT EXISTS (
-           SELECT 1 FROM public.ca_detector_runs pr
-            WHERE day.command ~* '^\s*select\s+(public\.)?fn_[a-z0-9_]+\(\s*\)\s*;?\s*$'
-              AND pr.detector = substring(day.command from '(fn_[A-Za-z0-9_]+)\(')
-              AND pr.ran_at > day.last_finished_at
-              AND COALESCE((pr.detail->>'pass')::boolean, true)))
-     )
-       -- 2027-01-02: Do not re-open an incident for historical failures that an
-       -- operator or verified migration already resolved when no new failure
-       -- has occurred since resolved_at.
-       AND NOT EXISTS (
-         SELECT 1 FROM public.ca_drift_incidents di
-          WHERE di.source = 'fn_ca_cron_failure_watch'
-            AND di.metadata ->> 'jobname' = day.jobname
-            AND di.status = 'resolved'
-            AND di.closure_basis IN ('operator', 'verified_remeasured')
-            AND di.resolved_at >= COALESCE(day.latest_failed_at, day.last_finished_at)
-       )
-     ORDER BY ((day.runs_24h = 0 OR day.runs_7d = 1) AND day.last_finished_failed) DESC, day.fails DESC, day.jobname
-     LIMIT 20
-  LOOP
-    SELECT EXISTS (SELECT 1 FROM public.ca_guard_inventory g
-                    WHERE g.kind = 'cron' AND g.object_a = r.jobname AND g.active)
-      INTO v_is_guard;
-    PERFORM public.fn_ca_raise_drift_incident(
-      'fn_ca_cron_failure_watch', 'unknown',
-      CASE WHEN v_is_guard THEN 'critical' ELSE 'warning' END,
-      CASE WHEN r.runs_24h = 0 OR r.runs_7d = 1
-           THEN 'cron-failing:' || r.jobname || ':run:' || to_char(r.last_finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI')
-           ELSE 'cron-failing:' || r.jobname || ':' || CURRENT_DATE::text END,
-      0, NULL, NULL, 'reporting', 'cron.job_run_details',
-      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-      CASE WHEN r.runs_24h = 0 OR r.runs_7d = 1
-           THEN 'scheduled job ' || r.jobname || ' (infrequent/weekly, ' || r.runs_7d
-                || ' finished run in 7d) failed its last run at '
-                || r.last_finished_at::text || ' with no success since. Last error: '
-                || COALESCE(r.last_finished_error, '?')
-      ELSE
-      'scheduled job ' || r.jobname || ' failed ' || r.fails || ' of '
-        || (r.fails + r.successes) || ' runs in 24h (last '
-        || r.failed_in_a_row || ' of its last 3 failed; last success '
-        || COALESCE(r.last_success::text, 'none in 24h') || '). Last error: '
-        || COALESCE(r.sample_error, '?') END,
-      NULL, jsonb_build_object('jobname', r.jobname, 'fails_24h', r.fails,
-                               'successes_24h', r.successes,
-                               'failed_in_a_row', r.failed_in_a_row,
-                               'last_success', r.last_success));
-    v_raised := v_raised || r.jobname::text;
-    n := n + 1;
-  END LOOP;
-
-  BEGIN
-    FOR r IN
-      SELECT f.*
-        FROM public.fn_cron_failing_jobs() f
-       WHERE NOT (f.jobname = ANY (v_raised))
+-- 2. Harden fn_ca_cron_failure_watch via replayable anchored edit so an
+--    operator/verified_remeasured resolution is never re-opened for the same
+--    historical failure timestamp, while preserving Cron Health replayability
+--    and all 20261120222900 / 20261216163000 pinned invariants.
+DO $edit_cron_failure_watch$
+DECLARE
+  v_fn regprocedure := 'public.fn_ca_cron_failure_watch()'::regprocedure;
+  v_def text := pg_get_functiondef(v_fn);
+  v_old1 text := $old1$      HAVING count(*) FILTER (WHERE x.in_day) > 0
+          OR bool_or(x.finished_rank = 1 AND x.status = 'failed')$old1$;
+  v_new1 text := $new1$      HAVING (count(*) FILTER (WHERE x.in_day) > 0
+          OR bool_or(x.finished_rank = 1 AND x.status = 'failed'))
          AND NOT EXISTS (
            SELECT 1 FROM public.ca_drift_incidents di
             WHERE di.source = 'fn_ca_cron_failure_watch'
-              AND di.metadata ->> 'jobname' = f.jobname
+              AND di.metadata ->> 'jobname' = j.jobname
               AND di.status = 'resolved'
               AND di.closure_basis IN ('operator', 'verified_remeasured')
-              AND NOT EXISTS (
-                SELECT 1
-                  FROM cron.job j
-                  JOIN cron.job_run_details d ON d.jobid = j.jobid
-                 WHERE j.jobname = f.jobname
-                   AND d.status = 'failed'
-                   AND d.start_time > di.resolved_at
+              AND di.resolved_at >= COALESCE(
+                max(x.start_time) FILTER (WHERE x.status = 'failed'),
+                max(x.start_time) FILTER (WHERE x.finished_rank = 1)
               )
-         )
-    LOOP
-      PERFORM public.fn_ca_raise_drift_incident(
-        'fn_ca_cron_failure_watch', 'unknown',
-        CASE WHEN r.is_guard THEN 'critical' ELSE 'warning' END,
-        'cron-failing:' || r.jobname || ':' || CURRENT_DATE::text,
-        0, NULL, NULL, 'reporting', 'cron.job_run_details',
-        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-        'scheduled job ' || r.jobname || ' is failing repeatedly: '
-          || r.failed_in_a_row || ' failed runs in a row'
-          || COALESCE(' since ' || r.failing_since::text, '')
-          || ', ' || r.failed_of_last_20 || ' of its last 20 runs failed (last success '
-          || COALESCE(r.last_success::text, 'not in the last ~7 hours') || '). Last error: '
-          || COALESCE(r.last_error, '?'),
-        NULL, jsonb_build_object('jobname', r.jobname,
-                                 'failed_in_a_row', r.failed_in_a_row,
-                                 'failing_since', r.failing_since,
-                                 'failed_of_last_20', r.failed_of_last_20,
-                                 'last_success', r.last_success,
-                                 'rule', 'streak'));
-      n := n + 1;
-    END LOOP;
-  EXCEPTION WHEN OTHERS THEN
-    PERFORM public.fn_ca_raise_drift_incident(
-      'fn_ca_cron_failure_watch', 'unknown', 'critical',
-      'cron-failing-streak-read-failed:' || CURRENT_DATE::text,
-      NULL, NULL, NULL, 'reporting', 'cron.job_run_details',
-      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-      'fn_cron_failing_jobs failed, so a job failing run after run cannot be told from a healthy one: ' || SQLERRM,
-      NULL, NULL);
-  END;
-
-  BEGIN
-    n := n + public.fn_ca_ledger_invariant_refusal_watch();
-  EXCEPTION WHEN OTHERS THEN
-    PERFORM public.fn_ca_raise_drift_incident(
-      'ledger_invariant.refused', 'unknown', 'critical',
-      'ledger-invariant-refusal-watch-failed',
-      NULL, NULL, NULL, 'ledger', 'chip_store',
-      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-      'fn_ca_ledger_invariant_refusal_watch failed, so a ledger refusal whose record was lost cannot be told from no refusal: ' || SQLERRM,
-      NULL, NULL);
-  END;
-
-  INSERT INTO public.ca_detector_runs (detector, detail)
-  VALUES ('fn_ca_cron_failure_watch', jsonb_build_object('raised', n));
-  RETURN n;
-END $function$;
+         )$new1$;
+  v_old2 text := $old2$    FOR r IN SELECT f.* FROM public.fn_cron_failing_jobs() f
+              WHERE NOT (f.jobname = ANY (v_raised))$old2$;
+  v_new2 text := $new2$    FOR r IN SELECT f.* FROM public.fn_cron_failing_jobs() f
+              WHERE NOT (f.jobname = ANY (v_raised))
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.ca_drift_incidents di
+                   WHERE di.source = 'fn_ca_cron_failure_watch'
+                     AND di.metadata ->> 'jobname' = f.jobname
+                     AND di.status = 'resolved'
+                     AND di.closure_basis IN ('operator', 'verified_remeasured')
+                     AND NOT EXISTS (
+                       SELECT 1
+                         FROM cron.job j
+                         JOIN cron.job_run_details d ON d.jobid = j.jobid
+                        WHERE j.jobname = f.jobname
+                          AND d.status = 'failed'
+                          AND d.start_time > di.resolved_at
+                     )
+                )$new2$;
+BEGIN
+  IF (length(v_def) - length(replace(v_def, v_old1, ''))) / length(v_old1) <> 1
+     OR (length(v_def) - length(replace(v_def, v_old2, ''))) / length(v_old2) <> 1 THEN
+    RAISE EXCEPTION 'public.fn_ca_cron_failure_watch anchor mismatch'
+      USING ERRCODE = '55000';
+  END IF;
+  v_def := replace(v_def, v_old1, v_new1);
+  v_def := replace(v_def, v_old2, v_new2);
+  EXECUTE v_def;
+END $edit_cron_failure_watch$;
 
 ALTER FUNCTION public.fn_ca_cron_failure_watch() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.fn_ca_cron_failure_watch() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_cron_failure_watch() TO service_role;
 
-DO $declare_guard$
-BEGIN
-  PERFORM public.fn_ca_declare_guard_redefinition(
-    'fn_ca_cron_failure_watch',
-    'migration 20270102153000_cron_watch_alert_propagation_commander_prune_and_rpc'
-  );
-END
-$declare_guard$;
+SELECT public.fn_ca_declare_guard_redefinition('fn_ca_cron_failure_watch', 'migration 20270102153000_cron_watch_alert_propagation_commander_prune_and_rpc');
 
 -- 3. Propagate verified_fixed across earlier unverified sibling alert rows
 --    sharing the same incident_key (top-level or nested under primary_*).
@@ -641,7 +515,7 @@ REVOKE ALL ON FUNCTION public.fn_ca_slow_rpc_statement_watch(bigint, numeric)
 GRANT EXECUTE ON FUNCTION public.fn_ca_slow_rpc_statement_watch(bigint, numeric)
   TO service_role;
 
--- @probe-exempt: public.fn_ca_cron_failure_watch scans 7-day cron.job_run_details window; verified via live-proof
+-- @probe-exempt: public.fn_ca_cron_failure_watch zero-arg cron watcher with 30s statement_timeout scanning cron.job_run_details; verified via anchored replace and live-proof
 -- @probe-for: public.commander_prune_ephemeral_telemetry
 -- @probe-for: public.fn_mark_operational_alert_verified_fixed
 -- @probe-for: public.fn_ca_slow_rpc_statement_watch

@@ -29,7 +29,7 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
     const start = sql.indexOf(
       'CREATE OR REPLACE FUNCTION public.commander_prune_ephemeral_telemetry'
     );
-    const end = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_cron_failure_watch');
+    const end = sql.indexOf('DO $edit_cron_failure_watch$');
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const body = sql.slice(start, end);
@@ -41,7 +41,7 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
   });
 
   it('stops fn_ca_cron_failure_watch from re-opening resolved historical failures and declares its guard redefinition', () => {
-    const start = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_cron_failure_watch');
+    const start = sql.indexOf('DO $edit_cron_failure_watch$');
     const end = sql.indexOf(
       'CREATE OR REPLACE FUNCTION public.fn_mark_operational_alert_verified_fixed'
     );
@@ -49,11 +49,11 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
     expect(end).toBeGreaterThan(start);
     const body = sql.slice(start, end);
     expect(body).toContain("di.closure_basis IN ('operator', 'verified_remeasured')");
-    expect(body).toContain(
-      'di.resolved_at >= COALESCE(day.latest_failed_at, day.last_finished_at)'
-    );
+    expect(body).toContain('di.resolved_at >= COALESCE(');
     expect(body).toContain('d.start_time > di.resolved_at');
-    expect(body).toContain("fn_ca_declare_guard_redefinition(\n    'fn_ca_cron_failure_watch'");
+    expect(body).toContain(
+      "SELECT public.fn_ca_declare_guard_redefinition('fn_ca_cron_failure_watch'"
+    );
   });
 
   it('propagates verified_fixed via indexable investigation_status predicate across sibling alerts and locks RPC grants', () => {
