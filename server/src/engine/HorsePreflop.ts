@@ -1685,12 +1685,41 @@ function estimateW10HoldemEqAndRealizVsOpen(
   return { eq, realiz };
 }
 
+function isW10PlayableTourneyBbMidShortPeelClass(
+  cls: string | null,
+  raiserPosition: PreflopPosition | null,
+  tableSize: number
+): boolean {
+  if (!cls) return false;
+  if (cls.length === 2) return true; // 22+
+  const hi = W10_RANK_VAL[cls[0]] ?? 0;
+  const lo = W10_RANK_VAL[cls[1]] ?? 0;
+  const suited = cls[2] === 's';
+  const gap = hi - lo;
+  const vsSteal = tableSize <= 2 || raiserPosition === 'sb' || raiserPosition === 'late';
+  if (suited) {
+    if (hi === 14) return true; // A2s+
+    if (hi === 13) return lo >= (vsSteal ? 8 : 9); // K8s+/K9s+
+    if (hi === 12) return lo >= 9; // Q9s+
+    if (hi === 11) return lo >= 9; // J9s+
+    if (gap === 1 && lo >= 4) return true; // 54s..T9s
+    if (gap === 2 && lo >= 6) return true; // 86s, 97s, T8s
+    return vsSteal && hi === 7 && lo === 5; // 75s vs steal
+  }
+  if (hi === 14 && lo >= 10) return true; // ATo+
+  if (hi === 13 && lo >= 11) return true; // KJo, KQo
+  if (hi === 12 && lo === 11) return true; // QJo
+  if (hi === 11 && lo === 10) return true; // JTo
+  return vsSteal && (hi === 13 || hi === 12) && lo === 10; // KTo, QTo vs steal
+}
+
 function shouldW10TournamentBbPeelShortOpen(args: {
   cls: string | null;
   position: PreflopPosition;
   raises: number;
   raiserIsAllIn: boolean;
   callers: number;
+  heroDepth: number;
   effDepth: number;
   remainingBehindBB: number;
   openUnits: number;
@@ -1705,9 +1734,21 @@ function shouldW10TournamentBbPeelShortOpen(args: {
   if (args.position !== 'bb' || args.raises !== 1 || args.raiserIsAllIn || args.callers > 1) {
     return false;
   }
-  if (args.effDepth < 7 || args.effDepth > 21 || args.remainingBehindBB < 4.5) return false;
+  // Scope strictly above the <= 12bb push/fold regime (heroDepth > 13, effDepth > 13, >= 11bb left behind)
+  // where M-zone / V82 ante inflation misrouted 13.5-20bb big blinds into jam-or-fold.
+  if (
+    args.heroDepth <= 13 ||
+    args.effDepth <= 13 ||
+    args.effDepth > 21 ||
+    args.remainingBehindBB < 11
+  ) {
+    return false;
+  }
   const maxOpenUnits = args.anteInPlay ? 3.0 : 2.5;
   if (args.openUnits > maxOpenUnits + 1e-6) return false;
+  if (!isW10PlayableTourneyBbMidShortPeelClass(args.cls, args.raiserPosition, args.tableSize)) {
+    return false;
+  }
   const est = estimateW10HoldemEqAndRealizVsOpen(args.cls, args.raiserPosition, args.tableSize);
   if (!est) return false;
   const bfAdj = Math.min(1.35, 1 + Math.max(0, args.pairwiseBf - 1) * 0.55);
@@ -3495,6 +3536,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         raises,
         raiserIsAllIn: ctx.raiserIsAllIn === true,
         callers,
+        heroDepth: w10HeroDepth,
         effDepth: w10EffDepth,
         remainingBehindBB: bb > 0 ? Math.max(0, stack - toCall) / bb : 0,
         openUnits: bb > 0 ? currentBet / bb : 0,
@@ -5746,6 +5788,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
             raises,
             raiserIsAllIn: ctx.raiserIsAllIn === true,
             callers,
+            heroDepth: w10HeroDepth,
             effDepth: w10EffDepth,
             remainingBehindBB: bb > 0 ? Math.max(0, stack - toCall) / bb : 0,
             openUnits: bb > 0 ? currentBet / bb : 0,
