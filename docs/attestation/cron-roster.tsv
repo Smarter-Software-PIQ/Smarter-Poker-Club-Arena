@@ -5,6 +5,8 @@
 # pins the rows. Add or remove only your own job's row, in name order. There is no
 # total here and no note to add: the migration says why its job exists.
 # observed_at: 2026-12-29T06:45:30Z
+# 2027-01-02: +1. ca-slow-rpc-statement-watch (27 * * * *) scheduled by migration 20270102153000:
+#   hourly read-only pg_stat_statements slow-RPC detector for client-facing roles; repairs nothing.
 # 2027-01-01: +1. ca-empty-club-nudge (45 15-23,0-1) scheduled by migration 20270101163046: one notice,
 #   once in a club's life, to the owner of a club a day old that nobody has joined. Minute 45 is the
 #   quietest of the hour; the function keeps 10 AM to 8 PM Chicago itself.
@@ -481,6 +483,7 @@ ca-resolve-settled-alerts-20m	4,24,44 * * * *
 ca-results-without-a-hand-6h	46 */6 * * *
 ca-revenue-digest-weekly	33 13 * * 1
 ca-settlement-correctness-30m	15 * * * *
+ca-slow-rpc-statement-watch	27 * * * *
 ca-stats-witness-audit-15m	18,48 * * * *
 ca-supply-snapshot-hourly	5 * * * *
 ca-suspense-regression-15m	8,23,38,53 * * * *
