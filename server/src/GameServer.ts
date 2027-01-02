@@ -455,6 +455,7 @@ import {
 } from './tournament/TournamentManagerWakeProtocol.js';
 import {
   isMaintenanceFrozen,
+  maintenanceFrozenMsSince,
   onMaintenanceThaw,
   setWeeklyPayoutFrozen,
 } from './maintenance/freezeState.js';
@@ -8497,7 +8498,7 @@ export class GameServer {
 
   /**
    * Tournament tables a manager has been failing to admit for longer than the
-   * 120 s stall threshold, oldest first. Between retries such a table has no
+   * 120 s stall threshold, not counting frozen time, oldest first. Between retries such a table has no
    * engine, so tableLivenessSnapshot() cannot see it.
    */
   /** Seated tables held past their bound by a non-scheduled owner. See engine/heldTableStall.ts. */
@@ -8609,7 +8610,15 @@ export class GameServer {
         (manager.getTableAdmissionRefusals?.() ?? []).map((r) => [r.tableId, r.refusal])
       );
       for (const table of manager.getTablesFailingAdmission?.(now) ?? []) {
-        if (table.msFailing <= 120_000) continue;
+        // A FROZEN MINUTE IS NOT A MINUTE OF FAILING (2026-12-31). A parked table
+        // whose move cannot be proven is brought back by withdrawing the park,
+        // and the database refuses every withdrawal while the platform is
+        // frozen. So such a table fails for the whole break whatever release is
+        // running, and at 120 s the post-swap canary read it as the new
+        // release's fault and asked for a rollback (December 29 and 31). Only
+        // time the platform was open counts; msFailing stays the whole wait.
+        const frozenMs = maintenanceFrozenMsSince(now - table.msFailing, now);
+        if (table.msFailing - frozenMs <= 120_000) continue;
         // The refusal this table is stuck on and how many times it was met
         // (A STALLED TABLE PAGES ITS REAL REFUSAL, 2026-10-25).
         const streak = manager.getTableAdmissionRefusalStreak?.(table.tableId) ?? null;

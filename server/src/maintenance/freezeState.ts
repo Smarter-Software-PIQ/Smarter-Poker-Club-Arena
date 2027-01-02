@@ -27,6 +27,26 @@ let frozen = false;
 const weeklyPayoutOwners = new Map<string, 'draining' | 'ready' | 'paying'>();
 let freezeStartedAtMs: number | null = null;
 let frozenElapsedMs = 0;
+/**
+ * The last freezes this process saw, oldest first. Bounded: a forgotten freeze
+ * can only make a wait read LONGER than it was, never shorter.
+ */
+const RECENT_FREEZES_KEPT = 32;
+const recentFreezes: Array<{ startedAt: number; endedAt: number }> = [];
+
+/**
+ * How much of [sinceMs, nowMs] the platform was frozen. A wait that only an
+ * unfrozen platform can end is measured without this part of it.
+ */
+export function maintenanceFrozenMsSince(sinceMs: number, nowMs: number = Date.now()): number {
+  let total = 0;
+  const add = (startedAt: number, endedAt: number) => {
+    total += Math.max(0, Math.min(endedAt, nowMs) - Math.max(startedAt, sinceMs));
+  };
+  for (const freeze of recentFreezes) add(freeze.startedAt, freeze.endedAt);
+  if (freezeStartedAtMs !== null) add(freezeStartedAtMs, nowMs);
+  return total;
+}
 
 /** Player decision clocks exclude every aggregate freeze, including parked loops. */
 export function maintenanceActiveNow(): number {
@@ -37,7 +57,10 @@ function recordFreezeClockEdge(wasFrozen: boolean): void {
   const nowFrozen = isMaintenanceFrozen();
   if (!wasFrozen && nowFrozen) freezeStartedAtMs = Date.now();
   if (wasFrozen && !nowFrozen && freezeStartedAtMs !== null) {
-    frozenElapsedMs += Math.max(0, Date.now() - freezeStartedAtMs);
+    const endedAt = Date.now();
+    frozenElapsedMs += Math.max(0, endedAt - freezeStartedAtMs);
+    recentFreezes.push({ startedAt: freezeStartedAtMs, endedAt });
+    if (recentFreezes.length > RECENT_FREEZES_KEPT) recentFreezes.shift();
     freezeStartedAtMs = null;
   }
 }
