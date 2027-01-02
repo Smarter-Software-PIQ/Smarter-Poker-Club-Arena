@@ -378,34 +378,6 @@ class PromotionServiceClass {
       });
   }
 
-  async updateLeaderboardScore(promotionId: string, userId: string, score: number): Promise<void> {
-    // Upsert the score
-    const { error: upsertErr } = await supabase.from('promotion_leaderboards').upsert(
-      {
-        promotion_id: promotionId,
-        user_id: userId,
-        score,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'promotion_id,user_id' }
-    );
-
-    if (upsertErr) {
-      reportError(upsertErr, 'PromotionService.Leaderboard_upsert_failed');
-      return;
-    }
-
-    // Recalculate ranks
-    const { error: rankErr } = await retryAsync(
-      () =>
-        supabase.rpc('recalculate_leaderboard_ranks', {
-          p_promotion_id: promotionId,
-        }),
-      3
-    );
-    if (rankErr) reportError(rankErr, 'PromotionService.Leaderboard_rank_recalc_failed');
-  }
-
   // ─────────────────────────────────────────────────────────────────────────────
   // Mappers
   // ─────────────────────────────────────────────────────────────────────────────
