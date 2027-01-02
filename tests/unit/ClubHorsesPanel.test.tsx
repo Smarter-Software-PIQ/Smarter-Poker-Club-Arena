@@ -61,6 +61,22 @@ describe('who sees it', () => {
   });
 });
 
+it('arriving from the club lobby opens the page at the section, once it is there', async () => {
+  const scroll = vi.fn();
+  const before = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  window.history.replaceState(null, '', '#settings-horses');
+  try {
+    answers(STATE);
+    await open();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(scroll.mock.contexts[0]).toBe(screen.getByText('Horses'));
+  } finally {
+    Element.prototype.scrollIntoView = before;
+    window.history.replaceState(null, '', ' ');
+  }
+});
+
 describe('turning Horses on', () => {
   it('needs a limit first, then sends exactly what was typed', async () => {
     answers(STATE);

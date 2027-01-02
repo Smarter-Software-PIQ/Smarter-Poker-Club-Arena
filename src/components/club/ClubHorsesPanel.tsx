@@ -70,6 +70,13 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
     void refresh(true);
   }, [clubId, refresh]);
 
+  // Arriving from the club lobby: the section is not on the page until the database has answered.
+  const shown = state !== null;
+  useEffect(() => {
+    if (shown && window.location.hash === '#settings-horses')
+      document.getElementById('settings-horses')?.scrollIntoView?.({ block: 'start' });
+  }, [shown]);
+
   const live = state !== null && (state.enabled || state.playing > 0);
   useEffect(() => {
     if (!live) return;
