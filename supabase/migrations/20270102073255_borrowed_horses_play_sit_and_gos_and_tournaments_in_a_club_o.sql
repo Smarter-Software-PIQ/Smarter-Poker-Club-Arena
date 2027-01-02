@@ -45,7 +45,7 @@
 -- @live-proof: md5(pg_get_functiondef('smarter_private.club_horses_leave_events(uuid,uuid,integer)'::regprocedure)) = '579dcca5d2293eab35a5a33dde104aca'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.club_horses_state(uuid)'::regprocedure)) = '7f6635be70ab4c546cf5e7281238c947'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.club_horses_stop(uuid,text)'::regprocedure)) = '1bbd0d38c1cbaef90a2e269d42e91d50'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_deleted_wallet_credit()'::regprocedure)) = '8c0b42f2c426bbd78c4503b8eea78f50'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_deleted_wallet_credit()'::regprocedure)) = 'e58f1466722f641542f59dc5412593ed'
 -- @live-proof: md5(pg_get_functiondef('public.fn_ca_reject_automated_user_club_row()'::regprocedure)) = '3c2d60b37b24780c3df50d873ff029bf'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_horses_arrive_at_events(uuid[])'::regprocedure)) = 'f32afe397a091790bd64851d64e25527'
 -- @live-proof: md5(pg_get_functiondef('public.fn_club_horses_set_events(uuid,boolean)'::regprocedure)) = 'c961b5b661a2fe6eb5a8a634f655c56c'
@@ -341,6 +341,10 @@ CREATE OR REPLACE FUNCTION public.fn_ca_deleted_wallet_credit()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
+ /* Tells the static check (plpgsql_check) the shape of the weekly close's own temp tables. Never runs. */
+ IF false THEN
+  PERFORM extensions.plpgsql_check_pragma('table: _routed_nodes(club_id uuid, user_id uuid)', 'table: _routed_player_wallets(club_id uuid, user_id uuid)');
+ END IF;
  IF TG_TABLE_NAME NOT IN ('club_members','agents') THEN
   RAISE EXCEPTION 'fn_ca_deleted_wallet_credit_wrong_table: %', TG_TABLE_NAME USING ERRCODE='55000';
  END IF;
