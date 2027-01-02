@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { spawnSync } from 'node:child_process';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -86,6 +87,20 @@ describe('the Admin Dashboard on screen', () => {
     expect(screen.getByText('The 7 Days Before').nextSibling?.textContent).toBe('70');
     expect(screen.getByText(/^3 Open Now/)).toBeTruthy();
     expect(screen.getByText('Live Tables (15%)')).toBeTruthy();
+  });
+
+  // The Settings and Branding tabs saved "Require KYC For Cashouts", GPS, IP and
+  // emulator checks, observers, colours and a welcome text that nothing read.
+  it('offers no switch that does nothing, and opens the settings that work', async () => {
+    await open();
+    await screen.findByText(/^700 In 7 Days/);
+    expect(screen.queryByRole('tab', { name: /Branding|Settings/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Club Settings' }));
+    expect((await screen.findByRole('status')).textContent).toBe(`/clubs/${CLUB}/settings`);
+    const src = (key: string) =>
+      spawnSync('grep', ['-rlw', key, 'src/pages', 'src/components'], { encoding: 'utf8' }).stdout;
+    for (const key of ['require_kyc', 'gps_verification', 'emulator_detection', 'auto_cashout'])
+      expect(src(key)).toBe('');
   });
 
   it('opens a saved tournament in its builder', async () => {

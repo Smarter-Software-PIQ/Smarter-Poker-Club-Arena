@@ -1,4 +1,5 @@
 import { PromoGrantImpact } from '../promo/PromoGrantImpact';
+import { deadlineSignal } from '../../utils/runningDeadline';
 import { formatWalletChips } from '../../utils/format';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -726,7 +727,7 @@ function TransferForm({
           });
           const { data: sendData, error: sendError } = await request
             .setHeader('Authorization', 'Bearer ' + session.access_token)
-            .abortSignal(AbortSignal.timeout(30000));
+            .abortSignal(deadlineSignal(30000));
           if (sendError) throw sendError;
           if (!confirmedAgentWalletReceipt(sendData, transferAmount, kind, destination)) {
             throw new Error(sendData?.error || 'The Cashier Did Not Confirm That Transfer');

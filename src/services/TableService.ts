@@ -234,8 +234,8 @@ class TableService {
       .limit(QUERY_LIMITS.LIST);
 
     if (error) {
-      reportError(error, 'TableService.getUnionTables');
-      return [];
+      // Thrown, not returned empty: "No Tables Active" is a fact about the union.
+      throw error;
     }
     return data || [];
   }

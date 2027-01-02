@@ -368,6 +368,7 @@ export default function TournamentPage() {
       .join('|');
 
   const applyTournaments = useCallback((data: Tournament[]) => {
+    setListFailed(false);
     setTournaments((prev) =>
       tournamentSignature(prev) === tournamentSignature(data) ? prev : data
     );
@@ -444,6 +445,8 @@ export default function TournamentPage() {
 
   // Load tournaments
   const loadingRef = useRef(false);
+  const [listFailed, setListFailed] = useState(false);
+  const [listAttempt, setListAttempt] = useState(0);
 
   // ── CRITICAL: Reset per-club state when navigating between clubs ──
   useEffect(() => {
@@ -489,7 +492,7 @@ export default function TournamentPage() {
           /* corrupt cache */
         }
 
-        const data = await tournamentService.getTournaments(clubId);
+        const data = await tournamentService.getTournaments(clubId, { throwOnError: true });
         if (!isMounted) return;
         applyTournaments(data);
 
@@ -506,6 +509,7 @@ export default function TournamentPage() {
         }
       } catch (error) {
         reportError(error, 'TournamentPage.Failed_to_load_tournaments');
+        if (isMounted) setListFailed(true);
       } finally {
         loadingRef.current = false;
         if (isMounted) setIsLoading(false);
@@ -515,7 +519,7 @@ export default function TournamentPage() {
     return () => {
       isMounted = false;
     };
-  }, [clubId, tournamentId]);
+  }, [clubId, tournamentId, listAttempt]);
 
   /**
    * Stagger the cards in — ONCE per card, not once per data refresh.
@@ -556,10 +560,15 @@ export default function TournamentPage() {
   // Refresh tournament list when user returns to tab
   useVisibilityRefresh(async () => {
     if (!clubId) return;
-    const data = await tournamentService.getTournaments(clubId);
-    applyTournaments(data);
-    const updated = data.find((t) => t.id === selectedTournamentRef.current?.id);
-    if (updated) setSelectedTournament(updated);
+    try {
+      const data = await tournamentService.getTournaments(clubId, { throwOnError: true });
+      applyTournaments(data);
+      const updated = data.find((t) => t.id === selectedTournamentRef.current?.id);
+      if (updated) setSelectedTournament(updated);
+    } catch (e) {
+      // The list on screen stays: a read that failed says nothing about it.
+      reportError(e, 'TournamentPage.visibility_refresh_failed');
+    }
   });
 
   // ── Realtime subscription: live tournament updates ──
@@ -589,7 +598,7 @@ export default function TournamentPage() {
             // Refresh tournaments on any change
             (async () => {
               try {
-                const data = await tournamentService.getTournaments(clubId);
+                const data = await tournamentService.getTournaments(clubId, { throwOnError: true });
                 if (!isMounted) return;
                 applyTournaments(data);
                 // Update selected tournament if it changed
@@ -630,7 +639,7 @@ export default function TournamentPage() {
       'CHIPS_DISTRIBUTED',
       async () => {
         try {
-          const data = await tournamentService.getTournaments(clubId);
+          const data = await tournamentService.getTournaments(clubId, { throwOnError: true });
           if (!isMounted) return;
           applyTournaments(data);
         } catch (e) {
@@ -644,7 +653,7 @@ export default function TournamentPage() {
       'TOURNAMENT_UPDATED',
       async () => {
         try {
-          const data = await tournamentService.getTournaments(clubId);
+          const data = await tournamentService.getTournaments(clubId, { throwOnError: true });
           if (!isMounted) return;
           applyTournaments(data);
           const updated = data.find((t) => t.id === selectedTournamentRef.current?.id);
@@ -667,7 +676,7 @@ export default function TournamentPage() {
       if (document.hidden) return;
       void (async () => {
         try {
-          const data = await tournamentService.getTournaments(clubId);
+          const data = await tournamentService.getTournaments(clubId, { throwOnError: true });
           if (!isMounted) return;
           applyTournaments(data);
           const updated = data.find((t) => t.id === selectedTournamentRef.current?.id);
@@ -1819,7 +1828,20 @@ export default function TournamentPage() {
       </ClubPageSection>
 
       {/* ── The tournaments ──────────────────────────────────────────────── */}
-      {filteredTournaments.length === 0 ? (
+      {listFailed && tournaments.length === 0 ? (
+        <ClubPageSection as="div" arena className="tournament-console" title="Tournaments">
+          <p className="tourn-copy" role="status">
+            The Tournaments Could Not Be Loaded
+          </p>
+          <button
+            type="button"
+            className="tourn-word"
+            onClick={() => setListAttempt((attempt) => attempt + 1)}
+          >
+            Try Again
+          </button>
+        </ClubPageSection>
+      ) : filteredTournaments.length === 0 ? (
         <ClubPageSection as="div" arena className="tournament-console" title="No Tournaments">
           <p className="tourn-copy">No Tournaments Match Your Filters</p>
         </ClubPageSection>

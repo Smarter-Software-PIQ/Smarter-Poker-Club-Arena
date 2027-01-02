@@ -3,8 +3,8 @@
  *  ADMIN DASHBOARD PAGE — Club Operations Center
  * Ported from World Hub admin.js → Club Arena TypeScript
  *
- * Tabs (12): Health, Hierarchy, Settlements, History, Audit Trail,
- *   Branding, Recommendations, Announcements, Templates, Analytics, Mint, Settings
+ * Tabs (10): Health, Hierarchy, Settlements, History, Audit Trail,
+ *   Recommendations, Announcements, Templates, Analytics, Mint. Settings are on Club Settings.
  *
  * ── #ClubArenaConsole (2026-09-09) ────────────────────────────────────────
  * The page's own frame - a bordered header bar with a gear glyph in the
@@ -37,7 +37,6 @@
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { readClubPrivateDetails } from '../services/clubPrivateDetails';
 import { readCashierMintScope } from '../services/cashierMintScope';
 import { canMintInClubBank } from '../components/wallet/walletRows';
 import { countInactiveMembers } from '../services/clubInactivity';
@@ -100,13 +99,11 @@ type AdminTab =
   | 'settlements'
   | 'history'
   | 'audit'
-  | 'branding'
   | 'recommendations'
   | 'announcements'
   | 'templates'
   | 'analytics'
-  | 'mint'
-  | 'settings';
+  | 'mint';
 
 // ── Admin Dashboard Types ───────────────────────────────────────
 type HealthData = ReturnType<typeof scoreClubHealth> & { readings: HealthReadings };
@@ -1566,145 +1563,6 @@ function AnnouncementsTab({ clubId }: { clubId: string }) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// TAB 5: CLUB SETTINGS
-// ═══════════════════════════════════════════════════════════════════════════════
-export function SettingsTab({ clubId }: { clubId: string }) {
-  const [settings, setSettings] = useState<Record<string, any>>({});
-  const [revision, setRevision] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [processing, setProcessing] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const isMounted = useIsMounted();
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const uuid = await resolveClubUUID(clubId);
-        const data = await readClubPrivateDetails(uuid);
-        if (isMounted.current) {
-          if (
-            !data?.updated_at ||
-            (data.settings != null &&
-              (typeof data.settings !== 'object' || Array.isArray(data.settings)))
-          ) {
-            setErr('Could Not Read Club Settings. Reload Before Saving.');
-          } else {
-            setSettings(data.settings ?? {});
-            setRevision(data.updated_at);
-          }
-          setLoading(false);
-        }
-      } catch (err) {
-        reportError(err, 'AdminDashboardPage.settings_load');
-        if (isMounted.current) {
-          setErr(safeErrorMessage(err));
-          setLoading(false);
-        }
-      }
-    })();
-  }, [clubId, isMounted]);
-
-  const save = async () => {
-    if (processing || !revision) return;
-    setProcessing(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const uuid = await resolveClubUUID(clubId);
-      // This tab carries the whole settings document, including the lobby design.
-      // Refuse a stale snapshot instead of overwriting another editor's changes.
-      const { data, error } = await supabase
-        .from('clubs')
-        .update({ settings })
-        .eq('id', uuid)
-        .eq('updated_at', revision)
-        .select('updated_at')
-        .maybeSingle();
-      if (error) throw error;
-      if (!data?.updated_at) {
-        if (isMounted.current) {
-          setRevision(null);
-          setErr('Club Settings Changed Or Access Was Removed. Reload Before Saving.');
-        }
-        return;
-      }
-      if (isMounted.current) setRevision(data.updated_at);
-      masterBus.emit('CLUB_UPDATED', { clubId: uuid });
-      if (isMounted.current) setMsg('Settings saved!');
-    } catch (e: unknown) {
-      if (isMounted.current) setErr(safeErrorMessage(e));
-    } finally {
-      if (isMounted.current) setProcessing(false);
-    }
-  };
-
-  const toggleField = (key: string) => setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
-  const setField = (key: string, val: string | number | boolean) =>
-    setSettings((prev) => ({ ...prev, [key]: val }));
-
-  if (loading)
-    return (
-      <div className="admin-tab-content">
-        <div className="admin-skeleton" style={{ height: '300px' }} />
-      </div>
-    );
-
-  const TOGGLES = [
-    { key: 'allow_observer', label: 'Allow Observers' },
-    { key: 'show_hand_history', label: 'Show Hand History' },
-    { key: 'auto_cashout', label: 'Auto Cashout On Leave' },
-    { key: 'require_kyc', label: 'Require KYC For Cashouts' },
-    { key: 'gps_verification', label: 'GPS Verification' },
-    { key: 'ip_restriction', label: 'IP Restriction' },
-    { key: 'emulator_detection', label: 'Emulator Detection' },
-  ];
-
-  return (
-    <div className="admin-tab-content">
-      <h3 className="admin-card-title">Club Settings</h3>
-      {msg && <div className="admin-success-banner">{msg}</div>}
-      {err && <div className="admin-error-banner">{err}</div>}
-      <div className="admin-card">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {TOGGLES.map((t) => (
-            <label key={t.key} className="admin-toggle-row">
-              <input
-                type="checkbox"
-                checked={!!settings[t.key]}
-                onChange={() => toggleField(t.key)}
-                className="admin-checkbox"
-              />
-              <span>{t.label}</span>
-            </label>
-          ))}
-          <div style={{ marginTop: '8px' }}>
-            <label className="admin-label">Default Action Time (Seconds)</label>
-            <input
-              type="number"
-              value={settings.default_action_time || 30}
-              onChange={(e) => setField('default_action_time', Number(e.target.value))}
-              min={10}
-              max={120}
-              className="admin-input"
-              style={{ width: '120px' }}
-            />
-          </div>
-          <button
-            className="admin-btn admin-btn-primary"
-            disabled={processing || !revision}
-            onClick={save}
-            style={{ marginTop: '8px' }}
-          >
-            {processing ? 'Saving...' : 'Save Settings'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
 // TAB 6: HIERARCHY TREE
 // ═══════════════════════════════════════════════════════════════════════════════
 function HierarchyTab({ clubId }: { clubId: string }) {
@@ -1939,191 +1797,6 @@ function SettlementHistoryTab({ clubId }: { clubId: string }) {
           ))}
         </ol>
       )}
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// TAB 8: BRANDING
-// ═══════════════════════════════════════════════════════════════════════════════
-function BrandingTab({ clubId }: { clubId: string }) {
-  const [theme, setTheme] = useState<Record<string, any>>({});
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const isMounted = useIsMounted();
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const uuid = await resolveClubUUID(clubId);
-        const { data, error } = await supabase
-          .from('clubs')
-          .select('color_theme')
-          .eq('id', uuid)
-          .maybeSingle();
-        if (error) {
-          reportError(error, 'AdminDashboardPage.branding_load');
-          if (isMounted.current) {
-            setErr(safeErrorMessage(error));
-            setLoading(false);
-          }
-          return;
-        }
-        if (isMounted.current) {
-          setTheme(data?.color_theme || {});
-          setLoading(false);
-        }
-      } catch (err) {
-        console.warn('[AdminDash/Theme] Load failed:', err);
-        if (isMounted.current) setLoading(false);
-      }
-    })();
-  }, [clubId, isMounted]);
-
-  const save = async () => {
-    setSaving(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const uuid = await resolveClubUUID(clubId);
-      const { error } = await supabase.from('clubs').update({ color_theme: theme }).eq('id', uuid);
-      if (error) throw error;
-      masterBus.emit('CLUB_UPDATED', { clubId: uuid });
-      if (isMounted.current) setMsg('Branding saved!');
-    } catch (e: unknown) {
-      if (isMounted.current) setErr(safeErrorMessage(e));
-    } finally {
-      if (isMounted.current) setSaving(false);
-    }
-  };
-
-  if (loading)
-    return (
-      <div className="admin-tab-content">
-        <div className="admin-skeleton" style={{ height: '300px' }} />
-      </div>
-    );
-
-  return (
-    <div className="admin-tab-content">
-      <h3 className="admin-card-title">Club Branding</h3>
-      {msg && <div className="admin-success-banner">{msg}</div>}
-      {err && <div className="admin-error-banner">{err}</div>}
-      <div className="admin-card">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label className="admin-label">Primary Color</label>
-            <input
-              type="color"
-              value={theme.primaryColor || '#4599FF'}
-              onChange={(e) => setTheme((prev) => ({ ...prev, primaryColor: e.target.value }))}
-              className="admin-input"
-              style={{ width: '60px', height: '40px', padding: '4px' }}
-            />
-          </div>
-          <div>
-            <label className="admin-label">Club Banner URL</label>
-            <input
-              value={theme.bannerUrl || ''}
-              onChange={(e) => setTheme((prev) => ({ ...prev, bannerUrl: e.target.value }))}
-              placeholder="https://example.com/banner.png"
-              className="admin-input"
-            />
-          </div>
-          <div>
-            <label className="admin-label">Welcome Message</label>
-            <input
-              value={theme.welcomeMessage || ''}
-              onChange={(e) => setTheme((prev) => ({ ...prev, welcomeMessage: e.target.value }))}
-              placeholder="Welcome To Our Club!"
-              className="admin-input"
-            />
-          </div>
-          <button
-            onClick={save}
-            disabled={saving}
-            className="admin-btn admin-btn-primary"
-            style={{ marginTop: '8px' }}
-          >
-            {saving ? 'Saving...' : 'Save Branding'}
-          </button>
-        </div>
-      </div>
-
-      {/* Ownership Transfer — Danger Zone */}
-      <div
-        className="admin-card"
-        style={{
-          marginTop: '24px',
-          borderColor: 'rgba(250,56,62,0.3)',
-          background: 'rgba(250,56,62,0.04)',
-        }}
-      >
-        <h4
-          style={{
-            margin: '0 0 12px',
-            fontSize: '15px',
-            color: '#FA383E',
-          }}
-        >
-          ⚠ Danger Zone - Transfer Ownership
-        </h4>
-        <p
-          className="admin-text-secondary"
-          style={{ fontSize: '12px', marginBottom: '12px', lineHeight: 1.6 }}
-        >
-          Transfer Complete Ownership Of This Club To Another Member. This Action Is Irreversible -
-          You Will Be Demoted To Admin.
-        </p>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <input
-            id="ownership-target"
-            placeholder="New Owner's User ID (UUID)"
-            className="admin-input"
-            style={{ flex: 1 }}
-          />
-          <button
-            className="admin-btn admin-btn-ghost"
-            style={{ color: '#FA383E', borderColor: '#FA383E' }}
-            onClick={async () => {
-              const target = (document.getElementById('ownership-target') as HTMLInputElement)
-                ?.value;
-              if (!target) return;
-              if (
-                !(await confirmDialog({
-                  message: `⚠ IRREVERSIBLE: Transfer ownership to ${target.substring(0, 8)}...? You will be demoted to admin.`,
-                  variant: 'danger',
-                }))
-              )
-                return;
-              if (
-                !(await confirmDialog({
-                  message: 'Are you absolutely sure? This cannot be undone.',
-                  variant: 'danger',
-                }))
-              )
-                return;
-              try {
-                setErr(null);
-                const uuid = await resolveClubUUID(clubId);
-                const { error } = await supabase.rpc('transfer_club_ownership', {
-                  p_club_id: uuid,
-                  p_new_owner_id: target,
-                });
-                if (error) throw error;
-                setMsg('Ownership transferred! Reloading...');
-                setTimeout(() => window.location.reload(), 1500);
-              } catch (e: unknown) {
-                setErr(safeErrorMessage(e, 'Transfer failed. Please try again.'));
-              }
-            }}
-          >
-            Transfer
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -2858,9 +2531,9 @@ function ClubAdminDashboard({
   const isOwner = role === 'owner';
   const isAdmin = ['owner', 'co_owner', 'admin'].includes(role || '');
 
-  /* THE TWELVE TABS, IN THE SAME ORDER, BEHIND THE SAME ROLE GATES. They were
+  /* THE TABS, IN THE SAME ORDER, BEHIND THE SAME ROLE GATES. They were
      a scrolling rail of filled pills; they are lit words cut into the glass
-     now. The gear glyphs on the title and the Settings tab are gone: an
+     now. The gear glyphs are gone: an
      emblem is painted in the master or it is not there. */
   const tabs: { key: AdminTab; label: string; show: boolean }[] = [
     { key: 'dashboard', label: 'Health', show: true },
@@ -2868,13 +2541,11 @@ function ClubAdminDashboard({
     { key: 'settlements', label: 'Settlements', show: isAdmin },
     { key: 'history', label: 'History', show: isAdmin },
     { key: 'audit', label: 'Audit', show: isAdmin },
-    { key: 'branding', label: 'Branding', show: isAdmin },
     { key: 'recommendations', label: 'Recs', show: isAdmin },
     { key: 'announcements', label: 'Announce', show: isAdmin },
     { key: 'templates', label: 'Templates', show: isAdmin },
     { key: 'analytics', label: 'Analytics', show: isAdmin },
     { key: 'mint', label: 'Club Bank', show: isAdmin && standaloneMint },
-    { key: 'settings', label: 'Settings', show: isOwner },
   ];
 
   return (
@@ -2905,6 +2576,19 @@ function ClubAdminDashboard({
                 {t.label}
               </button>
             ))}
+          {/* NOT A TAB (2027-01-02). The Settings and Branding tabs saved a KYC rule,
+              GPS, IP and emulator checks, observers, colours and a welcome text that
+              nothing ever read: an owner could believe he was protected. The settings
+              that work are on Club Settings. */}
+          {isOwner && (
+            <button
+              type="button"
+              className="ac-rail__word sc-ink--muted"
+              onClick={() => navigate(`/clubs/${clubId}/settings`)}
+            >
+              Club Settings
+            </button>
+          )}
         </nav>
         {/* ONE ACTION, SO NO PLATES: the foot paints both or neither. */}
         <button type="button" className="ac-word sc-ink--blue" onClick={() => navigate('/')}>
@@ -2931,7 +2615,6 @@ function ClubAdminDashboard({
             </div>
           </>
         )}
-        {activeTab === 'branding' && <BrandingTab clubId={clubId} />}
         {activeTab === 'recommendations' && <RecommendationsTab clubId={clubId} />}
         {activeTab === 'announcements' && <AnnouncementsTab clubId={clubId} />}
         {activeTab === 'templates' && <TemplatesTab clubId={clubId} />}
@@ -2964,7 +2647,6 @@ function ClubAdminDashboard({
             onClose={() => setActiveTab('dashboard')}
           />
         )}
-        {activeTab === 'settings' && <SettingsTab key={clubId} clubId={clubId} />}
       </div>
     </StandardContentLayout>
   );

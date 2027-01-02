@@ -342,6 +342,8 @@ export default function UnionDashboardPage() {
     }[]
   >([]);
   const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterFailed, setRosterFailed] = useState(false);
+  const [rosterAttempt, setRosterAttempt] = useState(0);
   const [rosterSearch, setRosterSearch] = useState('');
   const [clubs, setClubs] = useState<EnrichedClub[]>([]);
   const [clubMinCashoutMap, setClubMinCashoutMap] = useState<
@@ -1035,12 +1037,14 @@ export default function UnionDashboardPage() {
       if (error) {
         reportError(error, 'UnionDashboard.roster_load_failed');
         setRoster([]);
+        setRosterFailed(true);
       } else {
+        setRosterFailed(false);
         setRoster((data as typeof roster) || []);
       }
       setRosterLoading(false);
     });
-  }, [tab, authorizedUnionId]);
+  }, [tab, authorizedUnionId, rosterAttempt]);
 
   const filteredRoster = useMemo(() => {
     const q = rosterSearch.trim().toLowerCase();
@@ -1937,6 +1941,17 @@ export default function UnionDashboardPage() {
               </div>
               {rosterLoading ? (
                 <div className="admin-empty">Loading Roster…</div>
+              ) : rosterFailed ? (
+                <div className="admin-empty" role="status">
+                  <span>The Player Roster Could Not Be Loaded</span>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-primary"
+                    onClick={() => setRosterAttempt((n) => n + 1)}
+                  >
+                    Try Again
+                  </button>
+                </div>
               ) : filteredRoster.length === 0 ? (
                 <div className="admin-empty">
                   <span className="admin-empty-icon">◉</span>

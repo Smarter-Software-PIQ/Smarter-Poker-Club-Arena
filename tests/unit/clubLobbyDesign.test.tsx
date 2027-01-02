@@ -1,11 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   parseClubLobbyDesign,
   readClubLobbyDesign,
   saveClubLobbyDesign,
 } from '../../src/services/clubLobbyDesign';
-import { SettingsTab } from '../../src/pages/AdminDashboardPage';
 
 const api = vi.hoisted(() => ({
   from: vi.fn(),
@@ -131,17 +130,5 @@ describe('Club lobby artwork', () => {
     reads(branded);
     expect(await saveClubLobbyDesign('club', 'owner', empty, design)).toEqual(design);
     expect(query.update).toHaveBeenCalledTimes(1);
-  });
-
-  it('blocks an older admin form from replacing another tab’s new lobby design', async () => {
-    api.details.mockResolvedValueOnce({ settings: existing, updated_at: 'r1' });
-    wrote(null);
-    render(<SettingsTab clubId="club" />);
-    fireEvent.click(await screen.findByLabelText('Allow Observers'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
-    await waitFor(() => expect(query.update).toHaveBeenCalled());
-    expect(query.eq).toHaveBeenCalledWith('updated_at', 'r1');
-    expect(await screen.findByText(/reload/i)).toBeInTheDocument();
-    expect(api.emit).not.toHaveBeenCalled();
   });
 });

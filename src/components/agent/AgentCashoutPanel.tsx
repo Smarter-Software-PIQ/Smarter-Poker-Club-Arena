@@ -198,6 +198,8 @@ function AgentCashoutContent({
     Record<string, PlayerCashoutVerification | null>
   >({});
   const [infraFlags, setInfraFlags] = useState<Record<string, FreerollSharedInfraFlag>>({});
+  /** Cashouts whose shared device check was asked for and could not be read. */
+  const [uncheckedInfra, setUncheckedInfra] = useState<ReadonlySet<string>>(() => new Set());
   const [forensicTarget, setForensicTarget] = useState<{ clubId: string; userId: string } | null>(
     null
   );
@@ -650,12 +652,17 @@ function AgentCashoutContent({
       return;
     }
     setOpenVerifications((prev) => new Set(prev).add(cashout.id));
+    if (verificationLoading.has(cashout.id)) return;
     if (
-      Object.prototype.hasOwnProperty.call(verificationData, cashout.id) ||
-      verificationLoading.has(cashout.id)
+      Object.prototype.hasOwnProperty.call(verificationData, cashout.id) &&
+      !uncheckedInfra.has(cashout.id)
     ) {
       return;
     }
+    await readVerification(cashout);
+  };
+
+  const readVerification = async (cashout: CashoutRequest) => {
     setVerificationLoading((prev) => new Set(prev).add(cashout.id));
     try {
       const [result, flags] = await Promise.all([
@@ -664,7 +671,15 @@ function AgentCashoutContent({
       ]);
       if (isCurrent()) {
         setVerificationData((prev) => ({ ...prev, [cashout.id]: result }));
-        const flag = flags[cashout.playerId];
+        // The check answers for every player it is asked about, so no answer is
+        // a check that did not run, and the approver is told so.
+        const flag = flags?.[cashout.playerId];
+        setUncheckedInfra((prev) => {
+          const next = new Set(prev);
+          if (flag) next.delete(cashout.id);
+          else next.add(cashout.id);
+          return next;
+        });
         if (flag) {
           setInfraFlags((prev) => ({ ...prev, [`${cashout.clubId}:${cashout.playerId}`]: flag }));
         }
@@ -961,6 +976,26 @@ function AgentCashoutContent({
                     {openVerifications.has(cashout.id) ? 'Hide Breakdown' : 'Verified Breakdown'}
                   </button>
                 </div>
+
+                {openVerifications.has(cashout.id) && uncheckedInfra.has(cashout.id) && (
+                  <div
+                    className="acp-note"
+                    role="status"
+                    data-testid={`acp-shared-device-unchecked-${cashout.id}`}
+                  >
+                    <strong>Could Not Check For Shared Devices</strong>
+                    <div className={arena ? 'acp-keys arena-switch arena-ops-keys' : 'acp-keys'}>
+                      <button
+                        type="button"
+                        className={arena ? 'acp-key' : 'acp-word acp-word-blue'}
+                        disabled={verificationLoading.has(cashout.id)}
+                        onClick={() => void readVerification(cashout)}
+                      >
+                        Try Again
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {openVerifications.has(cashout.id) && (
                   <div className="acp-verify" data-testid={`acp-verify-strip-${cashout.id}`}>

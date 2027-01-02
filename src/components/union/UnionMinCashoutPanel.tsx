@@ -121,7 +121,7 @@ export default function UnionMinCashoutPanel({
 
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
-  const [auditEntries, setAuditEntries] = useState<CashoutSettingsAuditEntry[]>([]);
+  const [auditEntries, setAuditEntries] = useState<CashoutSettingsAuditEntry[] | null>([]);
 
   useEffect(() => {
     setSetting(null);
@@ -745,6 +745,13 @@ export default function UnionMinCashoutPanel({
           >
             {auditLoading ? (
               <div className="admin-text-secondary">Loading Audit History...</div>
+            ) : auditEntries === null ? (
+              <div className="admin-text-secondary" role="status">
+                The Change History Could Not Be Loaded.{' '}
+                <button type="button" onClick={() => void loadAudit()}>
+                  Try Again
+                </button>
+              </div>
             ) : auditEntries.length === 0 ? (
               <div className="admin-text-secondary">No Cashout Setting Changes Recorded Yet.</div>
             ) : (

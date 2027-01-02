@@ -847,6 +847,7 @@ import GameServerAPI, {
   isTimeBankTurnGone,
   submitAction,
   respondToRIT,
+  RIT_OFFER_CLOSED,
   respondToInsurance,
   sendHeartbeat,
   resetEngineCircuitBreaker,
@@ -10267,7 +10268,10 @@ function LiveTablePage({
     }
     if (tableId) {
       const result = await respondToRIT(tableId, { runs });
-      if (!result.success) {
+      if (result.code === RIT_OFFER_CLOSED) {
+        setShowRIT(false);
+        toast?.info?.('The Run It Offer Has Closed. The Hand Plays On.');
+      } else if (!result.success) {
         reportError(result.error, 'TablePage.Chooser_decide_failed');
         /* A REFUSED ANSWER SAYS SO (launch audit 2026-10-05). The panel moved
            to "waiting on the others" before the request, and on a refusal it
@@ -10286,7 +10290,10 @@ function LiveTablePage({
     if (userId) setRitAcceptedIds((prev) => [...new Set([...prev, userId])]);
     if (tableId) {
       const result = await respondToRIT(tableId, { response: 'accept' });
-      if (!result.success) {
+      if (result.code === RIT_OFFER_CLOSED) {
+        setShowRIT(false);
+        toast?.info?.('The Run It Offer Has Closed. The Hand Plays On.');
+      } else if (!result.success) {
         reportError(result.error, 'TablePage.Accept_failed');
         // The check beside the hero's name was drawn before the engine
         // answered. It did not accept; take the check back and say so.

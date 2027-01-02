@@ -1,4 +1,5 @@
 import { earnedWheelMinimum } from '../utils/diamondBonusPayout';
+import { deadlineSignal } from '../utils/runningDeadline';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  DIAMOND GAMES SERVICE - Plinko and Crash
@@ -767,7 +768,7 @@ const DiamondGamesService = {
         : supabase.rpc('fn_crash_settle', { p_round_id: roundId, p_cashout: cashout });
     // Bound a stalled transport; a timeout leaves the same round authoritative.
     const { data, error } = await (typeof request.abortSignal === 'function'
-      ? request.abortSignal(AbortSignal.timeout(8000))
+      ? request.abortSignal(deadlineSignal(8000))
       : request);
     if (error) throw error;
     const receipt = rec(data);
@@ -799,7 +800,7 @@ const DiamondGamesService = {
       p_limit: 100,
     });
     const { data, error } = await (typeof request.abortSignal === 'function'
-      ? request.abortSignal(AbortSignal.timeout(8000))
+      ? request.abortSignal(deadlineSignal(8000))
       : request);
     if (error) throw error;
     const receipt = Array.isArray(data) ? data.find((row) => row?.round_id === roundId) : undefined;

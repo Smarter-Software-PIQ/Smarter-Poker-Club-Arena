@@ -1,4 +1,5 @@
 import { whenActionLaneClear } from '../lib/actionLane';
+import { startRunningDeadline } from '../utils/runningDeadline';
 import { useCallback, useEffect, useRef } from 'react';
 import { clearClubPrivateReadCaches } from '../lib/clubPrivateReadCaches';
 import { ownProfile } from '../lib/ownProfile';
@@ -123,14 +124,14 @@ export function ProfileAccountSync() {
       const requestedVersions = { ...versions };
       const request = new AbortController();
       controller = request;
-      const timeout = window.setTimeout(() => {
+      const cancelDeadline = startRunningDeadline(15_000, () => {
         request.abort();
         if (owns() && epoch === requestedEpoch)
           reportError(
             new Error('Account profile read timed out'),
             'ProfileAccountSync.Read_failed'
           );
-      }, 15_000);
+      });
       const current = (domain: Domain) =>
         owns() &&
         epoch === requestedEpoch &&
@@ -205,7 +206,7 @@ export function ProfileAccountSync() {
           reportError(error, 'ProfileAccountSync.Read_failed');
         }
       } finally {
-        window.clearTimeout(timeout);
+        cancelDeadline();
         if (controller === request) controller = null;
         reading = false;
         if (owns() && pending.size) schedule();

@@ -1,4 +1,5 @@
 import { whenActionLaneClear } from '../lib/actionLane';
+import { startRunningDeadline } from '../utils/runningDeadline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { reportError } from '../utils/errorReporter';
 import { masterBus } from '../core/MasterBus';
@@ -73,7 +74,7 @@ function acquireSharedSeatedProfileRead(ids: readonly string[]): {
   let shared = inFlightSeatedProfileReads.get(key);
   if (!shared) {
     const controller = new AbortController();
-    const deadline = setTimeout(() => controller.abort(), 15_000);
+    const cancelDeadline = startRunningDeadline(15_000, () => controller.abort());
     const entry: SharedInFlightSeatedRead = {
       controller,
       subscribers: 0,
@@ -97,7 +98,7 @@ function acquireSharedSeatedProfileRead(ids: readonly string[]): {
           })
         )
         .finally(() => {
-          clearTimeout(deadline);
+          cancelDeadline();
           if (inFlightSeatedProfileReads.get(key) === entry) {
             inFlightSeatedProfileReads.delete(key);
           }

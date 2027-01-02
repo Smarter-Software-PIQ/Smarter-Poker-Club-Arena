@@ -3,6 +3,7 @@
  * Each deck has one shared, bounded load; failed loads may be tried on next entry.
  */
 import { MEDIA_BASE } from './mediaBase';
+import { deadlineSignal } from './runningDeadline';
 import { getDeckStyle } from '../hooks/useDeckStyle';
 
 const SUITS = ['hearts', 'diamonds', 'clubs', 'spades'] as const;
@@ -28,7 +29,7 @@ export function deckImageUrls(style: DeckStyle): string[] {
 }
 
 async function decodeImage(url: string): Promise<HTMLImageElement> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const response = await fetch(url, { signal: deadlineSignal(8000) });
   if (!response.ok) throw new Error('card_image_unavailable');
   const blob = await response.blob();
   if (!blob.size) throw new Error('empty_card_image');

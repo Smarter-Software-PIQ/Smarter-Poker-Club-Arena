@@ -1,3 +1,4 @@
+import { deadlineSignal } from '../utils/runningDeadline';
 let cashRakePolicyVersionInFlight: Promise<0 | 1 | 2 | 3 | null> | null = null;
 
 /** Serving runtime capability, never inferred from a merged client or database row. */
@@ -10,7 +11,7 @@ export async function readCashRakePolicyVersion(): Promise<0 | 1 | 2 | 3 | null>
     try {
       const response = await fetch(`${base}/health`, {
         cache: 'no-store',
-        signal: AbortSignal.timeout(5000),
+        signal: deadlineSignal(5000),
       });
       if (!response.ok) return null;
       const health = await response.json();
