@@ -42105,10 +42105,16 @@ export class HorseLogic {
             !hudFourBetUnproved &&
             !omahaPressureFourBetNeedsCoordinatedPremium &&
             !plo5SelfBlockedOrRainbowFourBetBlocked;
-          if ((v53PressureFourBetReady38 || acesHu38 === 'four_bet') && canRaise38) {
+          if (
+            (v53PressureFourBetReady38 || acesHu38 === 'four_bet') &&
+            gs.legalActions?.includes('raise') &&
+            gs.minRaiseTo != null &&
+            gs.maxRaiseTo != null &&
+            gs.maxRaiseTo >= gs.minRaiseTo
+          ) {
             const target53 = vi.isPotLimit
-              ? gs.maxRaiseTo!
-              : Math.min(gs.maxRaiseTo!, Math.max(gs.minRaiseTo!, gs.currentBet * 2.3));
+              ? gs.maxRaiseTo
+              : Math.min(gs.maxRaiseTo, Math.max(gs.minRaiseTo, gs.currentBet * 2.3));
             if (v53PressureFourBetReady38 && telemetryOn(opts)) noteFire('v53_pressure_four_bet');
             notePhase6Route('variant_fallback', 'variant_price');
             return decidedAt('p.price_pressure_four_bet', {
