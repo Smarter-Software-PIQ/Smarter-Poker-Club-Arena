@@ -30,7 +30,7 @@
  * the next look may wait while something is still landing. It follows from
  * what the last pass cost, so a quick device waits about a frame and a slow
  * one keeps most of its time for the player. The landing itself ends it. A pass
- * that cost more than LAYOUT_PASS_COSTLY_MS (a budget phone, never a desktop) is
+ * that cost more than LAYOUT_PASS_COSTLY_MS (a phone, not a desktop) is
  * followed by the same pause while anything on the table is still moving, even
  * if it finished: the table is placed again as soon as it is still. The
  * passes that would change nothing do not run at all (tablePicture.ts).
@@ -43,8 +43,11 @@ export const LAYOUT_PASS_QUIET_MS = 250;
 export const LAYOUT_PASS_HOLD_MS = 1000;
 /** After an unfinished pass, the next look may wait this many times its cost. */
 export const LAYOUT_PASS_PAUSE_RATIO = 4;
-/** A pass this long marks a device that cannot afford one per small event. */
-export const LAYOUT_PASS_COSTLY_MS = 100;
+/** A pass this long (two frames) marks a device that cannot afford one per small
+ *  event. It was 100 until 2027-01-02: once a pass cost a phone 60 to 90 ms, the
+ *  phone stopped counting as slow and ran eight passes an action instead of three,
+ *  so the time saved per pass was spent again. */
+export const LAYOUT_PASS_COSTLY_MS = 32;
 
 export interface LayoutPassBudget {
   /**

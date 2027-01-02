@@ -29,6 +29,7 @@ import {
   restingAvatarTop,
   restingAvatarBox,
   tableRenderScale,
+  withTableScale,
 } from '../components/table/avatarCrownBounds';
 import { createOpponentAvatarLayout } from '../components/table/opponentAvatarLayout';
 import {
@@ -3406,6 +3407,9 @@ export function useProtectedCardLayout(
       // hidden (`display: none` reports a 0x0 rect, which would otherwise poison
       // settled caches and opponent shifts until a full reload).
       if (isHiddenByDisplayNone()) return;
+      withTableScale(scaler, () => placeShown(...args));
+    };
+    const placeShown = (...args: Parameters<typeof placeBase>) => {
       const keepPaint = mobilePaint.current.key === mobilePaintKey(scaler, page as HTMLElement);
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
@@ -3583,6 +3587,10 @@ export function useProtectedCardLayout(
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
+        // A table behind another tab reads nothing at all: what asked for this
+        // pass is kept (mustPlace), and showing the table asks again, because
+        // its size goes from nothing to something.
+        if (isHiddenByDisplayNone()) return;
         const before = tablePicture(page);
         // A pass from this very picture already ran and changed nothing.
         if (!mustPlace && fixedPoint.known(before)) return;
@@ -3694,6 +3702,7 @@ export function useProtectedCardLayout(
     // SeatSlot reveals on its own animation clock, after the parent's commit.
     // React's child insertion/class change is the layout event to consume.
     const mutations = new MutationObserver((records) => {
+      if (isHiddenByDisplayNone()) return;
       // React can remove the chips a frame before the scheduled layout.
       // Compensate only the changed row before the browser paints it.
       for (const { target, type } of records) {

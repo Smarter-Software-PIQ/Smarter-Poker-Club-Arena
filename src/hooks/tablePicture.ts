@@ -29,13 +29,17 @@ const DECORATION =
 /** What a pass can read of the table. */
 export function tablePicture(page: Element): string {
   const parts: string[] = [`${innerWidth}x${innerHeight}@${devicePixelRatio}`];
+  // Every element of the table, twice a pass: no iterators, no number formatting.
   const note = (element: Element) => {
     const box = element.getBoundingClientRect();
     parts.push(
-      `${box.left.toFixed(2)},${box.top.toFixed(2)},${box.width.toFixed(2)},${box.height.toFixed(2)}`
+      `${Math.round(box.left * 100)},${Math.round(box.top * 100)},${Math.round(box.width * 100)},${Math.round(box.height * 100)}`
     );
-    for (const { name, value } of element.attributes)
+    const attributes = element.attributes;
+    for (let i = 0; i < attributes.length; i++) {
+      const { name, value } = attributes[i];
       if (name === 'class' || name === 'style' || name.startsWith('data-')) parts.push(name, value);
+    }
     if (element instanceof HTMLImageElement)
       parts.push(element.currentSrc || element.src, String(element.naturalWidth));
   };

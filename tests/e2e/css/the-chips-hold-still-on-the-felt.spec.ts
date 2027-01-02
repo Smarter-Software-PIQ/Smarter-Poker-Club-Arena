@@ -14,6 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { registerTableLayoutWorkCases } from '../support/tableLayoutWorkCases';
 
 const ORIGIN = 'https://smarter.poker/__chips_hold_still';
 const art = (name: string) => readFileSync(resolve('tests/e2e/fixtures/table-art', name));
@@ -243,3 +244,5 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const)
       call['p6 723'].at(-1),
     ]);
   });
+
+registerTableLayoutWorkCases(open, wagers);

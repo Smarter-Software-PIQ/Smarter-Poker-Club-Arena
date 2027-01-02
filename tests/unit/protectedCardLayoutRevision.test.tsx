@@ -101,3 +101,39 @@ it('observers wait for portrait metadata before committing marker allocation', (
   act(() => frames.shift()!(0));
   expect(layout.lock).toHaveBeenCalledTimes(1);
 });
+
+/* 2027-01-02: a table behind another tab still walked its whole felt twice for
+   every action dealt on it, on the phone that was playing another table. */
+it('a table behind another tab reads nothing, and is placed when it is shown', () => {
+  const frames: FrameRequestCallback[] = [];
+  let resized: () => void = () => undefined;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: (entries: unknown[]) => void) {
+        resized = () => callback([]);
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
+  const view = render(<Fixture revision="preflop" />);
+  expect(layout.prepare).toHaveBeenCalledTimes(1);
+  view.container.style.display = 'none';
+  const read = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+  view.rerender(<Fixture revision="flop" />);
+  act(() => frames.shift()!(0));
+  expect(read).not.toHaveBeenCalled();
+  expect(layout.prepare).toHaveBeenCalledTimes(1);
+  view.container.style.display = '';
+  // Showing it gives it a size again, and that asks for the pass it is owed.
+  act(() => resized());
+  act(() => frames.shift()!(0));
+  expect(layout.prepare).toHaveBeenCalledTimes(2);
+  read.mockRestore();
+});

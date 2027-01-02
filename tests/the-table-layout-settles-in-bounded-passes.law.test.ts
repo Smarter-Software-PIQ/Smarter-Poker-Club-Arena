@@ -95,6 +95,8 @@ describe('the table layout settles in a bounded number of passes', () => {
     budget.ran(5_000);
     budget.finished(5_000 + LAYOUT_PASS_COSTLY_MS);
     expect(budget.costly).toBe(false);
+    // Two frames: a faster pass must not buy a phone more of them (2027-01-02).
+    expect(LAYOUT_PASS_COSTLY_MS).toBeLessThanOrEqual(32);
     // It holds nothing by itself: whoever asks still runs at once.
     expect(budget.request(false, 1_900)).toBe(0);
     // The hook only waits while something it needs is still landing.
