@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from './supabase/client.js';
-import { clubHorseArrivals, fleetSeatsIn, freeForAClub } from './ClubHorseArrivals.js';
+import {
+  ClubHorseEvents,
+  clubHorseArrivals,
+  fleetSeatsIn,
+  freeForAClub,
+} from './ClubHorseArrivals.js';
 import { TournamentRecurringService } from './TournamentRecurringService.js';
 import { sliceMethod } from '../testHelpers/sourceWindow.js';
 
@@ -85,7 +90,81 @@ it('the floor asks last, never in a maintenance freeze, and wakes the table a Ho
   expect(block).toContain('this.notifyCashTableWoken(came.table_id, came.cluster_id)');
 });
 
-describe('a borrowed Horse is for cash tables: it is never offered an event of that club', () => {
+describe('asking for its events', () => {
+  const NOW = 1_000_000_000;
+  const answer = (value: unknown) => vi.spyOn(supabase, 'rpc').mockResolvedValue(value as never);
+  const nothing = { data: { joined: [], expected: [], left: [], refused: [] }, error: null };
+
+  it('offers whom the floor last found free, and asks with nobody when that is old, because the door also brings them home', async () => {
+    const rpc = answer(nothing);
+    const events = new ClubHorseEvents();
+    await events.beat(NOW);
+    expect(rpc).toHaveBeenLastCalledWith('fn_club_horses_arrive_at_events', { p_candidates: [] });
+    events.remember(['a', 'b'], NOW);
+    await events.beat(NOW + 10_000);
+    expect(rpc).toHaveBeenLastCalledWith('fn_club_horses_arrive_at_events', {
+      p_candidates: ['a', 'b'],
+    });
+    await events.beat(NOW + 6 * 60_000);
+    expect(rpc).toHaveBeenLastCalledWith('fn_club_horses_arrive_at_events', { p_candidates: [] });
+  });
+
+  it('never asks twice at once', async () => {
+    let done: (value: unknown) => void = () => undefined;
+    const rpc = vi
+      .spyOn(supabase, 'rpc')
+      .mockReturnValue(new Promise((resolve) => (done = resolve)) as never);
+    const events = new ClubHorseEvents();
+    const first = events.beat(NOW);
+    await events.beat(NOW + 10_000);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    done(nothing);
+    await first;
+    const next = answer(nothing);
+    await events.beat(NOW + 20_000);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it('a door that is not installed is quiet, and is tried again ten minutes later', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const rpc = answer({ data: null, error: { code: 'PGRST202', message: 'not found' } });
+    const events = new ClubHorseEvents();
+    await events.beat(NOW);
+    await events.beat(NOW + 9 * 60_000);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    await events.beat(NOW + 10 * 60_000);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(said).not.toHaveBeenCalled();
+  });
+
+  it('a refusal or a thrown call is said and never stops the next beat', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const events = new ClubHorseEvents();
+    answer({ data: null, error: { message: 'down' } });
+    await events.beat(NOW);
+    const rpc = vi.spyOn(supabase, 'rpc').mockRejectedValue(new Error('down') as never);
+    await events.beat(NOW + 10_000);
+    expect(said).toHaveBeenCalled();
+    await events.beat(NOW + 20_000);
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('the floor keeps its own beat for it: never in a freeze, never after it stops', () => {
+    const source = readFileSync('src/services/HorseFleetManager.ts', 'utf8');
+    const beat = source.slice(source.indexOf('this.clubEventsInterval = setInterval('));
+    const body = beat.slice(0, beat.indexOf('}, CLUB_EVENT_BEAT_MS);'));
+    expect(body).toContain(
+      'if (isMaintenanceFrozen() || !this.lifecycleIsCurrent(generation)) return;'
+    );
+    expect(body).toContain('this.trackLifecycleJob(');
+    expect(sliceMethod(source, '  stop(): Promise<void> ')).toContain(
+      'clearInterval(this.clubEventsInterval)'
+    );
+    expect(source).toContain('this.clubEvents.remember(free, dutyNowMs);');
+  });
+});
+
+describe('the fleet itself never enters a borrowed Horse in an event of that club', () => {
   const pool = async (host: Record<string, unknown> | null, unionId?: string) => {
     vi.spyOn(supabase, 'from').mockImplementation(((table: string) => {
       const b: Record<string, unknown> = {};
