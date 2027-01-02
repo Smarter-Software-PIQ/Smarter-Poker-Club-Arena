@@ -108,9 +108,11 @@ import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { relayTournamentEvent } from '../services/tournamentEventBridge';
 import { useTournamentRegistration } from '../hooks/useTournamentRegistration';
 import { useEntryFreeze } from '../hooks/useEntryFreeze';
-import { gameInviteText, shareLink, tournamentShareUrl } from '../lib/share';
+import {
+  usePrivateGameInviteLauncher,
+  type PrivateInviteRow,
+} from '../hooks/usePrivateGameInviteLauncher';
 import { useTournamentSenderInviteCode } from '../hooks/useSenderInviteCode';
-import { ShareLinkFallback } from '../components/common/ShareLinkFallback';
 import { InviteLinkIcon } from '../components/table/TableMenuIcons';
 import { uuid } from '../utils/uuid';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
@@ -238,11 +240,6 @@ export default function TournamentPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isRegistered, setIsRegistered] = useState(false);
-  const [inviteFallbackUrl, setInviteFallbackUrl] = useState('');
-
-  useEffect(() => {
-    setInviteFallbackUrl('');
-  }, [selectedTournament?.id]);
 
   /* The invite link carries the sender's club code (2026-11-22), read when a
      tournament is selected so the tap goes straight to the share sheet. */
@@ -254,20 +251,22 @@ export default function TournamentPage() {
     },
     user?.id
   );
-  const handleInviteSelectedTournament = useCallback(async () => {
+  const gameInvite = usePrivateGameInviteLauncher();
+  const handleInviteSelectedTournament = () => {
     if (!selectedTournament?.id) return;
-    const url = tournamentShareUrl(selectedTournament.id, { inviteCode: selectedInviteCode });
-    setInviteFallbackUrl('');
-    const outcome = await shareLink({
+    const row = selectedTournament as unknown as PrivateInviteRow;
+    void gameInvite.invite({
+      target: {
+        kind: 'tournament',
+        id: selectedTournament.id,
+        inviteCode: selectedInviteCode,
+      },
+      name: mttTitle(selectedTournament, selectedTournament.name || 'Tournament'),
       source: 'TournamentPage.inviteToGame',
-      title: mttTitle(selectedTournament, selectedTournament.name || 'Tournament'),
-      text: gameInviteText(mttTitle(selectedTournament, selectedTournament.name)),
-      url,
+      clubId: selectedTournament.club_id,
+      row: { ...row, alreadySeated: isRegistered, inviteCode: selectedInviteCode },
     });
-    if (outcome === 'copied') toast.success('Game Invite Link Copied');
-    else if (outcome === 'shared') toast.success('Game Invite Link Shared');
-    else if (outcome === 'failed') setInviteFallbackUrl(url);
-  }, [selectedTournament?.id, selectedTournament?.name, toast, selectedInviteCode]);
+  };
   const membershipRevision = useRef(0);
   const [isOwner, setIsOwner] = useState(false);
   const [isInUnion, setIsInUnion] = useState(false);
@@ -2029,15 +2028,13 @@ export default function TournamentPage() {
                   type="button"
                   className="tourn-invite-btn"
                   data-testid="club-tournaments-invite-btn"
-                  onClick={() => void handleInviteSelectedTournament()}
+                  onClick={handleInviteSelectedTournament}
                 >
                   <InviteLinkIcon />
                   <span>Invite To Game</span>
                 </button>
               </div>
-              {inviteFallbackUrl && (
-                <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
-              )}
+              {gameInvite.element}
             </div>
           )}
 

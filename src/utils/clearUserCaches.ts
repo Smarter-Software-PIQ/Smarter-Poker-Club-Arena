@@ -45,6 +45,8 @@ import { WALLET_CACHE_PREFIX, clearWalletMemoryCache } from '../lib/walletCache'
 import { CLUB_UUID_MAP_KEY, clearClubUUIDCache } from './clubIdResolver';
 import { STATS_CACHE_PREFIX, clearStatsRangeMemo } from '../lib/statsCache';
 import { CLUB_WORKSPACE_CACHE_KEY } from '../lib/clubWorkspaceCache';
+/** Same prefix as microTasksFeedCache. Kept here so sign-out does not pull that module into first paint. */
+export const MICRO_TASKS_FEED_CACHE_PREFIX = 'sp_mt_feed_';
 /** Written by ClubHomePage; imported there so writer and purger cannot drift. */
 export const CLUB_HOME_CACHE_PREFIX = 'club_home_cache_';
 /**
@@ -132,6 +134,7 @@ const USER_SCOPED_PREFIXES: string[] = [
   'referral_', // per-club referral attribution
   STATS_CACHE_PREFIX, // PlayerStatsPage SWR payload: lifetime profit, sessions, hands
   'ca-notif-cache:', // NotificationsPage account-scoped notification feed cache
+  MICRO_TASKS_FEED_CACHE_PREFIX, // last screened Micro Tasks feed, per player
   // CASHIER_RECOVERY_PREFIX, CASHIER_REQUEST_RECOVERY_PREFIX and
   // UNION_WALLET_RECOVERY_PREFIX are deliberately absent: see
   // UNRESOLVED_MONEY_JOURNAL_PREFIXES above. A sign-out must not forget an op id
@@ -211,6 +214,10 @@ export function clearUserCaches(): void {
   } catch {
     /* never let a cache purge break sign-out */
   }
+  // Memory purge is lazy: the cache module must not enter the entry chunk.
+  void import('../lib/microTasksFeedCache')
+    .then(({ clearMicroTasksFeedCache }) => clearMicroTasksFeedCache())
+    .catch(() => undefined);
   let local = 0;
   let session = 0;
   try {

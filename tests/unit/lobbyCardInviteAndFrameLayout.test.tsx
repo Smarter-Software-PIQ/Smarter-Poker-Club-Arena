@@ -3,7 +3,7 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import LobbyTable from '../../src/components/lobby/LobbyTable';
 import {
@@ -141,13 +141,17 @@ describe('Lobby card Invite placement & layout contracts (SNG, Spin, MTT, Cash)'
       }
     }
 
-    // Clicking the plaque Invite shares the canonical /t/:id URL without opening the row,
+    // The plaque Invite leads to the canonical /t/:id URL without opening the row,
     // carrying the sender's club code (2026-11-22,
     // tests/a-tournament-link-carries-the-club.law.test.ts).
     const compactPlaqueBtn = document.querySelector(
       '.compact-lobby tr[data-game-heading="sng-hu-2"] .lt-tournament-heading__guarantee [data-testid="lobby-invite-btn"]'
     ) as HTMLElement;
     fireEvent.click(compactPlaqueBtn);
+    // It opens the one invite popup; the link is shared from there.
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^(Share|Copy) Link$/, hidden: true })
+    );
 
     await waitFor(() => {
       expect(shareMock.shareLink).toHaveBeenCalledTimes(1);

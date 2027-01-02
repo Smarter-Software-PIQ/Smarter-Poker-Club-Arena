@@ -221,6 +221,19 @@ async function shareLinkOnce(input: ShareLinkInput): Promise<ShareOutcome> {
   return (await copyTextOnce(clip, source)) ? 'copied' : 'failed';
 }
 
+/**
+ * THE TAP ALWAYS GETS AN ANSWER (2027-01-01). Twenty eight of forty three
+ * lobby shares in two weeks ended with the sheet closed, and every surface said
+ * nothing about it. One sentence per outcome, for every surface.
+ */
+export function shareOutcomeLine(outcome: ShareOutcome, what = 'Game Invite Link'): string {
+  if (outcome === 'copied') return `${what} Copied. Paste It Anywhere To Send It.`;
+  if (outcome === 'shared') return `${what} Shared.`;
+  if (outcome === 'saved') return 'Picture Saved.';
+  if (outcome === 'cancelled') return 'Nothing Was Shared.';
+  return 'Could Not Open Sharing Here. Copy The Link Below.';
+}
+
 export interface ShareFileInput extends Omit<ShareLinkInput, 'url'> {
   blob: Blob;
   filename: string;
@@ -463,6 +476,18 @@ export function lobbyEntryInviteTarget(
     kind: 'tournament',
     id: entry.id,
     ...(inviteCode ? { inviteCode } : {}),
+  };
+}
+
+/** The same game, as the in-app invite names it to the server. */
+export function inviteGameOf(target: GameInviteTarget) {
+  if (target.kind === 'lightning') return { kind: 'lightning' as const, clusterId: target.id };
+  if (target.kind === 'tournament') return { kind: 'tournament' as const, tournamentId: target.id };
+  return {
+    kind: target.inviteToken ? ('tournament' as const) : ('cash' as const),
+    tableId: target.id,
+    clusterId: target.clusterId ?? null,
+    inviteToken: target.inviteToken ?? null,
   };
 }
 

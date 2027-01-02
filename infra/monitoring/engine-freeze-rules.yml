@@ -481,6 +481,8 @@ groups:
           component: engine
         annotations:
           summary: 'The engine restarted with no maintenance break running'
+          # What the owner's headline counts (fn_ca_a_real_alert_reaches_the_owner).
+          restarts: '{{ $value }}'
           description: |
             Production restarted outside the announced :55 break, so in-flight
             hands were voided and every player was dropped without warning.

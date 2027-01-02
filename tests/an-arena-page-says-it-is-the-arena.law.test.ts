@@ -29,6 +29,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PUBLIC_PATHS, resolveSeo } from '../src/lib/seo';
 
 const ROOT = join(__dirname, '..');
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
@@ -42,13 +43,7 @@ const TITLE_BUDGET = 60;
 const renderedLength = (text: string) => text.length + 4 * (text.split('&').length - 1);
 
 function publicTitles(): Array<{ route: string; title: string }> {
-  const src = read('src/lib/seo.ts');
-  const block = src.slice(src.indexOf('const PUBLIC_ROUTES'), src.indexOf('const PRIVATE_DEFAULT'));
-  const out: Array<{ route: string; title: string }> = [];
-  const re = /'(\/[^']*)':\s*\{\s*\n\s*title:\s*'([^']+)'/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(block))) out.push({ route: m[1], title: m[2] });
-  return out;
+  return PUBLIC_PATHS.map((route) => ({ route, title: resolveSeo(route).title }));
 }
 
 describe('an arena page says it is the arena', () => {

@@ -69,6 +69,9 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               # 20270101163046 adds the empty club nudge to the same audience list, whole. A
               # message stays the recipient's own, so delivery here is unchanged.
               "20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql",
+              # 20270101213734 adds three bell titles to the operational alert list. A
+              # message has another type, so delivery here is unchanged.
+              "20270101213734_a_restart_is_named_for_what_happened.sql",
               # 20270101231015 corrects the stored address of a club, in the fallback and in the
               # trigger that runs before every notice. A message carries its own address, unchanged.
               "20270101231015_a_stored_club_address_opens_the_club.sql"]
@@ -464,6 +467,8 @@ try:
             # Later migrations taught the guard about notices and club joins, which this
             # chain does not install: put production's own body in front of its successor.
             q((ROOT / "tests/unit/fixtures/notification-guard-installed-20261231.sql").read_text())
+        if successor.startswith("20270101213734_"):
+            q((FIX / "restart-title.sql").read_text())
         if successor.startswith("20270101163046_"):
             q((FIX / "empty-club.sql").read_text())
             # It pins the rule that closes an empty club and the run that applies it.

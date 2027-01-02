@@ -718,6 +718,7 @@ function main() {
   }
 
   const dashViolations = [];
+  const recordingManifest = loadManifest();
   const heavyProbeViolations = [];
   const cronJobDmlViolations = [];
   const procedureSearchPathViolations = [];
@@ -731,7 +732,9 @@ function main() {
     const sql = readFileSync(abs, 'utf8');
     migrations.push({ file: rel, sql });
     const bad = findBannedDashLines(sql);
-    if (bad.length) dashViolations.push({ file: rel, hits: bad });
+    // A verified recording is the bytes production already ran: one changed character is a false record.
+    if (bad.length && classifyMigration(rel, { manifest: recordingManifest }).state !== 'recorded')
+      dashViolations.push({ file: rel, hits: bad });
     const heavy = findHeavyProbeViolations(sql);
     if (heavy.length) heavyProbeViolations.push({ file: rel, fns: heavy });
     const cronDml = findCronJobDirectDmlViolations(sql);
@@ -836,7 +839,6 @@ function main() {
   // A verified byte-exact recording (scripts/ci/recording-only.mjs) records SQL
   // production already ran; apply-recorded-migration.mjs never sends it, so the
   // install budget is not a question this branch can still answer for it.
-  const recordingManifest = loadManifest();
   const budget = installBudgetRefusals(
     migrations.filter(
       ({ file }) => classifyMigration(file, { manifest: recordingManifest }).state !== 'recorded'

@@ -11,11 +11,12 @@ import { arenaDisplayText } from './arenaDisplay/text';
  * defaults for the landing page; `applySeo` rewrites title, description,
  * canonical, robots and JSON-LD as the router moves, so:
  *
- *   - the public surfaces (landing, help centre, legal documents) are
- *     indexable with their own title, description, canonical and schema;
- *   - every signed-in surface (lobby data, cashier, wallet, tables, club
- *     dashboards, messages...) is `noindex` and carries no canonical, so a
- *     crawler that renders the app never files a player's private page.
+ *   - the public surfaces (landing, help centre, legal documents, and every
+ *     tool page a signed-out visitor can read) are indexable with their own
+ *     title, description, canonical and schema;
+ *   - every private surface (wallet, tables, club dashboards, messages,
+ *     admin) is `noindex` and carries no canonical, so a crawler that renders
+ *     the app never files a player's private page.
  *
  * Googlebot renders JavaScript and honours robots meta set at render time as
  * long as the raw HTML does not already say noindex. Bing and the AI crawlers
@@ -24,7 +25,38 @@ import { arenaDisplayText } from './arenaDisplay/text';
  * Only DOM is touched here. No dependency, no context, no React import.
  */
 import { WEB_APP_URL, WEB_ORIGIN } from './appBase';
-import { FAQ_ITEMS } from '../pages/helpContent';
+
+export const DISCOVERABLE_APP_PATHS: readonly string[] = [
+  '/features',
+  '/play',
+  '/tournaments',
+  '/leaderboard',
+  '/hand-history',
+  '/stats',
+  '/vip',
+  '/rewards',
+  '/cashier',
+  '/search',
+  '/clubs-list',
+  '/community',
+  '/smarter-hud',
+  '/achievements',
+  '/challenges',
+  '/promotions',
+  '/rakeback',
+  '/bonuses',
+  '/bankroll-challenge',
+];
+
+export function isDiscoverableAppPath(path: string): boolean {
+  return DISCOVERABLE_APP_PATHS.includes(path);
+}
+
+export interface DiscoverSeoMeta {
+  title: string;
+  description: string;
+  heading: string;
+}
 
 export const SITE_NAME = 'Smarter.Poker';
 /**
@@ -107,23 +139,6 @@ function breadcrumbs(items: Array<{ name: string; path: string }>): JsonLd {
 
 const ARENA_CRUMB = { name: 'Poker Arena', path: '/' };
 
-/**
- * Google's FAQPage rich result for the Help Center, built from the same
- * FAQ_ITEMS the page (and its prerender) renders, so the schema can never
- * say something the page does not. Answers are plain text already.
- */
-function helpFaqPage(): JsonLd {
-  return {
-    '@type': 'FAQPage',
-    '@id': `${canonicalUrl('/help')}#faq`,
-    mainEntity: FAQ_ITEMS.map((item) => ({
-      '@type': 'Question',
-      name: item.question,
-      acceptedAnswer: { '@type': 'Answer', text: item.answer },
-    })),
-  };
-}
-
 /*
  * AEO phase 3 (2026-09-18): these five titles were the bare document name,
  * so with " | Smarter.Poker" appended they read exactly like the World Hub's
@@ -151,7 +166,7 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
       'Answers To The Most Common Poker Arena Questions: Accounts, Joining And Running Clubs, Cash Games And Tournaments, Rewards, Fair Gaming And Player Safety.',
     canonicalPath: '/help',
     image: `${SHARE_CARD_URL}?page=help`,
-    jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }]), helpFaqPage()],
+    jsonLd: [breadcrumbs([ARENA_CRUMB, { name: 'Help Center', path: '/help' }])],
   },
   '/legal': {
     title: 'Poker Arena Legal Center',
@@ -225,6 +240,26 @@ const PUBLIC_ROUTES: Record<string, Omit<SeoEntry, 'index'>> = {
   },
 };
 
+/** Fill unique titles after the slim meta table loads. First paint keeps only the path list. */
+export function registerDiscoverSeo(meta: Record<string, DiscoverSeoMeta>): void {
+  for (const path of DISCOVERABLE_APP_PATHS) {
+    const page = meta[path];
+    if (!page) continue;
+    PUBLIC_ROUTES[path] = {
+      title: page.title,
+      description: page.description,
+      canonicalPath: path,
+      // World Hub's 'promotions' card is the legal rules page, so the offers page has its own key.
+      image: `${SHARE_CARD_URL}?page=${path === '/promotions' ? 'club-promotions' : path.slice(1)}`,
+      jsonLd: [
+        ORGANIZATION,
+        POKER_ARENA_APP,
+        breadcrumbs([ARENA_CRUMB, { name: page.heading, path }]),
+      ],
+    };
+  }
+}
+
 const PRIVATE_DEFAULT: SeoEntry = {
   title: 'Poker Arena',
   description: PUBLIC_ROUTES['/'].description,
@@ -233,7 +268,10 @@ const PRIVATE_DEFAULT: SeoEntry = {
 };
 
 /** In-app paths the sitemap and the landing page link to. */
-export const PUBLIC_PATHS: readonly string[] = Object.keys(PUBLIC_ROUTES);
+export const PUBLIC_PATHS: readonly string[] = [
+  ...Object.keys(PUBLIC_ROUTES),
+  ...DISCOVERABLE_APP_PATHS,
+];
 
 /** Canonical absolute URL for an in-app path, with no trailing slash. */
 export function canonicalUrl(inAppPath: string): string {
@@ -313,8 +351,22 @@ export function resolveSeo(pathname: string, search = ''): SeoEntry {
     KINGS_IDENTIFIERS.has(identifier.toLowerCase())
   )
     return kingsSeo(false, false);
-  const entry = PUBLIC_ROUTES[normalisePath(pathname)];
-  return entry ? { ...entry, index: true } : PRIVATE_DEFAULT;
+  const entry = PUBLIC_ROUTES[path];
+  if (entry) return { ...entry, index: true };
+  if (isDiscoverableAppPath(path)) {
+    return {
+      title: 'Poker Arena',
+      description: PUBLIC_ROUTES['/'].description,
+      canonicalPath: path,
+      index: true,
+      jsonLd: [
+        ORGANIZATION,
+        POKER_ARENA_APP,
+        breadcrumbs([ARENA_CRUMB, { name: 'Poker Arena', path }]),
+      ],
+    };
+  }
+  return PRIVATE_DEFAULT;
 }
 
 // ─── DOM ────────────────────────────────────────────────────────────────────

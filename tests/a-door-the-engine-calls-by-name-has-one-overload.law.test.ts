@@ -96,7 +96,12 @@ function inputTypes(args: string): string[] {
     .filter((a) => !/^out\s/i.test(a))
     .map((a) => a.replace(/^(in|inout|variadic)\s+/i, ''))
     .map((a) => {
-      const words = a.toLowerCase().replace(/\s+/g, ' ').split(' ');
+      // public.rake_records and rake_records are one type.
+      const words = a
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .replace(/\bpublic\./g, '')
+        .split(' ');
       // "p_user_id uuid" -> uuid; a bare type ("uuid", "timestamp with time zone") stays.
       const typeWords =
         words.length > 1 && !MULTIWORD_TYPE_START.has(words[0]) ? words.slice(1) : words;
@@ -451,7 +456,7 @@ describe('a door the engine calls by name has one overload', () => {
       .filter((args) => /p_ownership_token/.test(args));
     expect(v3.length, 'no migration here replaces the v3 thaw door').toBeGreaterThan(0);
     for (const args of v3) {
-      expect(args).toMatch(/p_announced_at timestamp with time zone,/);
+      expect(args).toMatch(/p_announced_at (?:timestamptz|timestamp with time zone),/);
       expect(args).toMatch(/p_ownership_token uuid,/);
       expect(args).not.toMatch(/p_announced_at[^,]*default/i);
       expect(args).not.toMatch(/p_ownership_token[^,]*default/i);

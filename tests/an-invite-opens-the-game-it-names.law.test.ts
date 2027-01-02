@@ -150,7 +150,7 @@ describe('an invite sent from a table names the game, not the chair', () => {
   it('the table page sends the link and the friend invite through that one decision', () => {
     const page = read('src/pages/TablePage.tsx');
     expect(page).toContain('const currentInviteTarget = useCallback(');
-    expect(page).toContain('const target = currentInviteTarget();');
+    expect(page).toContain('gameInviteUrl(currentInviteTarget())');
     expect(page).toContain("currentInviteTarget().kind === 'tournament'");
     // The retired rule: a pre-start seat-first table shared as its table id.
     expect(page).not.toContain('!isSeatFirstOpen;');

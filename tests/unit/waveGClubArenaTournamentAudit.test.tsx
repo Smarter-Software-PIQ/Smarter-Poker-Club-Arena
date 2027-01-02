@@ -456,8 +456,13 @@ describe('BlindsTab and TournamentHUD BBA & zero-NaN hardening', () => {
 
     const { container } = render(<TournamentHUD tournamentId="hud-bba" />);
     await act(async () => {});
+    // The ante is printed in the bar's pop-up since 2027-01-01.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Show Payouts$/ }));
+      await import('../../src/components/tournament/TournamentLadderSheet');
+    });
 
-    expect(container.textContent).toContain('BBA 200');
+    expect(container.querySelector('.tournament-ladder__notice')?.textContent).toContain('BBA 200');
     expect(container.textContent).not.toContain('NaN');
   });
 });

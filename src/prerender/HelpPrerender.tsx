@@ -54,6 +54,25 @@ export default function HelpPrerender() {
 
       <section
         className={`${styles.knowledge} arena-case arena-ops-case`}
+        aria-labelledby="help-answer"
+      >
+        <h2 id="help-answer" className="arena-section-title">
+          What This Help Center Answers
+        </h2>
+        <p>
+          The Poker Arena Help Center Answers Account, Club, Play, Rewards And Safety Questions
+          Without Requiring A Signed In Session. Every Answer Below Is The Same Text The Live Help
+          Center Prints.
+        </p>
+        <ul>
+          <li>Account Controls Live In Settings After Sign In</li>
+          <li>Club Tools Match The Confirmed Club Role</li>
+          <li>Fair Gaming Rules Are Public In The Legal Center</li>
+        </ul>
+      </section>
+
+      <section
+        className={`${styles.knowledge} arena-case arena-ops-case`}
         aria-labelledby="faq-title"
       >
         <div className={styles.knowledgeHeader}>
