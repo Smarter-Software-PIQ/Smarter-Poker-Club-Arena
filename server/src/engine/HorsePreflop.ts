@@ -47,6 +47,7 @@ import { holdemPreflopScore, omahaPreflopPercentile } from './HorseEval.js';
 import {
   classifyHoldemEpLimpCandidate,
   holdemClass,
+  isNineMaxEpBlockedCashOpenClass,
   v85DepthWeight,
   type HoldemEpLimpKind,
 } from './HorseGtoOpeningRanges.js';
@@ -1514,6 +1515,357 @@ export const COMMITTED_ALL_IN_PRICE_BAR = 0.18;
 /** The hand strength that bar asks for (the top half of hands). */
 export const COMMITTED_ALL_IN_MIN_STRENGTH = 0.5;
 
+const W10_RANK_VAL: Readonly<Record<string, number>> = {
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  T: 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+  A: 14,
+};
+
+const W10_NEVER_FOLD_VS_STANDARD_OPEN = new Set<string>([
+  'AA',
+  'KK',
+  'QQ',
+  'JJ',
+  'TT',
+  'AKs',
+  'AKo',
+  'AQs',
+]);
+
+const W10_ANTE_TOURNEY_VALUE_3BET_ANY_SEAT = new Set<string>([
+  'AA',
+  'KK',
+  'QQ',
+  'JJ',
+  'TT',
+  'AKs',
+  'AKo',
+  'AQs',
+]);
+
+const W10_ANTE_TOURNEY_VALUE_3BET_VS_NON_EARLY = new Set<string>(['AQo', 'KQs']);
+
+const W10_COMMIT_ZONE_TRUE_VALUE_3BET = new Set<string>([
+  'AA',
+  'KK',
+  'QQ',
+  'JJ',
+  'TT',
+  'AKs',
+  'AKo',
+  'AQs',
+]);
+
+const W10_COMMIT_ZONE_WIDE_VALUE_3BET = new Set<string>(['99', 'AJs', 'AQo', 'KQs']);
+
+function isW10CommitZoneValue3BetHand(cls: string | null, pairwiseBf: number): boolean {
+  if (!cls) return false;
+  if (W10_COMMIT_ZONE_TRUE_VALUE_3BET.has(cls)) return true;
+  return pairwiseBf < 1.28 && W10_COMMIT_ZONE_WIDE_VALUE_3BET.has(cls);
+}
+
+const W10_COLD_3BET_OOP_CONTINUE = new Set<string>(['AA', 'KK', 'QQ', 'AKs', 'AKo']);
+
+const W10_SMALL_PAIR_SET_MINE = new Set<string>(['22', '33', '44', '55', '66', '77']);
+
+function isW10DominatedOffsuitBelowAjoKqo(cls: string): boolean {
+  if (cls.length !== 3 || cls[2] !== 'o') return false;
+  return cls !== 'AKo' && cls !== 'AQo' && cls !== 'AJo' && cls !== 'KQo';
+}
+
+function isW10RakedCashOopThreeBetFoldSuited(cls: string): boolean {
+  if (cls.length !== 3 || cls[2] !== 's') return false;
+  const hi = W10_RANK_VAL[cls[0]] ?? 0;
+  const lo = W10_RANK_VAL[cls[1]] ?? 0;
+  if (hi === 14) return lo <= 9; // A2s..A9s
+  if (hi === 13) return lo <= 10; // K2s..KTs
+  if (hi === 12) return lo <= 11; // Q2s..QJs
+  if (hi === 11) return lo <= 10; // J2s..JTs
+  return false;
+}
+
+function isW10ShortHandedMinOpen10To15BbClass(
+  cls: string | null,
+  position: PreflopPosition,
+  isButton: boolean
+): boolean {
+  if (!cls) return false;
+  if (cls.length === 2) return true; // 22+
+  const hi = W10_RANK_VAL[cls[0]] ?? 0;
+  const lo = W10_RANK_VAL[cls[1]] ?? 0;
+  const suited = cls[2] === 's';
+  const isSb = position === 'sb';
+  const isBtn = isButton || position === 'late';
+  if (!isSb && !isBtn) return false;
+  if (suited) {
+    if (hi >= 12) return true; // A2s+, K2s+, Q2s+
+    if (hi === 11) return lo >= (isSb ? 3 : 4); // J3s+/J4s+
+    if (hi === 10) return lo >= 5; // T5s+
+    if (hi === 9) return lo >= 5; // 95s+
+    if (hi === 8) return lo >= 5; // 85s+
+    if (hi === 7) return lo >= 4; // 74s+
+    if (hi === 6) return lo >= 4; // 64s+
+    if (hi === 5) return lo >= 3; // 53s+
+    return hi === 4 && lo === 3; // 43s
+  }
+  if (hi === 14) return true; // A2o+
+  if (hi === 13) return lo >= (isSb ? 5 : 7); // K5o+ SB, K7o+ BTN
+  if (hi === 12) return lo >= 8; // Q8o+
+  if (hi === 11) return lo >= 8; // J8o+
+  if (hi === 10) return lo >= 8; // T8o+
+  if (hi === 9) return lo >= 7; // 97o+
+  return hi === 8 && lo === 7; // 87o
+}
+
+function isW10AnteBbTrashVsEpMpSizedOpen(cls: string | null): boolean {
+  if (!cls || cls.length !== 3 || cls[2] !== 'o') return false;
+  const hi = W10_RANK_VAL[cls[0]] ?? 0;
+  const lo = W10_RANK_VAL[cls[1]] ?? 0;
+  if (hi === 14) return lo <= 7 && lo !== 5; // A2o-A4o, A6o-A7o
+  if (hi === 13) return lo <= 8; // K2o-K8o
+  if (hi === 12) return lo <= 8; // Q2o-Q8o
+  if (hi === 11) return lo <= 8; // J2o-J8o
+  if (hi === 10) return lo <= 7; // T2o-T7o
+  return hi - lo >= 2 || hi <= 8;
+}
+
+function estimateW10HoldemEqAndRealizVsOpen(
+  cls: string | null,
+  raiserPosition: PreflopPosition | null,
+  tableSize: number
+): { eq: number; realiz: number } | null {
+  if (!cls) return null;
+  const wideShift =
+    tableSize <= 2 || raiserPosition === 'sb'
+      ? 0.04
+      : raiserPosition === 'late'
+        ? 0.02
+        : raiserPosition === 'early'
+          ? -0.03
+          : 0;
+  if (cls.length === 2) {
+    const r = W10_RANK_VAL[cls[0]] ?? 2;
+    const eq = Math.min(0.85, 0.49 + (r - 2) * 0.027 + wideShift * 0.6);
+    const realiz = r >= 6 ? 0.85 : 0.8;
+    return { eq, realiz };
+  }
+  const hi = W10_RANK_VAL[cls[0]] ?? 0;
+  const lo = W10_RANK_VAL[cls[1]] ?? 0;
+  const suited = cls[2] === 's';
+  const gap = hi - lo;
+  let baseEq = 0.32 + (hi - 2) * 0.014 + (lo - 2) * 0.011 + (suited ? 0.035 : 0);
+  if (gap === 1) baseEq += 0.02;
+  else if (gap === 2) baseEq += 0.01;
+  else if (gap >= 4) baseEq -= 0.015;
+  const eq = Math.max(0.24, Math.min(0.7, baseEq + wideShift));
+  let realiz = 0.62;
+  if (suited) {
+    if (hi >= 10 && lo >= 10) realiz = 0.88;
+    else if (gap <= 2 && lo >= 4) realiz = 0.85;
+    else if (hi === 14) realiz = 0.83;
+    else if (hi >= 12 && lo >= 7) realiz = 0.8;
+    else realiz = 0.74;
+  } else {
+    if (hi >= 11 && lo >= 10) realiz = 0.78;
+    else if (hi === 14 && lo >= 9) realiz = 0.76;
+    else if (gap === 1 && lo >= 7) realiz = 0.72;
+    else if (hi === 14) realiz = 0.68;
+    else realiz = 0.6;
+  }
+  return { eq, realiz };
+}
+
+function shouldW10TournamentBbPeelShortOpen(args: {
+  cls: string | null;
+  position: PreflopPosition;
+  raises: number;
+  raiserIsAllIn: boolean;
+  callers: number;
+  effDepth: number;
+  remainingBehindBB: number;
+  openUnits: number;
+  anteInPlay: boolean;
+  guardOdds: number;
+  pairwiseBf: number;
+  raiserPosition: PreflopPosition | null;
+  tableSize: number;
+  satelliteLocked: boolean;
+}): boolean {
+  if (args.satelliteLocked) return false;
+  if (args.position !== 'bb' || args.raises !== 1 || args.raiserIsAllIn || args.callers > 1) {
+    return false;
+  }
+  if (args.effDepth < 7 || args.effDepth > 21 || args.remainingBehindBB < 4.5) return false;
+  const maxOpenUnits = args.anteInPlay ? 3.0 : 2.5;
+  if (args.openUnits > maxOpenUnits + 1e-6) return false;
+  const est = estimateW10HoldemEqAndRealizVsOpen(args.cls, args.raiserPosition, args.tableSize);
+  if (!est) return false;
+  const bfAdj = Math.min(1.35, 1 + Math.max(0, args.pairwiseBf - 1) * 0.55);
+  return est.eq * est.realiz >= args.guardOdds * bfAdj;
+}
+
+const W10_EQ_VS_FOUR_BET: Readonly<Record<string, number>> = {
+  AA: 0.83,
+  KK: 0.73,
+  QQ: 0.61,
+  JJ: 0.51,
+  TT: 0.44,
+  '99': 0.39,
+  '88': 0.36,
+  '77': 0.34,
+  AKs: 0.54,
+  AKo: 0.51,
+  AQs: 0.44,
+  AQo: 0.4,
+  AJs: 0.39,
+  ATs: 0.36,
+  KQs: 0.38,
+  KJs: 0.35,
+  QJs: 0.35,
+  QTs: 0.33,
+  JTs: 0.35,
+};
+
+function estimateW10HoldemEqVsReraise(
+  cls: string | null,
+  raises: number,
+  tightReRaiser: boolean,
+  wideReRaiser: boolean
+): number {
+  if (!cls) return 0;
+  let base = W10_EQ_VS_FOUR_BET[cls];
+  if (base === undefined) {
+    if (cls.length === 2) {
+      const r = W10_RANK_VAL[cls[0]] ?? 2;
+      base = 0.31 + (r - 2) * 0.008;
+    } else {
+      const hi = W10_RANK_VAL[cls[0]] ?? 2;
+      const lo = W10_RANK_VAL[cls[1]] ?? 2;
+      const suited = cls[2] === 's';
+      const gap = hi - lo;
+      base =
+        0.24 +
+        (hi - 2) * 0.008 +
+        (lo - 2) * 0.005 +
+        (suited ? 0.03 : 0) +
+        (gap <= 2 && lo >= 5 ? 0.02 : 0);
+    }
+  }
+  const threeBetBonus = raises === 2 ? 0.04 : 0;
+  const readShift = tightReRaiser ? -0.04 : wideReRaiser ? 0.03 : 0;
+  return Math.max(0.18, Math.min(0.86, base + threeBetBonus + readShift));
+}
+
+function shouldW10HoldemDefendFourBetOrCommit(args: {
+  cls: string | null;
+  raises: number;
+  inPosition: boolean;
+  tournamentMode: boolean;
+  effDepth: number;
+  heroInvestedChips: number;
+  heroRemainingChips: number;
+  toCallChips: number;
+  bigBlind: number;
+  guardOdds: number;
+  closedAllInCall: boolean;
+  raiserIsAllIn: boolean;
+  heroReRaisedPreflop: boolean;
+  pairwiseBf: number;
+  tightReRaiser: boolean;
+  wideReRaiser: boolean;
+  coldFourBetBlocked: boolean;
+  satelliteLocked: boolean;
+}): boolean {
+  if (!args.cls || args.satelliteLocked || args.coldFourBetBlocked) return false;
+  if (args.toCallChips <= 0) return false;
+  const bb = args.bigBlind > 0 ? args.bigBlind : 1;
+  const heroTotal = args.heroRemainingChips + args.heroInvestedChips;
+  const effStartChips = Math.max(bb, Math.min(heroTotal, args.effDepth * bb));
+  const effInvestedShare = args.heroInvestedChips / effStartChips;
+  const closesAllIn =
+    args.closedAllInCall ||
+    args.raiserIsAllIn ||
+    args.toCallChips >= args.heroRemainingChips * 0.99;
+  const bf = args.tournamentMode ? Math.max(1, Math.min(1.6, args.pairwiseBf)) : 1;
+  const eq = estimateW10HoldemEqVsReraise(
+    args.cls,
+    args.raises,
+    args.tightReRaiser,
+    args.wideReRaiser
+  );
+
+  // 1. Committed (18-45bb effective start depth, >= 28% of effective stack already invested):
+  if (
+    args.raises >= 2 &&
+    args.effDepth >= 18 &&
+    args.effDepth <= 45 &&
+    effInvestedShare >= 0.28 - 1e-6
+  ) {
+    const realiz = closesAllIn ? 1 : args.inPosition ? 0.96 : 0.91;
+    const reqEq = (args.guardOdds * (1 + (bf - 1) * 0.65)) / realiz;
+    if (eq >= reqEq) return true;
+  }
+
+  // 2. 3-bettor facing a 4-bet (raises === 3, not a cold 4-bet call):
+  const heroMadeThreeBet = args.heroReRaisedPreflop || args.heroInvestedChips > 3.5 * bb;
+  if (args.raises !== 3 || !heroMadeThreeBet) return false;
+
+  // 2a. Closed 4-bet all-in jam up to 60bb effective:
+  if (args.closedAllInCall && args.effDepth <= 60) {
+    const reqEq = args.guardOdds * (args.tournamentMode ? Math.min(1.5, bf) : 1);
+    return eq >= reqEq;
+  }
+
+  // 2b. Sized non-all-in 4-bet:
+  if (!closesAllIn && args.toCallChips <= effStartChips * 0.36) {
+    if (args.inPosition) {
+      const ipEligible =
+        args.cls === 'AA' ||
+        args.cls === 'KK' ||
+        args.cls === 'QQ' ||
+        args.cls === 'JJ' ||
+        args.cls === 'TT' ||
+        args.cls === '99' ||
+        args.cls === 'AKs' ||
+        args.cls === 'AKo' ||
+        args.cls === 'AQs' ||
+        ((args.cls === 'AJs' || args.cls === 'KQs') &&
+          args.guardOdds <= 0.28 &&
+          args.effDepth <= 150 &&
+          !args.tightReRaiser);
+      if (!ipEligible) return false;
+      const ipRealiz = args.effDepth > 160 ? 0.92 : 0.97;
+      const reqEq = (args.guardOdds * (args.tournamentMode ? 1 + (bf - 1) * 0.45 : 1)) / ipRealiz;
+      return eq >= reqEq;
+    }
+    // OOP vs sized 4-bet:
+    const oopEligible =
+      args.cls === 'AA' ||
+      args.cls === 'KK' ||
+      args.cls === 'QQ' ||
+      args.cls === 'JJ' ||
+      args.cls === 'AKs' ||
+      args.cls === 'AKo' ||
+      args.cls === 'AQs' ||
+      (args.tournamentMode && args.cls === 'TT' && args.guardOdds <= 0.29 && !args.tightReRaiser);
+    if (!oopEligible) return false;
+    const reqEq = (args.guardOdds * (args.tournamentMode ? 1 + (bf - 1) * 0.5 : 1)) / 0.88;
+    return eq >= reqEq;
+  }
+
+  return false;
+}
+
 export function decidePreflopV7(ctx: PreflopCtx): PreflopIntent {
   // === V46 (2026-09-05) === THE PERCENTILE IS LYING. Three or four of a rank
   // in an Omaha hand (AAA-x above all) rates high on the hold'em ladder and
@@ -2278,10 +2630,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       ? ctx.effectiveStackBB
       : (ctx.effectiveStackBB ?? stackBB) / straddleRatio
     : (ctx.effectiveStackBB ?? stackBB);
+  const w10Active = isW4cLifetimeHudActive();
+  const w10HeroDepth = bb > 0 ? (stack + Math.max(0, currentBet - toCall)) / bb : 0;
+  const w10EffDepth = Math.min(w10HeroDepth, ctx.effectiveStackBB ?? w10HeroDepth);
+  const closedAllInMaxEffBB =
+    w10Active && noLimitHoldem && !ctx.isPotLimit ? 60 : CLOSED_ALL_IN_MAX_EFFECTIVE_BB;
   const closedAllInCall =
     ctx.facingClosedAllIn === true &&
     (noLimitHoldem || (unblocked86 && ctx.isOmaha)) &&
-    (ctx.effectiveStackBB ?? Infinity) <= CLOSED_ALL_IN_MAX_EFFECTIVE_BB;
+    (ctx.effectiveStackBB ?? Infinity) <= closedAllInMaxEffBB;
   const tCall53 = (x: number): number =>
     ploIcm ? capBar(x * callTightness + ploIcm.call) : tCall(x);
   // V35: the game's own width. Zero for hold'em and for every ablation.
@@ -2894,6 +3251,37 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const v70JamZone = v70ShortHanded
     ? stackBB <= 12 || (mzOn && effStackBB <= V70_SHORT_HANDED_JAM_MAX_BB)
     : legacyPushFold || legacyOrangeJam;
+  const w10ShortHandedEffJamZone =
+    w10Active &&
+    v70ShortHanded &&
+    isTourney &&
+    noLimitHoldem &&
+    !ctx.isPotLimit &&
+    w10EffDepth <= V70_SHORT_HANDED_JAM_MAX_BB;
+  let w10ShortHandedJamBar = position === 'late' || position === 'sb' ? 0.5 : 0.6;
+  if (isTourney) {
+    const w10ShortBonus = w10EffDepth <= 7 ? 0.08 : 0.03;
+    w10ShortHandedJamBar -= anteWiden + w10ShortBonus + satUrgent;
+  }
+  w10ShortHandedJamBar += phase6Shift('jam');
+  if (!ctx.isOmaha && ctx.w8bTourneySurvival?.runwayShoveBf != null) {
+    w10ShortHandedJamBar += Math.max(
+      0,
+      premiumFromBubbleFactor(ctx.w8bTourneySurvival.runwayShoveBf) - ctx.riskAdd
+    );
+  }
+  const w10ShortHandedMinOpen =
+    w10ShortHandedEffJamZone &&
+    unopened &&
+    limpers === 0 &&
+    toCall > 0 &&
+    w10EffDepth >= 10 &&
+    ctx.satellite?.locked !== true &&
+    ctx.maniacOpenBar === undefined &&
+    (ctx.w8bTourneySurvival?.pairwiseBf ?? 1) < 1.38 &&
+    strength < t(w10ShortHandedJamBar) &&
+    isW10ShortHandedMinOpen10To15BbClass(v87HoleClass, position, ctx.isButton === true);
+  const v70EffJamZone = (v70JamZone || w10ShortHandedEffJamZone) && !w10ShortHandedMinOpen;
   const v70LimpersAllowed =
     limpers === 0 ||
     (v87 &&
@@ -2904,7 +3292,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       limpers >= 1 &&
       limpers <= 2);
   const v70Open =
-    ctx.gtoOpen !== undefined && !ctx.isOmaha && unopened && v70LimpersAllowed && !v70JamZone;
+    ctx.gtoOpen !== undefined && !ctx.isOmaha && unopened && v70LimpersAllowed && !v70EffJamZone;
   // V82 facing action too: two- and three-handed no-limit hold'em, the
   // jam-or-fold zone is the short-handed one above, not the table-scaled M
   // read, so a 20bb spin or heads-up stack can flat an open instead of only
@@ -2950,8 +3338,8 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const pushFoldNlh =
     (v70HoldemShortHanded
       ? unopened
-        ? v70JamZone
-        : v82FacingJamZone
+        ? v70EffJamZone
+        : v82FacingJamZone || w10ShortHandedEffJamZone
       : fullRingFacing
         ? facingZone84
         : legacyPushFold) && !v70Open;
@@ -2978,7 +3366,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         jamThresh -= anteWiden + (stackBB <= 7 ? 0.08 : 0.03) + satUrgent;
         if (mzOn && effM < 5) jamThresh -= effM < 3 ? 0.1 : 0.05;
       }
-      jamThresh += phase6Shift('jam');
+      jamThresh +=
+        w10ShortHandedEffJamZone && w10HeroDepth > w10EffDepth + 3
+          ? Math.min(0, phase6Shift('jam'))
+          : phase6Shift('jam');
+      if (w10ShortHandedEffJamZone && w10EffDepth <= 9.5) {
+        const isSbPush = position === 'sb';
+        const baseShortBar = w10EffDepth <= 7 ? (isSbPush ? 0.21 : 0.29) : isSbPush ? 0.26 : 0.34;
+        jamThresh = Math.min(jamThresh, baseShortBar + satUrgent * 0.5);
+      }
       if (!ctx.isOmaha && ctx.w8bTourneySurvival?.runwayShoveBf != null) {
         const extraShovePrem = Math.max(
           0,
@@ -2986,7 +3382,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         );
         jamThresh += extraShovePrem;
       }
-      if (strength >= t(jamThresh)) return decidedAt('p.push_fold_open_jam', { a: 'jam' });
+      const pushOpenStrength =
+        w10ShortHandedEffJamZone && ctx.gtoOpen !== undefined
+          ? Math.max(strength, ctx.gtoOpen.strength)
+          : strength;
+      if (pushOpenStrength >= t(jamThresh)) return decidedAt('p.push_fold_open_jam', { a: 'jam' });
       if (toCall === 0) return decidedAt('p.push_fold_open_check', { a: 'check' });
       // V11: never open-limp/call off a push/fold stack - jam or fold.
       //
@@ -3056,9 +3456,63 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         Math.min(0.07, bfJam * 0.15) +
         (ctx.raiserBustable === true ? Math.min(0.05, bfJam * 0.1) : 0);
     }
-    if (strength >= t(jamCallThresh)) return decidedAt('p.push_fold_jam', { a: 'jam' });
+    const w10PushFoldCommittedDefends =
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      raises >= 2 &&
+      toCall > 0 &&
+      shouldW10HoldemDefendFourBetOrCommit({
+        cls: v87HoleClass,
+        raises,
+        inPosition: ctx.heroInPositionVsLastRaiser ?? position === 'late',
+        tournamentMode: isTourney,
+        effDepth: w10EffDepth,
+        heroInvestedChips: heroPostedChips,
+        heroRemainingChips: stack,
+        toCallChips: effCall,
+        bigBlind: bb,
+        guardOdds,
+        closedAllInCall,
+        raiserIsAllIn: ctx.raiserIsAllIn === true,
+        heroReRaisedPreflop: ctx.heroReRaisedPreflop === true,
+        pairwiseBf: ctx.w8bTourneySurvival?.pairwiseBf ?? 1 + ctx.riskAdd * 2.0,
+        tightReRaiser: ctx.styleTightReRaiser !== undefined,
+        wideReRaiser: ctx.exploitReRaiser !== undefined,
+        coldFourBetBlocked: false,
+        satelliteLocked: ctx.satellite?.locked === true,
+      });
+    const w10PushFoldTourneyBbPeel =
+      w10Active &&
+      isTourney &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      toCall > 0 &&
+      toCall < stack * 0.99 &&
+      shouldW10TournamentBbPeelShortOpen({
+        cls: v87HoleClass,
+        position,
+        raises,
+        raiserIsAllIn: ctx.raiserIsAllIn === true,
+        callers,
+        effDepth: w10EffDepth,
+        remainingBehindBB: bb > 0 ? Math.max(0, stack - toCall) / bb : 0,
+        openUnits: bb > 0 ? currentBet / bb : 0,
+        anteInPlay: ctx.anteInPlay === true,
+        guardOdds,
+        pairwiseBf: ctx.w8bTourneySurvival?.pairwiseBf ?? 1 + ctx.riskAdd * 2.0,
+        raiserPosition,
+        tableSize: ctx.tableSize ?? 6,
+        satelliteLocked: ctx.satellite?.locked === true,
+      });
+    if (strength >= t(jamCallThresh) || (w10PushFoldCommittedDefends && toCall >= stack * 0.99))
+      return decidedAt('p.push_fold_jam', { a: 'jam' });
     if (toCall === 0) return decidedAt('p.push_fold_check', { a: 'check' });
-    if (!isTourney && toCall <= bb && strength >= 0.3)
+    if (
+      (!isTourney && toCall <= bb && strength >= 0.3) ||
+      w10PushFoldTourneyBbPeel ||
+      (w10PushFoldCommittedDefends && toCall < stack * 0.99)
+    )
       return decidedAt('p.push_fold_cheap_call', { a: 'call' });
     return decidedAt('p.push_fold_fold', { a: 'fold' });
   }
@@ -3528,8 +3982,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (isTourney && effStackBB >= 35))
     ) {
       if (v87EpCand === 'big_pair_trap') {
+        const w10AllowEpTrap =
+          !w10Active ||
+          ((v87HoleClass === 'AA' || v87HoleClass === 'KK') &&
+            (ctx.lagBullyIpBehind === true ||
+              ctx.maniacOpenBar !== undefined ||
+              ctx.observedExtremeManiac === true ||
+              (ctx.holdemCashAdaptationParity?.seatRelOpenBump ?? 0) > 0));
         const uTrap = v87EpCandidateMixU(ctx, 'big_pair_trap', 0x87e911);
-        if (uTrap < 3 / 18) {
+        if (w10AllowEpTrap && uTrap < 3 / 18) {
           ctx.noteAuthority?.({
             branch: 'v87_ep_limp_trap',
             strength,
@@ -3540,7 +4001,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           });
           return decidedAt('p.open_big_pair_limp', { a: 'call' });
         }
-      } else if (ctx.maniacOpenBar === undefined) {
+      } else if (ctx.maniacOpenBar === undefined && (!w10Active || ctx.mode !== 'cash')) {
         const uSc = v87EpCandidateMixU(ctx, 'suited_connector', 0x87e95c);
         if (uSc < 0.2) {
           ctx.noteAuthority?.({
@@ -3570,6 +4031,16 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const maniacBarOk = !v87 || nlhManiacFloor === undefined || strength >= nlhManiacFloor;
     // LIGHTNING PARTICIPATION (default off): the Omaha first-in cell of this
     // seat. Absent the option this is the base test, unchanged.
+    const w10BlockNineMaxEpCashOpen =
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      ctx.mode === 'cash' &&
+      ctx.anteInPlay !== true &&
+      limpers === 0 &&
+      (ctx.gtoOpen?.behind ?? 0) >= 6 &&
+      v87HoleClass !== null &&
+      isNineMaxEpBlockedCashOpenClass(v87HoleClass, ctx.gtoOpen!.behind);
     const opens = lightningParticipationFirstIn(ctx.lightningParticipation, {
       isOmaha: ctx.isOmaha === true,
       position,
@@ -3578,7 +4049,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       toCall,
       strength,
       openThresh,
-      baseOpens: openStrength >= openThresh && maniacBarOk,
+      baseOpens:
+        (openStrength >= openThresh || w10ShortHandedMinOpen) &&
+        maniacBarOk &&
+        !w10BlockNineMaxEpCashOpen,
       depthBB: Math.min(stackBB, ctx.effectiveStackBB ?? stackBB),
       tightness: ctx.tightness,
       lagBullyIpBehind: ctx.lagBullyIpBehind,
@@ -3598,6 +4072,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       });
     const w8bOpenPartition =
       opens &&
+      !w10ShortHandedMinOpen &&
       !w8bBlockLimpIso &&
       ctx.w8bTourneySurvival !== undefined &&
       noLimitHoldem &&
@@ -3753,6 +4228,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           bigBlind: bb,
           limpers,
           sizingMultiplier: ctx.sizingMultiplier,
+          ...(w10Active ? { w10DisciplinedSizing: true } : {}),
         }),
       });
     }
@@ -4000,7 +4476,17 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // FORMAT-DEPTH-RULE(tournament-mid-stack-three-bet-or-fold)
     if (isTourney && stackBB > 12 && stackBB <= 25 && !ctx.isOmaha && !headsUp) {
       threeBetThresh = Math.min(threeBetThresh, t(0.72 - anteWiden));
-      callThresh += 0.05;
+      if (
+        !(
+          w10Active &&
+          position === 'bb' &&
+          callers <= 1 &&
+          ctx.anteInPlay === true &&
+          toCall <= bb * 2.5
+        )
+      ) {
+        callThresh += 0.05;
+      }
     }
     // League calibration arm (2026-10-30, tournament flats of an open measured
     // -8.7 bb a hand on 54 human-seated hands): tighten the flat of a single
@@ -4394,9 +4880,62 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         premiumValue,
         pressure: Boolean(pressure),
       });
-    const qualifiesForValueThreeBet = facingJamOrCommittedOpen
-      ? committedCardStrength >= effThreeBetThresh
-      : premiumValue || strength >= effThreeBetThresh;
+    const w10EffStackChipsFacingOpen = Math.max(bb, Math.min(heroTotalChips, w10EffDepth * bb));
+    const w10ForbidCommitZoneBluff3Bet = (proposedTo: number): boolean =>
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      w10EffDepth >= 18 &&
+      w10EffDepth <= 35 &&
+      proposedTo >= 0.28 * w10EffStackChipsFacingOpen - 1e-6 &&
+      proposedTo < heroTotalChips - 0.005;
+    const w10BlockOffsuit3BetVsNineMaxEp =
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      v87HoleClass !== null &&
+      v87HoleClass.length === 3 &&
+      v87HoleClass[2] === 'o' &&
+      v87HoleClass !== 'AKo' &&
+      v87HoleClass !== 'AQo' &&
+      vs === 'early' &&
+      (ctx.openerOpenWidthPct === undefined || ctx.openerOpenWidthPct <= 21.5) &&
+      vsOpener?.wide !== true &&
+      ctx.maniacNoBluff !== true;
+    const w10AnteTourneyValue3Bet =
+      w10Active &&
+      isTourney &&
+      ctx.anteInPlay === true &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      w10EffDepth >= 28 &&
+      callers <= 1 &&
+      !facingJamOrCommittedOpen &&
+      priceOK &&
+      ctx.satellite?.locked !== true &&
+      (ctx.w8bTourneySurvival?.pairwiseBf ?? 1) < 1.45 &&
+      styleOpenerBarMove === 0 &&
+      v87HoleClass !== null &&
+      (W10_ANTE_TOURNEY_VALUE_3BET_ANY_SEAT.has(v87HoleClass) ||
+        (vs !== 'early' && W10_ANTE_TOURNEY_VALUE_3BET_VS_NON_EARLY.has(v87HoleClass)));
+    const w10TourneyOop3BetFloor = (isIpHere: boolean): number =>
+      w10Active && isTourney && noLimitHoldem && !ctx.isPotLimit && !isIpHere && w10EffDepth >= 28
+        ? Math.max(currentBet * (3.8 + callers * 1.0), ctx.anteInPlay === true ? bb * 7.5 : 0)
+        : 0;
+    const w10IsGenuineCommitValue3Bet =
+      premiumValue ||
+      isW10CommitZoneValue3BetHand(v87HoleClass, ctx.w8bTourneySurvival?.pairwiseBf ?? 1);
+    const w10Preliminary3BetEst =
+      currentBet *
+      ((position === 'late' ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0) *
+      ctx.sizingMultiplier;
+    const qualifiesForValueThreeBet = w10BlockOffsuit3BetVsNineMaxEp
+      ? false
+      : !w10IsGenuineCommitValue3Bet && w10ForbidCommitZoneBluff3Bet(w10Preliminary3BetEst)
+        ? false
+        : facingJamOrCommittedOpen
+          ? committedCardStrength >= effThreeBetThresh
+          : premiumValue || strength >= effThreeBetThresh || w10AnteTourneyValue3Bet;
     if (allowThreeBetOverJam && qualifiesForValueThreeBet) {
       // === V46 (2026-09-05) === a rundown, a broadway hand and a dangler
       // FLAT. This is the thing a bar cannot say: those hands want a cheap
@@ -4406,7 +4945,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // V86: double-suited rundowns, connected broadways, suited-Ax nut
       // bridges, and PLO8 scoop hands take pot control by 3-betting instead
       // of passively flatting every open.
-      const ip = position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb');
+      const ip =
+        w10Active && noLimitHoldem && ctx.heroInPositionVsLastRaiser !== undefined
+          ? ctx.heroInPositionVsLastRaiser
+          : position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb');
       const v86OmahaNonThreeBetShape =
         v86 &&
         Boolean(pressure) &&
@@ -4501,21 +5043,25 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       }
       const cashSize = cashThreeBet();
       if (cashSize) return decidedAt('p.three_bet_cash_size', cashSize);
+      const oopFloorVal = w10TourneyOop3BetFloor(ip);
       if (ppnrC)
         return decidedAt('p.three_bet_never_rolled', {
           a: 'raiseTo',
-          to: ppnrC.size(
-            '3bet',
-            (u) =>
-              currentBet *
-              ((ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + u * 0.4) *
-              ctx.sizingMultiplier
+          to: Math.max(
+            oopFloorVal,
+            ppnrC.size(
+              '3bet',
+              (u) =>
+                currentBet *
+                ((ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + u * 0.4) *
+                ctx.sizingMultiplier
+            )
           ),
         });
       const mult = (ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4;
       return decidedAt('p.three_bet', {
         a: 'raiseTo',
-        to: currentBet * mult * ctx.sizingMultiplier,
+        to: Math.max(oopFloorVal, currentBet * mult * ctx.sizingMultiplier),
       });
     }
 
@@ -4589,7 +5135,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         raiserFourBetOpps: parityLight3b.raiserFourBetOpps ?? null,
         tightOpener: effTight,
       });
-      if (evRes.shouldRaise) {
+      if (
+        evRes.shouldRaise &&
+        !w10BlockOffsuit3BetVsNineMaxEp &&
+        !w10ForbidCommitZoneBluff3Bet(evRes.threeBetTo)
+      ) {
         noteAuthority(callers >= 1 ? 'squeeze_bluff' : 'three_bet_bluff');
         return decidedAt('p.light_three_bet_people', {
           a: 'raiseTo',
@@ -4673,43 +5223,53 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           noteAuthority('squeeze_bluff');
           return decidedAt('p.squeeze_plo', { a: 'raiseTo', to: sqPloTo });
         }
-      } else {
-        const ipSq = position === 'late';
+      } else if (!w10BlockOffsuit3BetVsNineMaxEp) {
+        const ipSq =
+          w10Active && noLimitHoldem && ctx.heroInPositionVsLastRaiser !== undefined
+            ? ctx.heroInPositionVsLastRaiser
+            : position === 'late';
         const cashSize = cashThreeBet();
         if (cashSize) {
-          noteAuthority('squeeze_bluff');
-          return decidedAt('p.squeeze_cash_size', cashSize);
-        }
-        const sqProposedTo = ppnrC
-          ? ppnrC.size(
-              '3bet',
-              (u) =>
-                currentBet *
-                ((ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + u * 0.4) *
-                ctx.sizingMultiplier
-            )
-          : currentBet *
-            ((ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4) *
-            ctx.sizingMultiplier;
-        const w8bSqCap =
-          ctx.w8bTourneySurvival && isTourney && noLimitHoldem
-            ? evaluateTournamentLightThreeBetStackCap({
-                holeCards: ctx.holeCards,
-                proposedRaiseToChips: sqProposedTo,
-                heroTotalChips: stack + Math.max(0, currentBet - toCall),
-                effectiveStackBB: Math.min(stackBB, ctx.effectiveStackBB ?? stackBB),
-                raiserPosition: vs,
-                callers,
-                pairwiseBf: ctx.w8bTourneySurvival.pairwiseBf,
-                raiserIsAllIn: ctx.raiserIsAllIn === true,
-              })
-            : 'allow';
-        if (w8bSqCap !== 'block') {
-          noteAuthority('squeeze_bluff');
-          const sqIntent: PreflopIntent =
-            w8bSqCap === 'jam_blocker' ? { a: 'jam' } : { a: 'raiseTo', to: sqProposedTo };
-          if (ppnrC) return decidedAt('p.squeeze_never_rolled', sqIntent);
-          return decidedAt('p.squeeze', sqIntent);
+          if (!w10ForbidCommitZoneBluff3Bet(cashSize.to ?? 0)) {
+            noteAuthority('squeeze_bluff');
+            return decidedAt('p.squeeze_cash_size', cashSize);
+          }
+        } else {
+          const sqRawTo = ppnrC
+            ? ppnrC.size(
+                '3bet',
+                (u) =>
+                  currentBet *
+                  ((ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + u * 0.4) *
+                  ctx.sizingMultiplier
+              )
+            : currentBet *
+              ((ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4) *
+              ctx.sizingMultiplier;
+          const sqProposedTo = Math.max(w10TourneyOop3BetFloor(ipSq), sqRawTo);
+          const w8bSqCap =
+            ctx.w8bTourneySurvival && isTourney && noLimitHoldem
+              ? evaluateTournamentLightThreeBetStackCap({
+                  holeCards: ctx.holeCards,
+                  proposedRaiseToChips: sqProposedTo,
+                  heroTotalChips: stack + Math.max(0, currentBet - toCall),
+                  effectiveStackBB: Math.min(stackBB, ctx.effectiveStackBB ?? stackBB),
+                  raiserPosition: vs,
+                  callers,
+                  pairwiseBf: ctx.w8bTourneySurvival.pairwiseBf,
+                  raiserIsAllIn: ctx.raiserIsAllIn === true,
+                })
+              : 'allow';
+          if (
+            w8bSqCap !== 'block' &&
+            (w8bSqCap === 'jam_blocker' || !w10ForbidCommitZoneBluff3Bet(sqProposedTo))
+          ) {
+            noteAuthority('squeeze_bluff');
+            const sqIntent: PreflopIntent =
+              w8bSqCap === 'jam_blocker' ? { a: 'jam' } : { a: 'raiseTo', to: sqProposedTo };
+            if (ppnrC) return decidedAt('p.squeeze_never_rolled', sqIntent);
+            return decidedAt('p.squeeze', sqIntent);
+          }
         }
       }
     }
@@ -4818,41 +5378,56 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           noteAuthority('three_bet_bluff');
           return decidedAt('p.light_three_bet_plo', { a: 'raiseTo', to: l3bPloTo });
         }
-      } else {
-        const ip = position === 'late';
+      } else if (!w10BlockOffsuit3BetVsNineMaxEp) {
+        const ip =
+          w10Active && noLimitHoldem && ctx.heroInPositionVsLastRaiser !== undefined
+            ? ctx.heroInPositionVsLastRaiser
+            : position === 'late';
         const cashSize = cashThreeBet();
         if (cashSize) {
-          noteAuthority('three_bet_bluff');
-          return decidedAt('p.light_three_bet_cash_size', cashSize);
-        }
-        const light3bProposedTo = ppnrC
-          ? ppnrC.size(
-              '3bet',
-              (u) =>
-                currentBet * ((ip ? 3.0 : 3.8) - tourney3betTrim + u * 0.4) * ctx.sizingMultiplier
-            )
-          : currentBet *
-            ((ip ? 3.0 : 3.8) - tourney3betTrim + sz('PF-3bet-size') * 0.4) *
-            ctx.sizingMultiplier;
-        const w8bLightCap =
-          ctx.w8bTourneySurvival && isTourney && noLimitHoldem
-            ? evaluateTournamentLightThreeBetStackCap({
-                holeCards: ctx.holeCards,
-                proposedRaiseToChips: light3bProposedTo,
-                heroTotalChips: stack + Math.max(0, currentBet - toCall),
-                effectiveStackBB: Math.min(stackBB, ctx.effectiveStackBB ?? stackBB),
-                raiserPosition: vs,
-                callers,
-                pairwiseBf: ctx.w8bTourneySurvival.pairwiseBf,
-                raiserIsAllIn: ctx.raiserIsAllIn === true,
-              })
-            : 'allow';
-        if (w8bLightCap !== 'block') {
-          noteAuthority('three_bet_bluff');
-          const light3bIntent: PreflopIntent =
-            w8bLightCap === 'jam_blocker' ? { a: 'jam' } : { a: 'raiseTo', to: light3bProposedTo };
-          if (ppnrC) return decidedAt('p.light_three_bet_never_rolled', light3bIntent);
-          return decidedAt('p.light_three_bet', light3bIntent);
+          if (!w10ForbidCommitZoneBluff3Bet(cashSize.to ?? 0)) {
+            noteAuthority('three_bet_bluff');
+            return decidedAt('p.light_three_bet_cash_size', cashSize);
+          }
+        } else {
+          const light3bRawTo = ppnrC
+            ? ppnrC.size(
+                '3bet',
+                (u) =>
+                  currentBet * ((ip ? 3.0 : 3.8) - tourney3betTrim + u * 0.4) * ctx.sizingMultiplier
+              )
+            : currentBet *
+              ((ip ? 3.0 : 3.8) - tourney3betTrim + sz('PF-3bet-size') * 0.4) *
+              ctx.sizingMultiplier;
+          const light3bProposedTo = Math.max(
+            w10TourneyOop3BetFloor(ip || (vs === 'sb' && position === 'bb')),
+            light3bRawTo
+          );
+          const w8bLightCap =
+            ctx.w8bTourneySurvival && isTourney && noLimitHoldem
+              ? evaluateTournamentLightThreeBetStackCap({
+                  holeCards: ctx.holeCards,
+                  proposedRaiseToChips: light3bProposedTo,
+                  heroTotalChips: stack + Math.max(0, currentBet - toCall),
+                  effectiveStackBB: Math.min(stackBB, ctx.effectiveStackBB ?? stackBB),
+                  raiserPosition: vs,
+                  callers,
+                  pairwiseBf: ctx.w8bTourneySurvival.pairwiseBf,
+                  raiserIsAllIn: ctx.raiserIsAllIn === true,
+                })
+              : 'allow';
+          if (
+            w8bLightCap !== 'block' &&
+            (w8bLightCap === 'jam_blocker' || !w10ForbidCommitZoneBluff3Bet(light3bProposedTo))
+          ) {
+            noteAuthority('three_bet_bluff');
+            const light3bIntent: PreflopIntent =
+              w8bLightCap === 'jam_blocker'
+                ? { a: 'jam' }
+                : { a: 'raiseTo', to: light3bProposedTo };
+            if (ppnrC) return decidedAt('p.light_three_bet_never_rolled', light3bIntent);
+            return decidedAt('p.light_three_bet', light3bIntent);
+          }
         }
       }
     }
@@ -4862,6 +5437,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // conditioned on raiserFoldTo3Bet (zero random draws; unread tight openers never fire).
     if (
       !facingJamOrCommittedOpen &&
+      !w10BlockOffsuit3BetVsNineMaxEp &&
       isTourney &&
       !ctx.isOmaha &&
       !ctx.isPotLimit &&
@@ -4870,12 +5446,23 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       ctx.tourneyPricedLightThreeBet &&
       bluffRaiseHasFoldEquity(toCall, stack, ctx)
     ) {
-      noteAuthority(ctx.tourneyPricedLightThreeBet.isSqueeze ? 'squeeze_bluff' : 'three_bet_bluff');
-      ctx.noteLayer?.('holdem_tourney_light_three_bet_vs_tight_seen');
-      return decidedAt('p.light_three_bet_tourney_priced', {
-        a: 'raiseTo',
-        to: ctx.tourneyPricedLightThreeBet.raiseTo,
-      });
+      const ipPriced =
+        ctx.heroInPositionVsLastRaiser ??
+        (position === 'late' || ctx.isButton === true || (vs === 'sb' && position === 'bb'));
+      const pricedTo = Math.max(
+        w10TourneyOop3BetFloor(ipPriced),
+        ctx.tourneyPricedLightThreeBet.raiseTo
+      );
+      if (!w10ForbidCommitZoneBluff3Bet(pricedTo)) {
+        noteAuthority(
+          ctx.tourneyPricedLightThreeBet.isSqueeze ? 'squeeze_bluff' : 'three_bet_bluff'
+        );
+        ctx.noteLayer?.('holdem_tourney_light_three_bet_vs_tight_seen');
+        return decidedAt('p.light_three_bet_tourney_priced', {
+          a: 'raiseTo',
+          to: pricedTo,
+        });
+      }
     }
 
     // === V24 OMAHA PRICE DEFENSE (Dan 2026-08-28) =======================
@@ -5021,7 +5608,32 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         coveredByEntrantInPot: ctx.w8bTourneySurvival.coveredByEntrantInPot,
         pairwiseBf: ctx.w8bTourneySurvival.pairwiseBf,
       });
-    if (openCallStrength >= callBar && openCallPriceAllowed && !w8bBlockOopBubbleFlat)
+    const w10NeverFoldVsStandardOpen =
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      ctx.raiserIsAllIn !== true &&
+      openToUnits <= 4.5 &&
+      ctx.satellite?.locked !== true &&
+      v87HoleClass !== null &&
+      W10_NEVER_FOLD_VS_STANDARD_OPEN.has(v87HoleClass);
+    const w10BlockAnteBbTrashVsEpMpSizedOpen =
+      w10Active &&
+      isTourney &&
+      ctx.anteInPlay === true &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      position === 'bb' &&
+      callers === 0 &&
+      (vs === 'early' || vs === 'middle') &&
+      currentBet >= bb * 2.6 &&
+      guardOdds > 0.16 &&
+      isW10AnteBbTrashVsEpMpSizedOpen(v87HoleClass);
+    if (
+      (w10NeverFoldVsStandardOpen ||
+        (openCallStrength >= callBar && openCallPriceAllowed && !w8bBlockOopBubbleFlat)) &&
+      !w10BlockAnteBbTrashVsEpMpSizedOpen
+    )
       return decidedAt('p.call_open_bar', { a: 'call' });
     // HU BB DEFENDS TO ITS PRICE (flag huBbDefendsToPrice, default off): the
     // bars above fold ~57% of hands heads-up to a 2.5-3bb open laying 3.2:1.
@@ -5107,14 +5719,45 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // 16-25bb flat-to-3-bet shift; style and the survival premium still
       // apply, and V57's tournament big blind widening stays a deviation.
       // V85: cash opens run to 4.5bb, so the catch reaches the open it faces.
-      if (position === 'bb' && toCall <= bb * (def85 ? 3.5 : 2.5)) {
+      const w10AnteBbSmooth = w10Active && ctx.anteInPlay === true;
+      const bbMaxToCallMult72 = def85 || w10AnteBbSmooth ? 3.5 : 2.5;
+      if (
+        position === 'bb' &&
+        toCall <= bb * bbMaxToCallMult72 &&
+        !w10BlockAnteBbTrashVsEpMpSizedOpen
+      ) {
+        const w10AnteSlope72 =
+          w10AnteBbSmooth && !def85 ? Math.max(0, (toCall / bb - 2.2) * 0.055) : 0;
         const bbBar72 = phase6CapBar(
           tCall53(def72.continueBar) -
             (tAggro ? (stackBB <= 25 ? 0.06 : 0.04) : 0) +
+            w10AnteSlope72 +
             vs35.bbDefend +
             phase6Shift('call')
         );
-        if (def72.strength >= bbBar72) return decidedAt('p.bb_chart_call', { a: 'call' });
+        const w10TourneyBbShortPeel72 =
+          w10Active &&
+          isTourney &&
+          noLimitHoldem &&
+          !ctx.isPotLimit &&
+          shouldW10TournamentBbPeelShortOpen({
+            cls: v87HoleClass,
+            position,
+            raises,
+            raiserIsAllIn: ctx.raiserIsAllIn === true,
+            callers,
+            effDepth: w10EffDepth,
+            remainingBehindBB: bb > 0 ? Math.max(0, stack - toCall) / bb : 0,
+            openUnits: bb > 0 ? currentBet / bb : 0,
+            anteInPlay: ctx.anteInPlay === true,
+            guardOdds,
+            pairwiseBf: ctx.w8bTourneySurvival?.pairwiseBf ?? 1 + ctx.riskAdd * 2.0,
+            raiserPosition,
+            tableSize: ctx.tableSize ?? 6,
+            satelliteLocked: ctx.satellite?.locked === true,
+          });
+        if (def72.strength >= bbBar72 || w10TourneyBbShortPeel72)
+          return decidedAt('p.bb_chart_call', { a: 'call' });
       }
       return decidedAt(
         'p.bb_chart_fold',
@@ -5142,14 +5785,22 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
      *     vs the SB         handled by the heads-up defence above
      *     ante in play      -0.03 on top
      */
-    if (position === 'bb' && toCall <= bb * 2.5) {
+    const w10AnteBbFloorMaxMult = w10Active && ctx.anteInPlay === true ? 3.5 : 2.5;
+    if (
+      position === 'bb' &&
+      toCall <= bb * w10AnteBbFloorMaxMult &&
+      !w10BlockAnteBbTrashVsEpMpSizedOpen
+    ) {
       const steal = vs === 'late';
+      const w10AnteFloorSlope =
+        w10Active && ctx.anteInPlay === true ? Math.max(0, (toCall / bb - 1.5) * 0.05) : 0;
       let bbFloor = phase6CapBar(
         (steal ? 0.22 : 0.3) -
           (ctx.anteInPlay ? 0.03 : 0) -
           // TOURNAMENT AGGRESSION: the big blind is getting its best price
           // of the orbit (production: a <=25bb big blind folded 53%).
           (tAggro ? (stackBB <= 25 ? 0.06 : 0.04) : 0) +
+          w10AnteFloorSlope +
           vs35.bbDefend +
           phase6Shift('call')
       );
@@ -5250,7 +5901,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const ip =
       ctx.isFixedLimit === true && ctx.fixedLimitReraisedInPosition !== undefined
         ? ctx.fixedLimitReraisedInPosition
-        : position === 'late';
+        : w10Active && noLimitHoldem && ctx.heroInPositionVsLastRaiser !== undefined
+          ? ctx.heroInPositionVsLastRaiser
+          : position === 'late';
     // V12 ANTI-EXPLOIT: a hunter's 3-bets get 4-bet and called wider.
     const hunted3 = Math.max(0, Math.min(1, ctx.targeted ?? 0));
     // V18: a squeeze is bluff-heavier than a cold 3-bet - the squeezer is
@@ -5315,9 +5968,14 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // 47% to a 3-bet against 36% and 38% before, the reverse of the intent).
     // The ICM premium still applies in full.
     const v73 = ctx.gtoVs3Bet !== undefined && raises === 2 && !ctx.isOmaha ? ctx.gtoVs3Bet : null;
+    const w10EffStackChipsForRisk = Math.max(bb, Math.min(heroTotalChips, w10EffDepth * bb));
+    const w10V73RiskScale =
+      w10Active && noLimitHoldem && !ctx.isPotLimit
+        ? Math.min(1, (effCall / Math.max(1, w10EffStackChipsForRisk)) * 2.5)
+        : 1;
     let callThresh = phase6CapBar(
       v73
-        ? capBar(v73.continueBar + (ploIcm ? ploIcm.call : ctx.riskAdd)) -
+        ? capBar(v73.continueBar + (ploIcm ? ploIcm.call : ctx.riskAdd * w10V73RiskScale)) -
             0.03 * hunted3 -
             0.02 * sq +
             phase6Shift('call')
@@ -5869,6 +6527,30 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // 5-bet shoves at 100bb+ effective, QQ/JJ/TT/AK among them, averaging
       // -18bb each; the range that 4-bets that deep is AA/KK-heavy, and QQ
       // is a coin flip against it at best.
+      const w10PricedFourBetCall =
+        w10Active &&
+        noLimitHoldem &&
+        !ctx.isPotLimit &&
+        shouldW10HoldemDefendFourBetOrCommit({
+          cls: v87HoleClass,
+          raises,
+          inPosition: ip,
+          tournamentMode: isTourney,
+          effDepth: w10EffDepth,
+          heroInvestedChips: heroPutChips,
+          heroRemainingChips: stack,
+          toCallChips: effCall,
+          bigBlind: bb,
+          guardOdds,
+          closedAllInCall,
+          raiserIsAllIn: ctx.raiserIsAllIn === true,
+          heroReRaisedPreflop: heroWasPriorReRaiser,
+          pairwiseBf: ctx.w8bTourneySurvival?.pairwiseBf ?? 1 + ctx.riskAdd * 2.0,
+          tightReRaiser: vsTightReRaiser !== undefined,
+          wideReRaiser: vsReRaiser !== undefined,
+          coldFourBetBlocked: w8bColdFourBetBlocked,
+          satelliteLocked: ctx.satellite?.locked === true,
+        });
       if (
         // FORMAT-DEPTH-RULE(tournament-deep-five-bet-discipline)
         isTourney &&
@@ -5876,7 +6558,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         (ctx.effectiveStackBB ?? 0) > 60 &&
         ctx.holdemPremiumPair !== true
       ) {
-        if (!w8bColdFourBetBlocked && strength >= t(0.9) && toCall <= stack * 0.25)
+        if (
+          !w8bColdFourBetBlocked &&
+          ((strength >= t(0.9) && toCall <= stack * 0.25) || w10PricedFourBetCall)
+        )
           return decidedAt('p.deep_reraised_call', { a: 'call' });
         if (toCall === 0) return decidedAt('p.deep_reraised_check', { a: 'check' });
         return decidedAt('p.deep_reraised_fold', { a: 'fold' });
@@ -5929,11 +6614,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // that closes an all-in risks only what is priced (facingClosedAllIn).
       if (
         !(w8eOmahaDeep4b5b?.blockFourBetFlat === true) &&
-        strength >= t5(0.88 + deepT, 'call') &&
-        (toCall <= stack * 0.3 || closedAllInCall)
+        ((strength >= t5(0.88 + deepT, 'call') && (toCall <= stack * 0.3 || closedAllInCall)) ||
+          w10PricedFourBetCall)
       ) {
         // Receipt only (facingClosedAllIn, 2026-11-18): the call the stack cap refuses and the closed all-in lets in.
-        if (!(toCall <= stack * 0.3)) ctx.noteLayer?.('facing_closed_all_in_call_seen');
+        if (!(toCall <= stack * 0.3) && closedAllInCall)
+          ctx.noteLayer?.('facing_closed_all_in_call_seen');
         return decidedAt('p.reraised_call', { a: 'call' });
       }
       if (toCall === 0) return decidedAt('p.reraised_check', { a: 'check' });
@@ -5985,8 +6671,75 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // through HorseLogic.decide QQ (22bb jam, 43% to call), JJ, TT, AKo, 99
     // and 88 all folded at this line (docs/changelog/
     // 2026-11-08-horse-opener-facing-an-all-in-3-bet.md).
+    const w10EffStackChips3Bet = Math.max(bb, Math.min(heroTotalChips, w10EffDepth * bb));
+    const w10CallShare3Bet = effCall / w10EffStackChips3Bet;
+    const w10EffInvestedShare3Bet = heroPostedChips / w10EffStackChips3Bet;
+    const w10ThreeBetMult =
+      heroPostedChips > bb * 1.05
+        ? currentBet / heroPostedChips
+        : currentBet / Math.max(bb, openUnit * 2.5);
+    const w10CommittedThreeBetCall =
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      raises === 2 &&
+      shouldW10HoldemDefendFourBetOrCommit({
+        cls: v87HoleClass,
+        raises,
+        inPosition: ip,
+        tournamentMode: isTourney,
+        effDepth: w10EffDepth,
+        heroInvestedChips: heroPostedChips,
+        heroRemainingChips: stack,
+        toCallChips: effCall,
+        bigBlind: bb,
+        guardOdds,
+        closedAllInCall,
+        raiserIsAllIn: ctx.raiserIsAllIn === true,
+        heroReRaisedPreflop: ctx.heroReRaisedPreflop === true,
+        pairwiseBf: ctx.w8bTourneySurvival?.pairwiseBf ?? 1 + ctx.riskAdd * 2.0,
+        tightReRaiser: vsTightReRaiser !== undefined,
+        wideReRaiser: vsReRaiser !== undefined,
+        coldFourBetBlocked: w8bColdFourBetBlocked,
+        satelliteLocked: ctx.satellite?.locked === true,
+      });
+    const w10HeroOpenedBefore3Bet =
+      ctx.heroWasInitialRaiser === true ||
+      ctx.heroPriorAction === 'open_raise' ||
+      heroPostedChips > bb * 1.5;
+    const w10OopThreeBetTrapBlocked =
+      w10Active &&
+      noLimitHoldem &&
+      !ctx.isPotLimit &&
+      raises === 2 &&
+      !ip &&
+      !w10CommittedThreeBetCall &&
+      guardOdds > 0.15 + 1e-9 &&
+      vsReRaiser === undefined &&
+      ctx.evidencedWideRaiser !== true &&
+      v87HoleClass !== null &&
+      ((!w10HeroOpenedBefore3Bet &&
+        ctx.everyOpponentAllIn !== true &&
+        !W10_COLD_3BET_OOP_CONTINUE.has(v87HoleClass)) ||
+        (!closedAllInCall &&
+          W10_SMALL_PAIR_SET_MINE.has(v87HoleClass) &&
+          w10CallShare3Bet > 0.065 + 1e-9) ||
+        (isTourney &&
+          !closedAllInCall &&
+          w10ThreeBetMult >= 2.0 - 1e-6 &&
+          guardOdds > 0.24 + 1e-9 &&
+          isW10DominatedOffsuitBelowAjoKqo(v87HoleClass)) ||
+        (ctx.mode === 'cash' &&
+          ctx.anteInPlay !== true &&
+          !closedAllInCall &&
+          w10EffDepth < 120 &&
+          w10ThreeBetMult >= 3.2 - 1e-6 &&
+          isW10RakedCashOopThreeBetFoldSuited(v87HoleClass)));
     const capOK3 =
-      toCall <= stack * 0.35 || (investedShare >= 0.1 && guardOdds <= 0.45) || closedAllInCall;
+      toCall <= stack * 0.35 ||
+      (investedShare >= 0.1 && guardOdds <= 0.45) ||
+      (w10EffInvestedShare3Bet >= 0.28 && w10CommittedThreeBetCall) ||
+      closedAllInCall;
     const w8bReshoveCallVerdict =
       !w8bColdFourBetBlocked &&
       ctx.w8bTourneySurvival &&
@@ -6008,7 +6761,9 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         : null;
     const w8bAllowThreeBetCall =
       !w8bColdFourBetBlocked &&
-      (w8bReshoveCallVerdict === true ||
+      !w10OopThreeBetTrapBlocked &&
+      (w10CommittedThreeBetCall ||
+        w8bReshoveCallVerdict === true ||
         (w8bReshoveCallVerdict === null && callStrength >= pricedCallThresh));
     if (w8bAllowThreeBetCall && capOK3) {
       // Receipt only (facingClosedAllIn, 2026-11-18): the call the stack cap refuses and the closed all-in lets in.
@@ -6021,6 +6776,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // the stack (12-25bb effective), goes in instead of folding.
     if (
       !w8bColdFourBetBlocked &&
+      !w10OopThreeBetTrapBlocked &&
       w8bReshoveCallVerdict !== false &&
       ctx.vs3BetShortJam === true &&
       v73 &&
@@ -6031,6 +6787,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     }
     if (
       !w8bColdFourBetBlocked &&
+      !w10OopThreeBetTrapBlocked &&
       w8bReshoveCallVerdict !== false &&
       toCall > 0 &&
       toCall <= pricePot * 0.15 &&

@@ -1111,8 +1111,8 @@ describe('LAW 4: Deep (effBB >= 110) & Verified-Tight OOP 3-Bet Call Contraction
       expect(e2e.action, `OOP vs <= 5.5% tight 3-bettor must fold ${tightOopFold}`).toBe('fold');
     }
 
-    // Playable OOP hands vs tight 3-bettor (ATs, KJs, QJs, 87s, 77, AKo) are NOT folded by 3(a):
-    for (const tightOopKeep of ['As Ts', 'Ks Js', 'Qs Js', '8s 7s', '7c 7d', 'Ac Kd']) {
+    // Playable OOP hands vs tight 3-bettor (ATs, KJs, 87s, 88, AKo at 100bb; 77 at 120bb = 5.83% <= 6.5% Set-15/20) are NOT folded by 3(a):
+    for (const tightOopKeep of ['As Ts', 'Ks Js', '8s 7s', '8c 8d', 'Ac Kd']) {
       const oopKeep = buildSixMaxCashPreflop({
         heroSeat: 2,
         heroCards: tightOopKeep,
@@ -1138,6 +1138,30 @@ describe('LAW 4: Deep (effBB >= 110) & Verified-Tight OOP 3-Bet Call Contraction
         ).action
       ).toBe('call');
     }
+    const oopKeep77Deep = buildSixMaxCashPreflop({
+      heroSeat: 2,
+      heroCards: '7c 7d',
+      depthBB: 120,
+      actions: [
+        [1, 'fold'],
+        [2, 'raise', 6],
+        [3, 'fold'],
+        [4, 'raise', 20],
+        [5, 'fold'],
+        [6, 'fold'],
+      ],
+    });
+    expect(
+      applyHoldemPreflopCashDiscipline(
+        { action: 'call', amount: 14, thinkTime: 100 },
+        oopKeep77Deep.hero,
+        oopKeep77Deep.gs,
+        viNlh,
+        LIVE_W6B_OPTS,
+        false,
+        idLegalize
+      ).action
+    ).toBe('call');
   });
 
   it('(b) at effBB >= 110 OOP vs any non-maniac IP 3-bettor folds offsuit broadways below AQo at potOdds >= 0.22 and low connectors (highRank <= 6, #63729557 4s5s) at callCost/effStack >= 0.07', () => {
@@ -1190,8 +1214,8 @@ describe('LAW 4: Deep (effBB >= 110) & Verified-Tight OOP 3-Bet Call Contraction
       expect(e2e.action, `120bb OOP vs non-maniac IP 3-bet must fold ${deepOopFold}`).toBe('fold');
     }
 
-    // Spares AQo, pocket pair 55, and 87s at 120bb OOP vs unknown/average 3-bettor:
-    for (const deepOopKeep of ['Ah Qd', '5c 5d', '8s 7s']) {
+    // Spares AQo, 88, and 87s at 120bb OOP (and 55 at 150bb = 6.0% <= 6.5% Set-15/20) vs unknown/average 3-bettor:
+    for (const deepOopKeep of ['Ah Qd', '8c 8d', '8s 7s']) {
       const keepSpot = buildSixMaxCashPreflop({
         heroSeat: 3,
         heroCards: deepOopKeep,
@@ -1217,6 +1241,30 @@ describe('LAW 4: Deep (effBB >= 110) & Verified-Tight OOP 3-Bet Call Contraction
         ).action
       ).toBe('call');
     }
+    const keep55At150 = buildSixMaxCashPreflop({
+      heroSeat: 3,
+      heroCards: '5c 5d',
+      depthBB: 150,
+      actions: [
+        [1, 'fold'],
+        [2, 'fold'],
+        [3, 'raise', 6],
+        [4, 'raise', 24],
+        [5, 'fold'],
+        [6, 'fold'],
+      ],
+    });
+    expect(
+      applyHoldemPreflopCashDiscipline(
+        { action: 'call', amount: 18, thinkTime: 100 },
+        keep55At150.hero,
+        keep55At150.gs,
+        viNlh,
+        LIVE_W6B_OPTS,
+        false,
+        idLegalize
+      ).action
+    ).toBe('call');
 
     // Archetype directionality: against a verified >= 14% maniac 3-bettor (18% 3-bet), 4s 5s OOP call stands aside!
     installHoldemHud(SEAT_IDS[4], 'preflop', {

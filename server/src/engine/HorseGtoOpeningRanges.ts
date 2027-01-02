@@ -60,6 +60,7 @@
 
 import type { Card } from '../types.js';
 import { holdemPreflopScore } from './HorseEval.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 
 const RANKS = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const;
 const RV: Record<string, number> = Object.fromEntries(RANKS.map((r, i) => [r, 14 - i]));
@@ -259,6 +260,17 @@ export const V85_CASH_OPEN_TARGET: Readonly<Record<number, number>> = {
   6: 28.5,
   7: 27.5,
   8: 26.5,
+};
+/** Rake-aware 6-max / 9-max NLH cash RFI shares (Wave-10 NLH-B2, gated on omahaOpponentLifetimeHud). */
+export const RAKED_CASH_DISCIPLINED_OPEN_TARGET: Readonly<Record<number, number>> = {
+  1: 45.0,
+  2: 49.0,
+  3: 35.0,
+  4: 26.0,
+  5: 21.0,
+  6: 18.0,
+  7: 15.5,
+  8: 13.5,
 };
 /** V85 three-handed and heads-up cash opens (button / small blind). */
 export const V85_CASH_OPEN_TARGET_THREE: Readonly<Record<number, number>> = { 1: 50, 2: 55 };
@@ -556,6 +568,43 @@ export function gtoOpenStrength(c1: Card, c2: Card, playersBehind: number): numb
 }
 
 /**
+ * True when `cls` is blocked from 9-max early-position (`playersBehind >= 6`, `UTG..UTG+2`)
+ * raked NLH cash tie-break expansion:
+ *  - Offsuit hands below `AQo` / `KQo` (`KJo, QJo, JTo, KTo, QTo, ATo, A9o-A2o` and all weaker
+ *    offsuit non-pairs, plus `AJo` at 9-max `UTG` `k === 8`).
+ *  - Suited rags (`K2s-K7s` and `K8s` at `k >= 7`, `Q2s-Q8s`, `J2s-J8s`, `T2s-T7s` and `T8s` at
+ *    `k >= 7`, `97s-`, `86s-`, `75s-`, `64s-`, `53s-`, `43s-`, plus `54s/65s` at `k >= 7`).
+ */
+export function isNineMaxEpBlockedCashOpenClass(cls: string, playersBehind: number): boolean {
+  const k = chartSeat(playersBehind);
+  if (k < 6) return false;
+  if (cls.length === 2) return false; // pocket pairs
+  const hi = RV[cls[0]];
+  const lo = RV[cls[1]];
+  const kind = cls[2];
+  if (!hi || !lo) return false;
+  if (kind === 'o') {
+    if (cls === 'AKo' || cls === 'AQo' || cls === 'KQo') return false;
+    if (cls === 'AJo' && k === 6) return false;
+    return true;
+  }
+  if (kind === 's') {
+    if (hi === 14) return false; // A2s..AKs
+    if (hi === 13) return lo <= (k >= 7 ? 8 : 7); // block K2s..K7s (and K8s at UTG/UTG+1)
+    if (hi === 12) return lo <= 8; // block Q2s..Q8s
+    if (hi === 11) return lo <= 8; // block J2s..J8s
+    if (hi === 10) return lo <= (k >= 7 ? 8 : 7); // block T2s..T7s (and T8s at UTG/UTG+1)
+    if (hi === 9) return lo <= 7; // keep 98s only
+    if (hi === 8) return lo <= 6; // keep 87s only
+    if (hi === 7) return lo <= 5; // keep 76s only
+    if (hi === 6) return k >= 7 ? true : lo <= 4; // keep 65s at UTG+2 only
+    if (hi === 5) return k >= 7 ? true : lo <= 3; // keep 54s at UTG+2 only
+    return true; // 43s, 42s, 32s
+  }
+  return false;
+}
+
+/**
  * Deep-stack NLH cash open strength (`v87HoldemOverhaul`): exact
  * `gtoOpenStrength` at `depthBB <= 50` (`v85DepthWeight === 0`), blending
  * upward above `50bb` so playable implied-odds hands (`22-66`, `54s-T9s`,
@@ -572,6 +621,14 @@ export function gtoCashActionOpenStrength(
   if (!cls) return 0;
   const k = chartSeat(playersBehind);
   const base = OPEN_STRENGTH[k][cls] ?? 0;
+  if (isW4cLifetimeHudActive()) {
+    if (isNineMaxEpBlockedCashOpenClass(cls, k)) {
+      return Math.min(base, 0.08);
+    }
+    if (k >= 6) {
+      return base;
+    }
+  }
   const w = v85DepthWeight(depthBB);
   if (w <= 0 || k < 4) return base;
   const target = CASH_ACTION_STRENGTH[k][cls] ?? base;
@@ -593,7 +650,9 @@ export function openTargetShare(
   if (cash === 'action' && !ante) {
     if (dealt <= 2) return V85_CASH_OPEN_TARGET_HU;
     if (dealt === 3 && k <= 2) return V85_CASH_OPEN_TARGET_THREE[k];
-    return V85_CASH_OPEN_TARGET[k];
+    return isW4cLifetimeHudActive()
+      ? RAKED_CASH_DISCIPLINED_OPEN_TARGET[k]
+      : V85_CASH_OPEN_TARGET[k];
   }
   if (dealt <= 2) return OPEN_TARGET_HU[key];
   if (dealt === 3 && k <= 2) return OPEN_TARGET_THREE[key][k];
