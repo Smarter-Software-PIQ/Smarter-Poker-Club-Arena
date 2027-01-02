@@ -2454,11 +2454,7 @@ export default function CreateTournamentModal({
                   )}
                 </div>
                 {startOutsideDailyHours && (
-                  <p
-                    className={styles.helperText}
-                    role="alert"
-                    style={{ color: '#f59e0b', marginTop: 6 }}
-                  >
+                  <p className={styles.errorText} role="alert">
                     {TOURNAMENT_CREATE_ERRORS.tournament_start_outside_daily_hours}
                   </p>
                 )}
