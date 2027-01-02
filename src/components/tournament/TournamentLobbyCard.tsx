@@ -369,6 +369,7 @@ function TournamentLobbyCardInner({
         current_players: Number(row.currentPlayers ?? row.current_players ?? NaN),
         started_at: typeof row.started_at === 'string' ? row.started_at : null,
         alreadySeated: isRegistered,
+        inviteCode,
       })
       .then((taken) => {
         if (!taken) shareTournamentLink();

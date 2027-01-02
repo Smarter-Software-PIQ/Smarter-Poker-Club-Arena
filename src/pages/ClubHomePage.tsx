@@ -303,6 +303,7 @@ import { useTournamentStartHold } from '../hooks/useTournamentStartHold';
 import MidwayMttServerUpdateModal from '../components/tournament/MidwayMttServerUpdateModal';
 import { preloadRoute } from '../utils/ChunkPreloader';
 import { prepareTableForEntry, warmTable } from '../services/tableWarmup';
+import { cashSeatJoinArrival } from '../components/common/waitlistSeatOffer';
 import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -5180,7 +5181,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             const dest = r.table_id || tableId;
             warmTable(dest);
             setPanelOpen(false);
-            navigate(`/table/${dest}`);
+            // The chair is held for sixty seconds: the table opens its buy-in.
+            const arrival = cashSeatJoinArrival(r.action, dest);
+            navigate(arrival.to, arrival.options);
           } catch (err) {
             if (!gameEntryScope.active) return;
             reportError(err, 'ClubHomePage.joinCashGame', { gameId });
@@ -5802,6 +5805,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       notedSeatColours: notedSeatColours,
       taggedSeatHere,
       inviteCode: clubInviteCode,
+      clubId: resolvedClubId || club?.id || null,
       onToggleFavorite: currentUserId ? handleToggleFavorite : undefined,
       /* The card's buttons run the SAME flows the game-lobby panel
                runs — registerMtt for a tournament, the table navigation for
@@ -5895,6 +5899,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       notedSeatColours,
       taggedSeatHere,
       clubInviteCode,
+      resolvedClubId,
+      club?.id,
       currentUserId,
       handleToggleFavorite,
       handleRegister,
@@ -6572,15 +6578,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             )}
             {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
-            {isOwner && !isAutomaticArena && (
-              <button
-                type="button"
-                className="club-membership-design"
-                onClick={() => navigate(`/clubs/${club.id}/settings#settings-lobby`)}
-              >
-                Edit Lobby Design
-              </button>
-            )}
           </div>
 
           {clubNeedsName && (

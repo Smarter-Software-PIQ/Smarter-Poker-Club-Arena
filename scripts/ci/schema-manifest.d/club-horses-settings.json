@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270101202711: the owner's setting for Horses in a club outside every union.",
+  "tables": [],
+  "functions": ["fn_club_horses_set", "fn_club_horses_state"]
+}

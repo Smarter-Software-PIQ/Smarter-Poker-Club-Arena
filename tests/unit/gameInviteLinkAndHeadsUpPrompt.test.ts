@@ -192,8 +192,8 @@ describe('lobby and table invite wiring', () => {
     expect(lobbyTable).toContain(
       "if (entry.kind === 'cash' || entry.kind === 'mtt') return false;"
     );
-    expect(lobbyTable).toContain(
-      '<InviteRowButton entry={e} inviteCode={ctx.inviteCode} onFailed={ctx.onInviteFailed} />'
+    expect(lobbyTable).toMatch(
+      /<InviteRowButton\s+entry=\{e\}\s+inviteCode=\{ctx\.inviteCode\}\s+clubId=\{ctx\.clubId\}\s+onFailed=\{ctx\.onInviteFailed\}\s+\/>/
     );
     expect(lobbyTable).toContain('gameInviteUrl(lobbyEntryInviteTarget(entry, { inviteCode }))');
     expect(lobbyTable).toContain("source: 'LobbyTable.inviteToGame'");

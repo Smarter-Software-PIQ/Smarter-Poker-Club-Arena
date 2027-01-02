@@ -239,8 +239,11 @@ describe('an engine-inert migration does not stale a certificate', () => {
       /inert = inert_versions\(repo, control, sha\) if control else frozenset\(\)/
     );
     expect(helper).toMatch(
-      /left = inert_left_out\(production, inert, certified\) if now != certified else None/
+      /left = inert_left_out\(compared, inert, certified\) if now != certified else None/
     );
+    // One function answers for the cutover and for the selector.
+    expect(helper).toMatch(/answer = cutover_answer\(rows, certified, windows, tree, inert\)/);
+    expect(selector).toMatch(/answer = module\.cutover_answer\(rows, certified,/);
     // The selector never accepts a copy the cutover cannot recognise.
     expect(
       helper.match(/inert = bounded_inert\(inert, production\['migrations'\]\)/g)?.length

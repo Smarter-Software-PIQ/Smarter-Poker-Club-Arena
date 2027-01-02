@@ -608,6 +608,12 @@ describe('LAW: 24-hour daily engine cutover Shared Memory pre-warm, instant depa
     expect(internals.ringLength()).toBeGreaterThan(1_000);
     expect(internals.packetCache.size).toBeGreaterThan(1_000);
     expect(internals.recordPartCache.size).toBeGreaterThan(1_000);
+
+    // 24 hours pass here in seconds, so seat loads are still waiting their turn (HUD_SEAT_LOADS_IN_FLIGHT). Switched
+    // off, the store sends none of them; they end here and not inside the next test's counters.
+    store.setArmed(false);
+    await flushMicrotasks(8);
+    expect([...internals.cache.values()].filter((e) => e.state === 'loading')).toEqual([]);
   }, 60_000);
 
   it('4. unarmed / switched-off store makes 0 DB calls, emits 0 telemetry fires on departure flush, and returns byte-identical {} snapshots', async () => {

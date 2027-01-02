@@ -1017,7 +1017,7 @@ describe('LAW: Wave 5 client coherency & database CPU hardening', () => {
   it('7. Eliminates hot-path { count: "exact" } double-scans across AdminDashboardPage, playerNotesLibrary, and xmttLobbyReads', async () => {
     // 7a. AdminDashboardPage source contracts
     const adminSrc = readRepo('src/pages/AdminDashboardPage.tsx');
-    expect(adminSrc).toContain(".select('user_id, role, is_active')");
+    expect(adminSrc).toContain(".select('user_id', { count: 'exact', head: true })");
     expect(adminSrc).not.toContain(".select('user_id, role, is_active', { count: 'exact' })");
     expect(adminSrc).not.toContain(".select('user_id, created_at, role', { count: 'exact' })");
     expect(adminSrc).toContain(
