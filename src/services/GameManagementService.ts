@@ -1,4 +1,10 @@
 import { masterBus } from '../core/MasterBus';
+import { cashGameCreateRefusalText } from '../config/cashGames';
+import {
+  TOURNAMENT_CREATE_ERRORS,
+  tournamentCreateDbErrorMessage,
+  tournamentCreateErrorMessage,
+} from '../lib/tournamentCreationRules';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
 import { uuid } from '../utils/uuid';
@@ -229,6 +235,28 @@ const MANAGEMENT_ERRORS: Record<string, string> = {
   contract_rule_blocked: 'This command conflicts with the published game rules.',
   command_failed: 'The command could not be completed.',
 };
+
+/** Why a closed game did not open again, in the owner's words. */
+const OPEN_AGAIN_ERRORS: Record<string, string> = {
+  not_signed_in: 'Sign In Again To Open This Game.',
+  not_on_record: 'The Settings Of This Game Are No Longer On Record. Use Add Table Or Event.',
+  same_game_open: 'A Game At These Stakes Is Already Open.',
+  already_played: 'This Tournament Was Played To Its End.',
+  comes_back_by_itself: 'The Club Makes This Game Itself, And Makes It Again By Itself.',
+};
+
+function openAgainError(reason: string, message?: string): string {
+  if (OPEN_AGAIN_ERRORS[reason]) return OPEN_AGAIN_ERRORS[reason];
+  if (TOURNAMENT_CREATE_ERRORS[reason]) return tournamentCreateErrorMessage(reason, message);
+  return MANAGEMENT_ERRORS[reason] || 'The Game Could Not Be Opened Again. Try Again.';
+}
+
+export interface OpenedAgain {
+  id: string;
+  name: string;
+  alreadyOpen: boolean;
+  startTime: string | null;
+}
 
 function managementError(reason: string | null): string | null {
   return reason ? MANAGEMENT_ERRORS[reason] || reason.replace(/_/g, ' ') : null;
@@ -695,5 +723,44 @@ export const gameManagementService = {
       masterBus.emit('TOURNAMENT_CANCELLED', { tournamentId: gameId });
     }
     return mapCommandReceipt({ ...data, game_id: gameId, command_action: 'close' });
+  },
+
+  /**
+   * The same game with the same settings. Asked twice, the server answers with
+   * the one that is open, so a lost answer is safe to ask for again.
+   */
+  async openAgain(kind: ManagedGameKind, gameId: string): Promise<OpenedAgain> {
+    const { data, error } = await supabase.rpc('fn_open_game_again', {
+      p_kind: kind,
+      p_game_id: gameId,
+    });
+    if (error) {
+      reportError(error, 'GameManagementService.openAgain', { kind, gameId });
+      throw new Error(
+        (kind === 'table'
+          ? cashGameCreateRefusalText(error)
+          : tournamentCreateDbErrorMessage(error)) ?? openAgainError('')
+      );
+    }
+    const answer = data as {
+      ok?: boolean;
+      reason?: string;
+      message?: string;
+      id?: string;
+      name?: string;
+      already_open?: boolean;
+      start_time?: string;
+    } | null;
+    if (answer?.ok !== true || !answer.name)
+      throw new Error(openAgainError(answer?.reason ?? '', answer?.message));
+    if (kind === 'table' && answer.id) masterBus.emit('TABLE_CREATED', { tableId: answer.id });
+    if (kind === 'tournament' && answer.id)
+      masterBus.emit('TOURNAMENT_UPDATED', { tournamentId: answer.id });
+    return {
+      id: answer.id ?? '',
+      name: answer.name,
+      alreadyOpen: answer.already_open === true,
+      startTime: answer.start_time ?? null,
+    };
   },
 };
