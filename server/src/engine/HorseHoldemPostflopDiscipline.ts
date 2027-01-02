@@ -2504,13 +2504,14 @@ export function applyHoldemPostflopDiscipline(
         };
         // NLH-B6 Addendum #1: Never let post-discipline people-bluff steps bypass Branch A pot-control & spew guards:
         // (a) 5-card board straight/flush chop (`playsBoardOnly`, #64166258 ThAd OOP on 3-heart 6h 4d 8h 5h 7s, or multiway;
-        //     2-way non-3-flush HU board ties remain owned by `holdemRiverBluffFoldIsPricedByPosition`).
+        //     explicit `holdemMultiwayOpeningBluffIsPriced` owns multiway board-tie bluffs, and 2-way non-3-flush HU board ties
+        //     remain owned by `holdemRiverBluffFoldIsPricedByPosition`).
         if (
           spot.street === 'river' &&
           cls.heroScore <= cls.boardScore &&
-          (spot.liveOpps.length >= 2 ||
+          ((spot.liveOpps.length >= 2 && opts.holdemMultiwayOpeningBluffIsPriced !== true) ||
             opts.holdemRiverBluffFoldIsPricedByPosition === true ||
-            (!spot.inPosition && cls.isThreeFlushBoard))
+            (!spot.inPosition && cls.isThreeFlushBoard && spot.liveOpps.length === 1))
         ) {
           return checkPost();
         }
@@ -3607,12 +3608,10 @@ export function applyHoldemPostflopDiscipline(
         // Punishes checked-through flops and checked-through turns (incl. flop-stab -> turn-check-back!) with
         // unpaired low-equity (`eq < 0.28`) blocker air at deterministic card-hash frequency (`~38%` HU / `~24%` 3-way)
         // and `0.52-0.64` pot sizing whenever no opponent is a verified sticky calling station and combined fold clears break-even!
-        const huPeopleBluffSwitchAllowed =
-          spot.liveOpps.length >= 2 ||
-          passMode === 'standalone' ||
-          (spot.street === 'river'
-            ? opts.holdemRiverBluffIsPricedOnPeople !== true
-            : opts.holdemTurnBluffIsPricedOnPeople !== true);
+        // Note: on 2-way HU turn/river in the full engine pipeline (`passMode !== 'standalone'`), `holdemOpeningPriced`
+        // (`holdemTurnBluffIsPricedOnPeople` / `holdemRiverBluffIsPricedOnPeople`) owns 2-way HU bluffs, so `pre`/`post`
+        // passes defer 2-way HU probes (`spot.liveOpps.length >= 2 || passMode === 'standalone'`) to keep `OFF` clean.
+        const huPeopleBluffSwitchAllowed = spot.liveOpps.length >= 2 || passMode === 'standalone';
         if (
           huPeopleBluffSwitchAllowed &&
           (spot.street === 'turn' || spot.street === 'river') &&
