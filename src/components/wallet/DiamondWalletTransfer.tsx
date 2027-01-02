@@ -9,6 +9,9 @@ import { playerDisplayName } from '../../utils/playerDisplayName';
 import { reportError } from '../../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { DIAMOND_TRANSFER_RECOVERY_PREFIX } from '../../lib/financialJournalKeys';
+import { FriendSearchField } from './FriendSearchField';
+import { readWalletFriends } from '../../services/walletFriends';
+import type { SearchableFriend } from '../../utils/friendSearch';
 import { askToSignInAgain, isDeadSessionRefusal } from '../../lib/deadSessionRefusal';
 
 type Request = { recipient: string; name: string; amount: number; key: string };
@@ -63,6 +66,9 @@ export default function DiamondWalletTransfer({
     }
   });
   const [recipient, setRecipient] = useState(initialRecipientId);
+  const [friends, setFriends] = useState<SearchableFriend[] | null>(null);
+  const [friendsFailed, setFriendsFailed] = useState(false);
+  const friendsLoading = useRef(false);
   const [amount, setAmount] = useState('');
   const [review, setReview] = useState<Request | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,6 +86,23 @@ export default function DiamondWalletTransfer({
   }, [sending, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
+  /* Read on the first typed letter, never when the form opens (Dan,
+     2027-01-01). A failed read is asked again on the next letter. */
+  async function loadFriends() {
+    if (friends !== null || friendsLoading.current) return;
+    friendsLoading.current = true;
+    setFriendsFailed(false);
+    try {
+      const found = await readWalletFriends(userId);
+      if (alive.current) setFriends(found);
+    } catch (error) {
+      reportError(error, 'DiamondWalletTransfer.Friends');
+      if (alive.current) setFriendsFailed(true);
+    } finally {
+      friendsLoading.current = false;
+    }
+  }
+
   async function verify() {
     if (busyRef.current || recoveryError.current) return;
     const id = recipient.trim().toLowerCase();
@@ -96,7 +119,11 @@ export default function DiamondWalletTransfer({
       units <= 0 ||
       units > 2147483647
     ) {
-      setMessage('Enter A Different Player ID And A Positive Whole Diamond Amount.');
+      setMessage(
+        initialRecipientId
+          ? 'Enter A Different Player ID And A Positive Whole Diamond Amount.'
+          : 'Choose A Friend And Enter A Positive Whole Diamond Amount.'
+      );
       return;
     }
     busyRef.current = true;
@@ -245,6 +272,7 @@ export default function DiamondWalletTransfer({
       setReview(null);
       setMessage(next.amount.toLocaleString() + ' Diamonds Sent To ' + next.name + '.');
       setAmount('');
+      if (!initialRecipientId) setRecipient('');
       onComplete();
     } catch (error) {
       if (!alive.current) return;
@@ -328,15 +356,36 @@ export default function DiamondWalletTransfer({
                 void verify();
               }}
             >
-              <label>
-                Friend Player ID
-                <input
-                  value={recipient}
-                  disabled={busy || recoveryError.current}
-                  onChange={(event) => setRecipient(event.target.value)}
-                  autoComplete="off"
-                />
-              </label>
+              {initialRecipientId ? (
+                <label>
+                  Friend Player ID
+                  <input
+                    value={recipient}
+                    disabled={busy || recoveryError.current}
+                    onChange={(event) => setRecipient(event.target.value)}
+                    autoComplete="off"
+                  />
+                </label>
+              ) : (
+                <>
+                  <FriendSearchField
+                    label="Friend"
+                    friends={friends}
+                    value={recipient}
+                    onChange={setRecipient}
+                    onSearch={() => void loadFriends()}
+                    failed={friendsFailed}
+                    disabled={busy || recoveryError.current}
+                    placeholder="Type 2 Letters To Find A Friend"
+                  />
+                  {friendsFailed && (
+                    <p role="alert">Friends Could Not Be Read. Keep Typing To Try Again.</p>
+                  )}
+                  {friends?.length === 0 && (
+                    <p>Add Friends From The Friends Page To Send Them Diamonds.</p>
+                  )}
+                </>
+              )}
               <label>
                 Diamond Amount
                 <input

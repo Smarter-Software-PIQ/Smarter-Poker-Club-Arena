@@ -1,8 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import DiamondWalletTransfer from '../../src/components/wallet/DiamondWalletTransfer';
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), probe: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  from: vi.fn(),
+  probe: vi.fn(),
+  friends: vi.fn(),
+}));
 vi.mock('../../src/lib/supabase', () => ({ supabase: mocks }));
+vi.mock('../../src/services/walletFriends', () => ({ readWalletFriends: mocks.friends }));
 vi.mock('../../src/lib/sessionRevoked', () => ({ handleEngineAuthRejection: mocks.probe }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 const sender = '10000000-0000-0000-0000-000000000001';
@@ -12,6 +18,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   vi.clearAllMocks();
+  mocks.friends.mockResolvedValue([{ id: recipient, name: 'VerifiedFriend (#7)' }]);
   mocks.from.mockImplementation((table: string) => {
     const q: any = {
       select: () => q,
@@ -26,9 +33,15 @@ beforeEach(() => {
     return q;
   });
 });
+async function chooseFriend() {
+  fireEvent.change(screen.getByLabelText('Friend', { selector: 'input' }), {
+    target: { value: 've' },
+  });
+  fireEvent.click(await screen.findByRole('option', { name: 'VerifiedFriend (#7)' }));
+}
 async function review() {
   fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' }));
-  fireEvent.change(screen.getByLabelText('Friend Player ID'), { target: { value: recipient } });
+  await chooseFriend();
   fireEvent.change(screen.getByLabelText('Diamond Amount'), { target: { value: '25' } });
   fireEvent.click(screen.getByRole('button', { name: 'Review Transfer' }));
   await screen.findByRole('button', { name: 'Confirm Transfer' });
@@ -101,10 +114,10 @@ it('allows editing after a definitive database refusal', async () => {
   expect(localStorage.getItem('diamond-transfer:' + sender)).toBeNull();
 });
 
-it('rejects an amount outside the database integer contract before creating a request', () => {
+it('rejects an amount outside the database integer contract before creating a request', async () => {
   render(<DiamondWalletTransfer userId={sender} onComplete={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' }));
-  fireEvent.change(screen.getByLabelText('Friend Player ID'), { target: { value: recipient } });
+  await chooseFriend();
   fireEvent.change(screen.getByLabelText('Diamond Amount'), { target: { value: '2147483648' } });
   fireEvent.click(screen.getByRole('button', { name: 'Review Transfer' }));
   expect(mocks.from).not.toHaveBeenCalled();
@@ -200,7 +213,7 @@ it('does not review or disclose a deleted friend', async () => {
   });
   render(<DiamondWalletTransfer userId={sender} onComplete={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' }));
-  fireEvent.change(screen.getByLabelText('Friend Player ID'), { target: { value: recipient } });
+  await chooseFriend();
   fireEvent.change(screen.getByLabelText('Diamond Amount'), { target: { value: '25' } });
   fireEvent.click(screen.getByRole('button', { name: 'Review Transfer' }));
   await screen.findByText('This Player Is No Longer Available.');
@@ -285,4 +298,40 @@ it("a delayed original receipt cannot delete another tab's newer request", async
   );
   expect(done).toHaveBeenCalledOnce();
   expect(JSON.parse(localStorage.getItem('diamond-transfer:' + sender)!)).toEqual(newer);
+});
+
+/* Dan, 2027-01-01: type to find a friend, and read nothing until something is
+   typed. This form used to ask for the friend's account id. */
+it('finds a friend by name or player number, reading the list only once typed', async () => {
+  render(<DiamondWalletTransfer userId={sender} initiallyOpen onComplete={() => {}} />);
+  const field = screen.getByLabelText('Friend', { selector: 'input' });
+  expect(mocks.friends).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: '7' } });
+  fireEvent.change(field, { target: { value: 'verif' } });
+  await screen.findByRole('option', { name: 'VerifiedFriend (#7)' });
+  expect(mocks.friends).toHaveBeenCalledOnce();
+  expect(mocks.friends).toHaveBeenCalledWith(sender);
+});
+
+it('typed text alone is never a recipient', async () => {
+  render(<DiamondWalletTransfer userId={sender} initiallyOpen onComplete={() => {}} />);
+  fireEvent.change(screen.getByLabelText('Friend', { selector: 'input' }), {
+    target: { value: 'VerifiedFriend' },
+  });
+  await screen.findByRole('option', { name: 'VerifiedFriend (#7)' });
+  fireEvent.change(screen.getByLabelText('Diamond Amount'), { target: { value: '25' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review Transfer' }));
+  await screen.findByText('Choose A Friend And Enter A Positive Whole Diamond Amount.');
+  expect(mocks.from).not.toHaveBeenCalled();
+});
+
+it('a failed read says so and the next letter asks again', async () => {
+  mocks.friends.mockRejectedValueOnce(new Error('down'));
+  render(<DiamondWalletTransfer userId={sender} initiallyOpen onComplete={() => {}} />);
+  const field = screen.getByLabelText('Friend', { selector: 'input' });
+  fireEvent.change(field, { target: { value: 'v' } });
+  await screen.findByText('Friends Could Not Be Read. Keep Typing To Try Again.');
+  fireEvent.change(field, { target: { value: 've' } });
+  await screen.findByRole('option', { name: 'VerifiedFriend (#7)' });
+  expect(screen.queryByText('Friends Could Not Be Read. Keep Typing To Try Again.')).toBeNull();
 });
