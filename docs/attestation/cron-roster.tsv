@@ -551,7 +551,8 @@ lightning-morning-digest-daily	18 14 * * *
 lightning-orphan-session-reap-15m	4,19,34,49 * * * *
 lightning-prime-time-check-5m	0-55/5 * * * *
 monthly-club-pnl	15 * 1-7 * *
-mystery-bounty-invite-5pm	11 22,23 * * *
+mystery-bounty-first-timer-noon	3 17,18 * * *
+mystery-bounty-invite-330pm	31 20,21 * * *
 pgrst-reload-watchdog	8,23,38,53 * * * *
 pnm-locations-refresh	19,49 * * * *
 pnm-tournament-digests	* * * * *
