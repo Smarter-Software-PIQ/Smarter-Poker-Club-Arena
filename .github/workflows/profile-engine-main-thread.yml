@@ -68,6 +68,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Start from a machine without perf tools, as the engine host is
+        run: |
+          set -euo pipefail
+          # GitHub's image began to ship linux-tools-common. The installer rightly
+          # refuses a host that holds another version than the pinned one, so this
+          # check was red on every pull request from December 23, 2026 and proved
+          # nothing. Only this disposable runner is changed.
+          if dpkg-query --show linux-tools-common 2>/dev/null; then
+            sudo apt-get purge --yes linux-tools-common
+          fi
       - name: Qualify signed exact tools packages without service restart
         run: |
           set -euo pipefail
