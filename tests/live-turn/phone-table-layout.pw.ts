@@ -3109,11 +3109,12 @@ test.describe('a bet reads as the player who made it, whatever the game', () => 
  * his hole cards". Every seat holds the button once, and the hands on both sides
  * of it turn over with the chips still down, then the board runs out. */
 test.describe('the dealer button never covers a shown hand', () => {
-  for (const [label, width, height, seats, cards] of [
-    ['nine players, PLO5 on a desktop', 1440, 900, 9, 5],
-    ['six players, PLO6 on a laptop', 1280, 800, 6, 6],
-    ["nine players, hold'em on a desktop", 1440, 900, 9, 2],
-    ['nine players, PLO5 on a phone', 390, 700, 9, 5],
+  for (const [label, width, height, seats, cards, bounty] of [
+    // His own game: a nine-seat hold'em Free Buy, where a bounty tag takes more of the rail.
+    ["nine players, a hold'em bounty tournament on a desktop", 1440, 900, 9, 2, true],
+    ['nine players, PLO5 on a desktop', 1440, 900, 9, 5, false],
+    ['six players, PLO6 on a laptop', 1280, 800, 6, 6, false],
+    ['nine players, PLO5 on a phone', 390, 700, 9, 5, false],
   ] as const)
     test.describe(label, () => {
       test.use({
@@ -3130,7 +3131,7 @@ test.describe('the dealer button never covers a shown hand', () => {
           height,
           seats,
           art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
-          game: { cards },
+          ...(bounty ? { tournament: 'mtt' as const, bounties: true } : { game: { cards } }),
         });
         const clear = (what: string) =>
           expect

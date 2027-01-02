@@ -12,7 +12,9 @@ spot, two things kept it there off the touch-phone layout:
 1. A spot already given was rechecked against bets, plates, the board and the pot only. Cards were not in the list.
 2. Face-up cards were in the "would rather miss" list, dropped as soon as the felt was crowded.
 
-A wide Omaha hand reaches the button most easily. On the previous build, nine-seat PLO5 at 1440x900, the whole button
+He plays nine-seat hold'em Free Buys, and that table does it: the bounty tags take the room beside the upper seats, and
+on the previous build at 1440x900 the button stood on the ace of the all-in player next to it. A wide Omaha hand reaches
+the button too. On the previous build, nine-seat PLO5 at 1440x900, the whole button
 stood on the cards beside dealer seats 3, 7 and 8 from the flop to the river; six-seat PLO5 and PLO6 did it too.
 
 ## What changed
