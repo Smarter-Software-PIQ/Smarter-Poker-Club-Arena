@@ -63884,9 +63884,6 @@ export class HorseLogic {
           }
           const heroFullSc = scoreHoldem([...player.cards, ...board], 7, false);
           const boardFullSc = scoreHoldem([...board], 5, false);
-          if (heroFullSc <= boardFullSc) {
-            return decision;
-          }
           const heroRawCat = Math.floor(heroFullSc / 0x100000);
           const boardRankSet = new Set(board.map((c) => c.rank));
           const heroHasMadePairPlus =
@@ -64313,56 +64310,6 @@ export class HorseLogic {
       const turnPeopleOwns = turnPeopleOn && turnLine === 'chk';
       if (turnLine !== null && (turnPeopleOwns || bluffOn)) {
         if (value) return decision;
-        if (
-          isW4cOptionActive(opts) &&
-          Array.isArray(player.cards) &&
-          player.cards.length === 2 &&
-          board.length === 4
-        ) {
-          const clsTurnBluff = classifyHoldemPostflopHand(
-            [player.cards[0]!, player.cards[1]!],
-            board,
-            player.knownDeadCards ?? [],
-            vi
-          );
-          const secondTurnBoardRank = clsTurnBluff.boardDistinctRanksDesc[1] ?? 0;
-          if (
-            clsTurnBluff.heroHasOwnPair &&
-            (clsTurnBluff.isGenuineTwoPairPlus ||
-              clsTurnBluff.isOverpair ||
-              clsTurnBluff.isTopPair ||
-              (secondTurnBoardRank > 0 && clsTurnBluff.heroOwnPairRank >= secondTurnBoardRank))
-          ) {
-            return decision;
-          }
-          if (
-            !inPosition &&
-            (clsTurnBluff.isThreeFlushBoard || clsTurnBluff.hasFourCardBoardBeatHazard) &&
-            clsTurnBluff.strongCleanDrawOuts < 4
-          ) {
-            const turnSuitCounts = new Map<string, number>();
-            for (const bc of board)
-              turnSuitCounts.set(bc.suit, (turnSuitCounts.get(bc.suit) ?? 0) + 1);
-            let holdsTurnFlushBlocker = false;
-            for (const [s, cnt] of turnSuitCounts) {
-              if (cnt >= 3) {
-                holdsTurnFlushBlocker = player.cards.some(
-                  (hc) => hc.suit === s && (RANK_VALUES[hc.rank] ?? 0) >= (cnt >= 4 ? 10 : 12)
-                );
-              }
-            }
-            const preflopRaisesTurn = (gs.actionHistory ?? []).filter(
-              (a) =>
-                a.stage === 'preflop' &&
-                (a.action === 'raise' ||
-                  (a.action === 'all_in' &&
-                    ((a.amount ?? 0) > gs.bigBlind || a.isFullRaise === true)))
-            ).length;
-            if (!holdsTurnFlushBlocker && preflopRaisesTurn >= 2) {
-              return decision;
-            }
-          }
-        }
         const rec =
           opts.mind !== false ? HorseMind.holdemTurnFirstWagerFoldRecordOf(opp.user_id) : null;
         // with no lifetime turn record of either size, his recent record of folds to a bet (unsized) is his record
@@ -64462,6 +64409,56 @@ export class HorseLogic {
               turnPeopleOwns ? 'holdem_turn_people_bluff_no_edge' : 'holdem_opening_bluff_no_edge'
             );
           return decision;
+        }
+        if (
+          isW4cOptionActive(opts) &&
+          Array.isArray(player.cards) &&
+          player.cards.length === 2 &&
+          board.length === 4
+        ) {
+          const clsTurnBluff = classifyHoldemPostflopHand(
+            [player.cards[0]!, player.cards[1]!],
+            board,
+            player.knownDeadCards ?? [],
+            vi
+          );
+          const secondTurnBoardRank = clsTurnBluff.boardDistinctRanksDesc[1] ?? 0;
+          if (
+            clsTurnBluff.heroHasOwnPair &&
+            (clsTurnBluff.isGenuineTwoPairPlus ||
+              clsTurnBluff.isOverpair ||
+              clsTurnBluff.isTopPair ||
+              (secondTurnBoardRank > 0 && clsTurnBluff.heroOwnPairRank >= secondTurnBoardRank))
+          ) {
+            return decision;
+          }
+          if (
+            !inPosition &&
+            (clsTurnBluff.isThreeFlushBoard || clsTurnBluff.hasFourCardBoardBeatHazard) &&
+            clsTurnBluff.strongCleanDrawOuts < 4
+          ) {
+            const turnSuitCounts = new Map<string, number>();
+            for (const bc of board)
+              turnSuitCounts.set(bc.suit, (turnSuitCounts.get(bc.suit) ?? 0) + 1);
+            let holdsTurnFlushBlocker = false;
+            for (const [s, cnt] of turnSuitCounts) {
+              if (cnt >= 3) {
+                holdsTurnFlushBlocker = player.cards.some(
+                  (hc) => hc.suit === s && (RANK_VALUES[hc.rank] ?? 0) >= (cnt >= 4 ? 10 : 12)
+                );
+              }
+            }
+            const preflopRaisesTurn = (gs.actionHistory ?? []).filter(
+              (a) =>
+                a.stage === 'preflop' &&
+                (a.action === 'raise' ||
+                  (a.action === 'all_in' &&
+                    ((a.amount ?? 0) > gs.bigBlind || a.isFullRaise === true)))
+            ).length;
+            if (!holdsTurnFlushBlocker && preflopRaisesTurn >= 2) {
+              return decision;
+            }
+          }
         }
         const bluffed: HorseDecision = { ...(legal.get(pick.bet.to) as HorseDecision), thinkTime };
         if (tele) {

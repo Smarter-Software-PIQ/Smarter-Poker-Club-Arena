@@ -2503,8 +2503,15 @@ export function applyHoldemPostflopDiscipline(
           return legalCheck.action === 'check' ? legalCheck : decision;
         };
         // NLH-B6 Addendum #1: Never let post-discipline people-bluff steps bypass Branch A pot-control & spew guards:
-        // (a) 5-card board straight/flush chop (`playsBoardOnly`, #64166258 ThAd on 6h 4d 8h 5h 7s)
-        if (spot.street === 'river' && cls.heroScore <= cls.boardScore) {
+        // (a) 5-card board straight/flush chop (`playsBoardOnly`, #64166258 ThAd OOP on 3-heart 6h 4d 8h 5h 7s, or multiway;
+        //     2-way non-3-flush HU board ties remain owned by `holdemRiverBluffFoldIsPricedByPosition`).
+        if (
+          spot.street === 'river' &&
+          cls.heroScore <= cls.boardScore &&
+          (spot.liveOpps.length >= 2 ||
+            opts.holdemRiverBluffFoldIsPricedByPosition === true ||
+            (!spot.inPosition && cls.isThreeFlushBoard))
+        ) {
           return checkPost();
         }
         // (b) River non-top-pair 2nd/3rd/underpair self-value-cut / bluff override (#64166685 9s8d on 2s Th 3d 9c 3c)
@@ -3604,8 +3611,8 @@ export function applyHoldemPostflopDiscipline(
           spot.liveOpps.length >= 2 ||
           passMode === 'standalone' ||
           (spot.street === 'river'
-            ? opts.holdemRiverBluffIsPricedOnPeople === true
-            : opts.holdemTurnBluffIsPricedOnPeople === true);
+            ? opts.holdemRiverBluffIsPricedOnPeople !== true
+            : opts.holdemTurnBluffIsPricedOnPeople !== true);
         if (
           huPeopleBluffSwitchAllowed &&
           (spot.street === 'turn' || spot.street === 'river') &&
