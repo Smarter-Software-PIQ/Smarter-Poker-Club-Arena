@@ -14,7 +14,7 @@ describe('which tests nobody runs', () => {
       'run: node --test tests/named.test.mjs',
       'run: node --test operations/kit/*.test.mjs',
       'run: bash scripts/ci/proof.sh',
-      '# tests/commented.test.mjs was here once',
+      '# once it ran tests/commented.test.mjs',
     ].join('\n'),
     'scripts/ci/proof.sh': 'node --test "$repo/tests/by-script.test.mjs"',
     'scripts/ci/idle.sh': 'node --test tests/by-nobodys-script.test.mjs',

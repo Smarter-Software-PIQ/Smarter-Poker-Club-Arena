@@ -14,7 +14,7 @@ script or other test runs, and runs them; a new one needs no line anywhere. One 
 and is removed. `tests/notification-publication.test.mjs` looked for PostgreSQL only where the
 Ops Mac keeps it, and now takes the one the machine has.
 
-Issue #15842: the days December 30, 31 and January 1 are anchored. Issue #15430: the engine test times are refreshed.
+Issue #15842: the days December 30, 31 and January 1 are anchored.
 
 Post-Deploy E2E's "cashier function drift" had the same kind of cause: the contract of an older published commit read
 against a database that follows main. #15913 repaired it the same morning.
