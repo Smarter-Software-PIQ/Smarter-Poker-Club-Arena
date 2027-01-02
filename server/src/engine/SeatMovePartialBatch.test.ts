@@ -266,6 +266,7 @@ describe('Main takes the open seat before another feeder deal', () => {
       expect.objectContaining({ type: 'seat_moved', user_id: player })
     );
     engine.waitingForBB = new Set();
+    engine.postingBBToEnter = new Set();
     engine.tournamentMovePauseOwners = new Set();
     engine.disconnectEngine.isSittingOut = () => false;
     engine.minPlayersToDeal = () => 2;

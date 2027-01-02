@@ -3620,13 +3620,11 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       // anchor (2026-12-26) the button is the eligible seat before the small
       // blind, so an arrival can sit between them. Dealt in there they would
       // come in behind the blinds and split the button from its small blind.
-      const behindTheButton =
-        sbSeatIndex > 0 &&
-        buttonSeatIndex > 0 &&
-        (buttonSeatIndex < sbSeatIndex
-          ? seat.seat_number > buttonSeatIndex && seat.seat_number < sbSeatIndex
-          : buttonSeatIndex > sbSeatIndex &&
-            (seat.seat_number > buttonSeatIndex || seat.seat_number < sbSeatIndex));
+      const behindTheButton = this.isBehindTheButton(
+        seat.seat_number,
+        buttonSeatIndex,
+        sbSeatIndex
+      );
       if (
         (sbSeatIndex > 0 && seat.seat_number === sbSeatIndex) ||
         (buttonSeatIndex > 0 && seat.seat_number === buttonSeatIndex) ||
