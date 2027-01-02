@@ -54,7 +54,7 @@
 import { wholePrizePool } from '../../utils/tournamentPrizeFunding';
 import { formatGameTitle, formatTournamentTitle } from '../../utils/formatGameTitle';
 import { formatPopupText } from '../../utils/popupStyle';
-import { formatBuyInShort, totalBuyIn } from '../../utils/buyIn';
+import { formatBuyInShort } from '../../utils/buyIn';
 import { overlayMessage, type OverlayAnnouncement } from '../../utils/overlayAnnouncements';
 import type { TickerTone } from './tickerTheme';
 
@@ -102,8 +102,6 @@ export interface TickerItem {
   deadlineMs?: number;
   /** Absolute epoch ms after which the item is dropped, poll or no poll. */
   expiresAt?: number;
-  /** Entry price with its fee, for a starting-soon item (lib/startingSoonNudge). */
-  entryCost?: number;
   /** Where clicking the bar goes. */
   tournamentId?: string;
   tableId?: string;
@@ -119,8 +117,6 @@ export interface TickerItem {
    * the event without holding on to the row it came from.
    */
   subject: string;
-  /** Whether the viewer has already paid to enter. Drives the toasts only. */
-  registeredByViewer?: boolean;
 }
 
 /** Between the fields of one announcement. */
@@ -203,7 +199,6 @@ export interface UpcomingTournament {
   /** tournaments.buy_in_fee - the house cut. */
   buyInFee: number;
   registered: number;
-  isRegistered: boolean;
 }
 
 /**
@@ -244,8 +239,6 @@ export function startingSoonItem(t: UpcomingTournament): TickerItem {
     deadlineMs: t.startsAt,
     windowMs: 5 * 60_000,
     subject: formatTournamentTitle(t.name),
-    registeredByViewer: t.isRegistered,
-    entryCost: totalBuyIn(t.buyIn, t.buyInFee, t),
     // Matches the window the render used to filter on: an event stays on the
     // bar for thirty seconds past its start time, then it is simply running.
     expiresAt: t.startsAt + 30_000,

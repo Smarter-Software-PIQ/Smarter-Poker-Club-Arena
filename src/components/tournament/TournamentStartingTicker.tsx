@@ -65,17 +65,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { supabase } from '../../lib/supabase';
 import { reportError, reportWarning } from '../../utils/errorReporter';
-import { busToast, masterBus, type BusPayloadMap } from '../../core/MasterBus';
-import {
-  isFacingAction,
-  nudgeMessage,
-  pickStartingSoonNudge,
-  readNudgeLedger,
-  recordNudge,
-  startingSoonScopeFilter,
-  writeNudgeLedger,
-  type NudgeCandidate,
-} from '../../lib/startingSoonNudge';
+import type { BusPayloadMap } from '../../core/MasterBus';
+import { startingSoonScopeFilter } from '../../lib/startingSoonScope';
 import { useTableSettings } from '../../hooks/useTableSettings';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import {
@@ -469,8 +460,6 @@ function TickerHost() {
     signal: AbortSignal;
     promise: Promise<Scope | null>;
   } | null>(null);
-  const notifiedRef = useRef<Record<string, { fiveMin: boolean; ninetySec: boolean }>>({});
-  const itemsRef = useRef(items);
 
   const headerBottom = useTopChromeOffset(location.pathname);
   /* The two states in which this bar must say nothing: a player who asked to be
@@ -495,7 +484,7 @@ function TickerHost() {
     ) => {
       if ('isAuthenticated' in payload) {
         // Token rotation re-emits auth for the same viewer. Keep the confirmed
-        // rail and its toast history; there is no account transition to replay.
+        // rail; there is no account transition to replay.
         if (scopeRef.current?.userId === payload.userId) return;
         resetTickerSettingsCache();
       }
@@ -504,8 +493,6 @@ function TickerHost() {
       scopeEpochRef.current += 1;
       scopeRef.current = null;
       scopeInFlightRef.current = null;
-      itemsRef.current = [];
-      notifiedRef.current = {};
       setItems([]);
       setManagedTicker((previous) => ({
         ...previous,
@@ -661,42 +648,6 @@ function TickerHost() {
             const nowIso = new Date().toISOString();
             const horizonIso = new Date(Date.now() + LEAD_MS).toISOString();
 
-            /* DB LOAD PASS 2026-08-24: the player's own registrations used to be
-           fetched AFTER the upcoming-events query, filtered by the ids it
-           returned - three round trips in strict series on every poll tick.
-           There is no real dependency between them, so both are in flight at
-           once and intersected here. */
-            const registrationsPromise = sources.starting_soon
-              ? (async () => {
-                  if (!scope.userId) return new Set<string>();
-                  const { data: regData, error } = await supabase
-                    .from('tournament_players')
-                    .select('tournament_id')
-                    // The column is written by TournamentService in LOWER case
-                    // ('registered' on entry, flipped to 'playing' at start). Both
-                    // live values are kept: this list is only ever intersected with
-                    // pre-start MTTs, so 'playing' cannot leak a running event onto
-                    // the bar, and keeping it means a re-entry row mid-flip still
-                    // reads as entered.
-                    .eq('user_id', scope.userId)
-                    .in('status', ['registered', 'playing'])
-                    // ORDER BY is required, not cosmetic: a bare LIMIT in Postgres
-                    // returns ARBITRARY rows.
-                    .order('registered_at', { ascending: false })
-                    .limit(200)
-                    .abortSignal(signal);
-                  if (error) {
-                    if (!isCanceledTickerRequest(error, signal)) {
-                      reportError(error, 'TournamentStartingTicker.fetchRegistrations');
-                    }
-                    return null;
-                  }
-                  return new Set(
-                    (regData || []).map((r: { tournament_id: string }) => r.tournament_id)
-                  );
-                })()
-              : Promise.resolve(new Set<string>());
-
             /* The player's clubs, as it always was; with a union, the clubs
                and the unions (startingSoonScopeFilter, 2026-12-31). */
             const upcomingRows = supabase
@@ -785,14 +736,12 @@ function TickerHost() {
                   .abortSignal(signal)
               : Promise.resolve({ data: [], error: null } as const);
 
-            const [upcomingRes, myRegs, overlayRes, opsTournamentRes, opsTableRes] =
-              await Promise.all([
-                upcomingPromise,
-                registrationsPromise,
-                overlayPromise,
-                opsTournamentPromise,
-                opsTablePromise,
-              ]);
+            const [upcomingRes, overlayRes, opsTournamentRes, opsTableRes] = await Promise.all([
+              upcomingPromise,
+              overlayPromise,
+              opsTournamentPromise,
+              opsTablePromise,
+            ]);
 
             const auth = await import('../../lib/authUtils').then((m) => m.readLocalSession());
             if (
@@ -807,8 +756,8 @@ function TickerHost() {
             const next: TickerItem[] = [];
             const failedKinds = new Set<TickerItem['kind']>();
 
-            if (upcomingRes.error || myRegs === null) {
-              if (upcomingRes.error && !isCanceledTickerRequest(upcomingRes.error, signal)) {
+            if (upcomingRes.error) {
+              if (!isCanceledTickerRequest(upcomingRes.error, signal)) {
                 reportError(upcomingRes.error, 'TournamentStartingTicker.fetchUpcoming');
                 firstFeedError ??= upcomingRes.error;
               }
@@ -830,7 +779,6 @@ function TickerHost() {
                   buyIn: Number(t.buy_in_amount) || 0,
                   buyInFee: Number(t.buy_in_fee) || 0,
                   registered: Number(t.current_players) || 0,
-                  isRegistered: myRegs.has(String(t.id)),
                 };
                 if (!Number.isFinite(upcoming.startsAt)) continue;
                 next.push(startingSoonItem(upcoming));
@@ -1067,10 +1015,6 @@ function TickerHost() {
      Only runs while something with a clock is actually on the bar. */
   const hasClock = lane.some((entry) => typeof entry.deadlineMs === 'number');
   useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
-
-  useEffect(() => {
     if (!hasClock && lane.length === 0) return undefined;
     const tick = setInterval(() => {
       if (!isTickerDocumentVisible()) return;
@@ -1086,49 +1030,11 @@ function TickerHost() {
     };
   }, [hasClock, lane.length]);
 
-  /* The two toasts a REGISTERED player gets, which are separate from the bar:
-     the bar is for the room, these are for the person who already paid. */
-  const upcomingForToasts = useMemo(
-    () =>
-      items.filter(
-        (entry) =>
-          sources.starting_soon &&
-          entry.kind === 'starting_soon' &&
-          typeof entry.deadlineMs === 'number'
-      ),
-    [items, sources.starting_soon]
-  );
-  useEffect(() => {
-    if (upcomingForToasts.length === 0) return undefined;
-    const tick = setInterval(() => {
-      if (!isTickerDocumentVisible()) return;
-      const currentNow = Date.now();
-      itemsRef.current.forEach((entry) => {
-        if (entry.kind !== 'starting_soon' || typeof entry.deadlineMs !== 'number') return;
-        if (!entry.registeredByViewer) return;
-        const sLeft = Math.round((entry.deadlineMs - currentNow) / 1000);
-        if (sLeft > 300 || sLeft < 0) return;
-        const state = notifiedRef.current[entry.id] || { fiveMin: false, ninetySec: false };
-        let changed = false;
-        if (!state.fiveMin) {
-          state.fiveMin = true;
-          changed = true;
-          if (sLeft > 120) {
-            busToast(`MTT "${entry.subject}" starts in 5 minutes!`, 'clock', 8000);
-          }
-        }
-        if (!state.ninetySec && sLeft <= 90) {
-          state.ninetySec = true;
-          changed = true;
-          if (sLeft > 10) {
-            busToast(`MTT "${entry.subject}" starts in 90 seconds!`, 'clock', 8000);
-          }
-        }
-        if (changed) notifiedRef.current[entry.id] = state;
-      });
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [upcomingForToasts.length]);
+  /* THE BAR IS THE ONLY STARTING-SOON ANNOUNCEMENT (owner 2027-01-02). Three toasts
+     used to slide in over it: five minutes and ninety seconds for an entrant, and
+     one word about a cheap event to everybody else. On a phone they covered the top
+     of the screen to repeat what the bar was saying. Nothing here raises a toast.
+     Law: tests/the-starting-soon-bar-speaks-once.law.test.tsx. */
 
   const dismiss = useCallback((entry: TickerItem) => {
     setDismissed(dismissItem(entry.id, entry.kind));
@@ -1151,82 +1057,6 @@ function TickerHost() {
     },
     [navigate]
   );
-
-  /* ONE WORD TO A PLAYER WHO IS NOT REGISTERED (2026-12-31). Every rule is in
-     lib/startingSoonNudge: a free or small event, once per event, at most one
-     in twenty minutes, never while facing action, never when Tournament
-     Starting is turned off. It is a toast with a View button; the button is
-     the only thing that opens the event, and nothing here moves the view. */
-  const nudgeBusyRef = useRef(false);
-  const offerStartingSoonNudge = useCallback(
-    (entries: TickerItem[], currentNow: number) => {
-      const userId = scopeRef.current?.userId;
-      if (!userId || nudgeBusyRef.current) return;
-      const candidates: NudgeCandidate[] = [];
-      for (const entry of entries) {
-        if (entry.kind !== 'starting_soon' || !entry.tournamentId) continue;
-        if (typeof entry.deadlineMs !== 'number' || typeof entry.entryCost !== 'number') continue;
-        candidates.push({
-          tournamentId: entry.tournamentId,
-          name: entry.subject ?? 'Tournament',
-          price: entry.entryCost,
-          startsAtMs: entry.deadlineMs,
-          registeredByViewer: entry.registeredByViewer === true,
-        });
-      }
-      const ledger = readNudgeLedger(userId);
-      // Asked before the switch is read: most seconds there is nothing to say.
-      if (
-        !pickStartingSoonNudge(candidates, {
-          now: currentNow,
-          ledger,
-          facingAction: false,
-          muted: false,
-        })
-      )
-        return;
-      nudgeBusyRef.current = true;
-      void import('../../services/startingSoonNudgeMute')
-        .then(({ readStartingSoonMuted }) => readStartingSoonMuted(userId, currentNow))
-        .then((muted) => {
-          if (scopeRef.current?.userId !== userId) return;
-          const now = Date.now();
-          const fresh = readNudgeLedger(userId);
-          const pick = pickStartingSoonNudge(candidates, {
-            now,
-            ledger: fresh,
-            facingAction: isFacingAction(),
-            muted,
-          });
-          if (!pick) return;
-          writeNudgeLedger(userId, recordNudge(fresh, pick.tournamentId, now));
-          const path = `/tournaments/${pick.tournamentId}`;
-          masterBus.emit('SHOW_TOAST', {
-            severity: 'info',
-            message: nudgeMessage(pick, now),
-            source: 'startingSoonNudge',
-            durationMs: 10_000,
-            actionLabel: 'View',
-            onAction: () => navigate(path),
-          });
-        })
-        .catch((err) => reportError(err, 'TournamentStartingTicker.startingSoonNudge'))
-        .finally(() => {
-          nudgeBusyRef.current = false;
-        });
-    },
-    [navigate]
-  );
-
-  useEffect(() => {
-    if (upcomingForToasts.length === 0) return undefined;
-    const look = () => {
-      if (isTickerDocumentVisible()) offerStartingSoonNudge(itemsRef.current, Date.now());
-    };
-    look();
-    const timer = setInterval(look, 5000);
-    return () => clearInterval(timer);
-  }, [upcomingForToasts.length, offerStartingSoonNudge]);
 
   /* ── IS THE BAR ACTUALLY ON SCREEN? ───────────────────────────────────────
      One boolean, computed above every early return, because two things need
