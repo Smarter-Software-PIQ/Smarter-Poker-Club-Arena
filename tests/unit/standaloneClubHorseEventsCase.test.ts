@@ -11,13 +11,15 @@ import {
  */
 interface Faults {
   nobodyComes?: boolean;
+  doorShut?: boolean;
+  noTable?: boolean;
   neverStarts?: boolean;
   neverEnds?: boolean;
   horseWins?: boolean;
   prizeTwice?: boolean;
   prizeLost?: boolean;
   staysAfterOff?: boolean;
-  playerLosesChair?: boolean;
+  playerLosesPlace?: boolean;
   entryKept?: boolean;
   notRefunded?: boolean;
   staysMember?: boolean;
@@ -95,7 +97,7 @@ function club(faults: Faults = {}) {
         for (const row of c.out.filter((one) => unstarted(one.game))) {
           const game = c.games[row.game];
           game.inside = game.inside.filter((who) => who !== row.horse);
-          if (faults.playerLosesChair) game.inside = [];
+          if (faults.playerLosesPlace) game.inside = [];
           home(row.horse, faults.entryKept ? 0 : 1);
         }
       return ok(state());
@@ -104,8 +106,9 @@ function club(faults: Faults = {}) {
       c.events = args.p_enabled as boolean;
       return ok(state());
     }
-    if (fn === 'fn_take_seat_and_buy_in') {
-      c.games[String(args.p_table_id).replace('t-', '')].inside.push(token);
+    if (fn === 'fn_register_for_tournament_request') {
+      if (faults.doorShut) return ok({ ok: false, reason: 'registration_closed' });
+      c.games[String(args.p_tournament_id)].inside.push(token);
       c.wallets[token] -= 1;
       return ok({ ok: true });
     }
@@ -128,7 +131,9 @@ function club(faults: Faults = {}) {
   let polls = 0;
   const svc = vi.fn(async (path: string) => {
     const id = /(?:tournament_id|\?id)=eq\.([^&]+)/.exec(path)?.[1] ?? '';
-    if (path.startsWith('tables?')) return [{ id: `t-${id}`, status: 'waiting', max_players: 3 }];
+    // A Sit & Go for three has no table until the engine starts it (run 53322280670 asked for one at once).
+    if (path.startsWith('tables?'))
+      return unstarted(id) || faults.noTable ? [] : [{ id: `t-${id}` }];
     if (path.startsWith('tournament_players?')) {
       if (!path.includes('status=in')) return c.games[id].entrants;
       floor();
@@ -207,6 +212,7 @@ function club(faults: Faults = {}) {
     steps,
     rpc,
     stop,
+    play,
     created,
     failed: () => steps.filter((s) => !s.ok).map((s) => s.name),
   };
@@ -214,7 +220,7 @@ function club(faults: Faults = {}) {
 
 const PAID = 'Horses in events: it paid the whole prize once, to whoever won';
 const OFF =
-  'Horses in events: the owner turned them off, it went home with its entry, and its player kept the chair';
+  'Horses in events: the owner turned them off, it went home with its entry, and its player kept the place';
 const RESULT =
   "Horses in events: the owner's result is what the bank gained or lost, and no Horse is still a member";
 
@@ -230,6 +236,7 @@ describe('the live proof of borrowed Horses in a Sit & Go', () => {
     expect(t.c).toMatchObject({ on: false, events: false, out: [], closed: ['e2'], bank });
     expect(t.c.were).toHaveLength(2);
     expect(t.stop).toHaveBeenCalled();
+    expect(t.play).toHaveBeenCalledWith(expect.objectContaining({ tableId: 't-e1' }));
     expect(t.created.map((config) => [config.type, config.maxPlayers, config.minPlayers])).toEqual([
       ['sng', 3, 3],
       ['sng', 3, 3],
@@ -237,6 +244,8 @@ describe('the live proof of borrowed Horses in a Sit & Go', () => {
   });
 
   it.each<[string, Faults, string]>([
+    ['a player cannot register', { doorShut: true }, 'Horses in events'],
+    ['the started game never has a table', { noTable: true }, 'Horses in events'],
     ['nobody comes', { nobodyComes: true }, 'Horses in events'],
     ['the full game never starts', { neverStarts: true }, 'Horses in events'],
     ['the game never ends', { neverEnds: true }, 'Horses in events'],
@@ -244,7 +253,7 @@ describe('the live proof of borrowed Horses in a Sit & Go', () => {
     ['the prize of a Horse is paid twice', { horseWins: true, prizeTwice: true }, PAID],
     ['the prize of a Horse never reaches the bank', { horseWins: true, prizeLost: true }, PAID],
     ['a Horse stays in the game after off', { staysAfterOff: true }, OFF],
-    ['the player loses the chair with it', { playerLosesChair: true }, OFF],
+    ['the player loses the place with it', { playerLosesPlace: true }, OFF],
     ['its entry does not come back', { entryKept: true }, OFF],
     [
       'the player is not paid back',

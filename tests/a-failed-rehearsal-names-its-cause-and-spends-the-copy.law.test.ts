@@ -35,6 +35,46 @@ function detail(direction: string, out: string) {
   return JSON.parse(r.stdout);
 }
 
+/**
+ * January 2, 2027: a certification asked the live engine for its release at 7:01:08 AM Chicago, in the
+ * middle of the 7:00 cutover, was told 503 once, and refused 39bdb629 as serving_baseline_unknown.
+ */
+describe('the live engine is asked again while it is being replaced', () => {
+  const ask = (answersFrom: number) => {
+    const calls = join(mkdtempSync(join(tmpdir(), 'serving-')), 'calls');
+    writeFileSync(calls, '');
+    return bash(`
+      now=1000000
+      tick=${JSON.stringify(calls)}
+      date() { echo $(( 1000000 + 15 * $(wc -l < "$tick") )); }
+      sleep() { :; }
+      log() { echo "$*" >&2; }
+      curl() {
+        echo asked >> "$tick"
+        [ "$(wc -l < "$tick")" -ge ${answersFrom} ] || { echo 'curl: (22) 503' >&2; return 22; }
+        echo '{"releaseSha":"${'a'.repeat(40)}"}'
+      }
+      if serving=$(serving_release); then echo "serving $serving"; else echo refused; fi
+      wc -l < "$tick"
+    `);
+  };
+  it('takes the release it names once the cutover is over', () => {
+    const waited = ask(12);
+    expect(waited.status, waited.stderr).toBe(0);
+    expect(waited.stdout.split(/\s+/).slice(0, 3)).toEqual(['serving', 'a'.repeat(40), '12']);
+  });
+  it('still refuses an engine that stays silent past the break, in bounded time', () => {
+    const silent = ask(10_000);
+    expect(silent.status, silent.stderr).toBe(0);
+    const [verdict, asked] = silent.stdout.trim().split(/\s+/);
+    expect(verdict).toBe('refused');
+    expect(Number(asked)).toBe(32);
+    expect(STANDBY).toMatch(
+      /if ! serving=\$\(serving_release\); then\n\s+record 'serving_baseline_unknown'/
+    );
+  });
+});
+
 describe('a failed rehearsal names its cause', () => {
   it('reads the reasons of the last swap verdict the trial printed', () => {
     const out = [

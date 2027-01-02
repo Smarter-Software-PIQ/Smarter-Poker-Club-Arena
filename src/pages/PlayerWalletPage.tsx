@@ -976,12 +976,14 @@ function PlayerWalletAccount({
   const handleSendDiamonds = async () => {
     if (!user?.id) return;
     if (sendInFlightRef.current) return;
-    const amount = Math.floor(Number(sendAmount));
+    /* Digits only: "1.5" used to become 1 and "1e3" a thousand, neither of
+       which the player had typed. */
+    const amount = /^\d+$/.test(sendAmount.trim()) ? Number(sendAmount) : NaN;
     if (!recipientId) {
       toast.error('Choose A Friend To Send To');
       return;
     }
-    if (!Number.isFinite(amount) || amount < MIN_DIAMOND_SEND) {
+    if (!Number.isSafeInteger(amount) || amount < MIN_DIAMOND_SEND) {
       toast.error('Enter A Whole Number Of Diamonds');
       return;
     }
