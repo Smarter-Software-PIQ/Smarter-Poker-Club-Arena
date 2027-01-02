@@ -240,13 +240,20 @@ it('a storm of writers is not slowed by its own alerts', async () => {
   expect(last()).toContain('40 GAMES HAVE STOPPED');
   await long;
   for (let i = 0; i < 3; i++) await drain();
+  // Asked before the count: a finding that is missing from it was refused, and this says why, or it
+  // still waits. On January 2 a run counted 33 of 41 and could say neither.
+  expect(
+    db.one(
+      `SELECT coalesce(string_agg(DISTINCT sqlstate || ' ' || message, '; '), 'none refused') FROM public.ca_incident_file_failures`
+    )
+  ).toBe('none refused');
+  expect(queued()).toBe('0');
   // Every finding is on the one incident: the long writer's and all forty.
   expect(
     db.one(
       `SELECT occurrences FROM public.ca_drift_incidents WHERE dedupe_key = 'storm' AND status = 'open'`
     )
   ).toBe('41');
-  expect(db.one(`SELECT count(*) FROM public.ca_incident_file_failures`)).toBe('0');
 }, 60_000);
 
 it('a finding whose incident is locked is filed after the commit, with everything it said', async () => {
