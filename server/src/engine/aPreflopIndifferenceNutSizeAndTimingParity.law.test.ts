@@ -635,8 +635,8 @@ describe('LAW (b): cross-game 80%-95% deterministic nut-value sizing parity', ()
     __resetValueSizeBandWagers();
   });
 
-  it('deep Omaha and NLH tournament nut value bets (< 70% effectiveStack) vary in [80%, 95%] pot while shallow commit wagers (>= 70% effectiveStack) and all-in jams stay untouched', () => {
-    expect(TOURNAMENT_NUT_BAND_MAX_EFFECTIVE_STACK_FRAC).toBe(0.7);
+  it('Omaha and NLH tournament nut value bets (< 92% effectiveStack, including [70%, 92%)) vary in [80%, 95%] pot while near-all-in commit wagers (>= 92% effectiveStack) and all-in jams stay untouched', () => {
+    expect(TOURNAMENT_NUT_BAND_MAX_EFFECTIVE_STACK_FRAC).toBe(0.92);
 
     // 1. Deep NLH tournament (pot = 1000, effStack = 5000 -> 1000 < 0.70 * 5000 = 3500): banded!
     const deepNlhMtt = postflopState({
@@ -689,8 +689,8 @@ describe('LAW (b): cross-game 80%-95% deterministic nut-value sizing parity', ()
     expect(ploMttDecided.amount!).toBeLessThanOrEqual(950);
     expect(omahaValueSizeBandHolds(ploMttDecided, deepPloMtt.hero, deepPloMtt.gs)).toBe(true);
 
-    // 3. Shallow tournament commit spot (pot = 1000, oppStack = 1200 -> effStack = 1200, 1000 >= 0.70 * 1200 = 840): UNTOUCHED!
-    const shallowMtt = postflopState({
+    // 3. Mid-SPR tournament nut bet (pot = 1000, oppStack = 1200 -> 83.3% effStack in [70%, 92%)): NOW BANDED!
+    const midSprMtt = postflopState({
       variant: 'nlh',
       mode: 'tournament',
       stage: 'river',
@@ -699,6 +699,26 @@ describe('LAW (b): cross-game 80%-95% deterministic nut-value sizing parity', ()
       pot: 1000,
       heroStack: 5000,
       oppStack: 1200,
+    });
+    const midSprRes = crossGameNutSizeBand(
+      { action: 'bet', amount: 1000, thinkTime: 0 },
+      midSprMtt.hero,
+      midSprMtt.gs
+    );
+    expect(midSprRes.changed).toBe('band');
+    expect(midSprRes.decision.amount!).toBeGreaterThanOrEqual(800);
+    expect(midSprRes.decision.amount!).toBeLessThanOrEqual(950);
+
+    // 3b. Near-all-in tournament commit spot (pot = 1000, oppStack = 1050 -> 95.2% >= 92% effStack): UNTOUCHED!
+    const shallowMtt = postflopState({
+      variant: 'nlh',
+      mode: 'tournament',
+      stage: 'river',
+      hole: 'AhKh',
+      board: 'QhJh2c5dTh',
+      pot: 1000,
+      heroStack: 5000,
+      oppStack: 1050,
     });
     const commitBet: HorseDecision = { action: 'bet', amount: 1000, thinkTime: 0 };
     expect(crossGameNutSizeBand(commitBet, shallowMtt.hero, shallowMtt.gs)).toEqual({

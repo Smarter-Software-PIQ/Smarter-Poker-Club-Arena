@@ -17,6 +17,8 @@
     "HOLDEM_OOP_3BET_TIGHT_MAX_RATE": "verified shared-memory tight 3-bettor ceiling (0.055) contracting OOP 3-bet calls",
     "HOLDEM_OOP_3BET_TIGHT_WEAK_SUITED_MIN_STACK_SHARE": "minimum call share of effective stack (0.065) folding weak suited hands OOP against verified tight 3-bettors",
     "HOLDEM_OOP_3BET_MANIAC_MIN_RATE": "verified shared-memory wide 3-bettor floor (0.14) exempting 110bb+ OOP 3-bet call contraction",
-    "HOLDEM_DEEP_OOP_3BET_LOW_CONN_MIN_STACK_SHARE": "minimum call share of effective stack (0.07) folding 6-high-or-lower connectors and gappers OOP in 110bb+ 3-bet pots"
+    "HOLDEM_DEEP_OOP_3BET_LOW_CONN_MIN_STACK_SHARE": "minimum call share of effective stack (0.07) folding 6-high-or-lower connectors and gappers OOP in 110bb+ 3-bet pots",
+    "HOLDEM_OOP_3BET_SET_MINE_MAX_STACK_SHARE": "maximum Set-15/20 implied-odds call share of effective stack (0.065) for 22-77 OOP facing a 3-bet",
+    "HOLDEM_SB_MULTIWAY_FLAT_MAX_STACK_SHARE": "maximum call share of effective stack (0.05) permitting multiway raked-cash Small Blind flats"
   }
 }

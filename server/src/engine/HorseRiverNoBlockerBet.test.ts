@@ -98,8 +98,8 @@ describe('horseRiverNoBlockerBet: the option', () => {
   it('is a registered switch name, read as === true', () => {
     expect(OPTION_SWITCH_NAMES).toContain('horseRiverNoBlockerBet');
   });
-  it('states the measured threshold: PLO 40% of the pot, hold-em 25%', () => {
-    expect(RIVER_NO_BLOCKER_BET_MIN_SHARE).toEqual({ omaha: 0.4, holdem: 0.25 });
+  it('states the measured threshold: PLO 40% of the pot, hold-em 36%', () => {
+    expect(RIVER_NO_BLOCKER_BET_MIN_SHARE).toEqual({ omaha: 0.4, holdem: 0.36 });
   });
 });
 
@@ -123,13 +123,16 @@ describe('horseRiverNoBlockerBet: the spot', () => {
       riverNoBlockerBetSpot(bet(Math.max(1, Math.floor(0.1 * st.gs.pot))), st.hero, st.gs)
     ).toBeNull();
   });
-  it('hold-em: under 25% of the pot is in scope, 25% and over is not', () => {
+  it('hold-em: under 36% of the pot (including 25-35% block bets) is in scope, 36% and over is not', () => {
     const st = holdem(airRiver, '2c3d', 'AhKdTc7s5h');
     const pot = st.gs.pot;
     expect(
       riverNoBlockerBetSpot(bet(Math.max(1, Math.floor(0.2 * pot))), st.hero, st.gs)
     ).not.toBeNull();
-    expect(riverNoBlockerBetSpot(bet(Math.ceil(0.25 * pot)), st.hero, st.gs)).toBeNull();
+    expect(
+      riverNoBlockerBetSpot(bet(Math.max(1, Math.floor(0.33 * pot))), st.hero, st.gs)
+    ).not.toBeNull();
+    expect(riverNoBlockerBetSpot(bet(Math.ceil(0.36 * pot)), st.hero, st.gs)).toBeNull();
   });
   it('the threshold bet is at least the threshold share of the pot', () => {
     for (const build of RIVERS) {
@@ -184,7 +187,7 @@ describe('horseRiverNoBlockerBet: the verdict', () => {
     );
     expect(vn.changed).toBe('resized_nuts');
     expect(vn.decision.action).toBe('bet');
-    expect(vn.decision.amount! / nuts.gs.pot).toBeGreaterThanOrEqual(0.25 - 1e-9);
+    expect(vn.decision.amount! / nuts.gs.pot).toBeGreaterThanOrEqual(0.36 - 1e-9);
   });
 });
 
