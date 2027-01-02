@@ -6,8 +6,15 @@ name: Standalone Club Certification
 # a Diamond Spin, a promo, a logo and every page of the
 # club (scripts/ci/standalone-club-case.mjs). It plays every run in one
 # standing private club with the same reserved accounts and always empties it. A run that cannot
-# start (tournaments closed overnight, a platform that does not come back from a
-# break) ends UNKNOWN, creates nothing and is not a pass.
+# start (a platform that does not come back from a break) ends UNKNOWN, creates
+# nothing and is not a pass.
+#
+# AT NIGHT IT RUNS WHAT IS OPEN (2027-01-02). Tournaments are closed from 11 PM to
+# 6 AM, and until now the whole certificate stood down for them, so three engine
+# updates a night were certified by nothing. It now leaves out only what the hour
+# closes (OPEN_HOURS in standalone-club-case.mjs) and ends PARTIAL: green, kept as
+# no pass, and closing no alert, because what it did not try may be what is
+# broken. A part that fails at night fails the run and alerts as by day.
 #
 # STARTED BY WHAT CAN BREAK A CLUB, WITH NO TIMER OF ITS OWN (2026-12-31).
 #   every cutover cycle       once, whatever the cycle did: sealed, refused or
@@ -116,7 +123,8 @@ jobs:
     environment: ci-main
     timeout-minutes: 95
     outputs:
-      unknown: ${{ steps.unknown.outcome == 'success' }}
+      # Nothing whole was certified, so no verdict is sent. A failure is never either.
+      unknown: ${{ steps.unknown.outcome == 'success' || steps.partial.outcome == 'success' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -154,6 +162,10 @@ jobs:
         id: unknown
         if: ${{ success() && (steps.time.outputs.late == 'yes' || steps.club.outputs.conclusion == 'unknown') }}
         run: echo 'UNKNOWN - this run could not certify a whole standalone club.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Every Part That Can Run At This Hour Passed
+        id: partial
+        if: ${{ success() && steps.club.outputs.conclusion == 'partial' }}
+        run: echo 'PARTIAL - every part that can run at this hour passed; tournaments are closed. This is not a whole certificate.' >> "$GITHUB_STEP_SUMMARY"
       # A cycle that replaces nothing need not certify the same production twice.
       - name: This Engine, App And Set Of Migrations Passed
         if: ${{ success() && needs.due.outputs.passed != '' && steps.club.outputs.conclusion == 'pass' }}
