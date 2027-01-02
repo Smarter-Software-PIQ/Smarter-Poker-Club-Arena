@@ -1,16 +1,15 @@
 /**
  * LAW: A PROMPT OFFERS, AND NEVER MOVES THE PLAYER (2026-12-31).
  *
- * Two prompts tell a player what they can play: "Up Next" on the tournament
- * result card, and the one toast about a free or small event five minutes from
- * its start. CLAUDE.md 10.6 rule 2 (Dan: "YOU CAN NEVER EVER AUTO CHANGE TABLES
- * FOR A USER, THEY MUST CHANGE IT BY THEM SELF") binds both: neither may
+ * One prompt tells a player what they can play: "Up Next" on the tournament
+ * result card. (The starting-soon toast was the other until the owner removed it
+ * on 2027-01-02: the-starting-soon-bar-speaks-once.law.test.tsx.) CLAUDE.md 10.6 rule 2 (Dan: "YOU CAN NEVER EVER AUTO CHANGE TABLES
+ * FOR A USER, THEY MUST CHANGE IT BY THEM SELF") binds it: it may not
  * navigate, register, buy a seat or switch a table without the player's own
  * tap, and the tap opens the event's details page, where Register still asks.
  *
  * The same day's root causes are pinned here too: the starting-soon read asks
- * for the player's unions as well as their clubs, and the signals the nudge
- * reads for "facing action" are the ones the table paints.
+ * for the player's unions as well as their clubs.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -29,7 +28,7 @@ vi.mock('../src/lib/authUtils', () => ({ readLocalSession: () => ({ userId: USER
 vi.mock('../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 
 import UpNextEvents from '../src/components/tournament/UpNextEvents';
-import { startingSoonScopeFilter } from '../src/lib/startingSoonNudge';
+import { startingSoonScopeFilter } from '../src/lib/startingSoonScope';
 
 const read = (rel: string) => readFileSync(resolve(__dirname, '..', rel), 'utf8');
 /** Comments out, so a rule written in prose is never read as code. */
@@ -38,9 +37,8 @@ const code = (rel: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
     .replace(/^\s*\/\/.*$/gm, '');
 
-const PURE = ['src/lib/upNextEvents.ts', 'src/lib/startingSoonNudge.ts'];
+const PURE = ['src/lib/upNextEvents.ts', 'src/lib/startingSoonScope.ts'];
 const FEED = 'src/services/upNextEventsFeed.ts';
-const MUTE = 'src/services/startingSoonNudgeMute.ts';
 const LINE = 'src/components/tournament/UpNextEvents.tsx';
 const CARD = 'src/components/tournament/TournamentRankingCard.tsx';
 const RAIL = 'src/components/tournament/TournamentStartingTicker.tsx';
@@ -120,9 +118,9 @@ describe('Up Next on the result card', () => {
   });
 });
 
-describe('neither prompt can act for the player', () => {
-  it('the choice, the read and the mute read have no way to navigate, register or seat', () => {
-    for (const file of [...PURE, FEED, MUTE]) {
+describe('the prompt cannot act for the player', () => {
+  it('the choice and the read have no way to navigate, register or seat', () => {
+    for (const file of [...PURE, FEED]) {
       const src = code(file);
       expect(src, file).not.toMatch(
         /\bnavigate\s*\(|useNavigate|location\.(?:href|assign|replace)|history\./
@@ -154,30 +152,6 @@ describe('neither prompt can act for the player', () => {
     const element = src.slice(at, src.indexOf('/>', at));
     expect(element).toMatch(/onOpen=\{\(path\) => \{\s*dismiss\(\);\s*navigate\(path\);\s*\}\}/);
     expect(src.slice(at - 80, at)).toContain('!rematch');
-  });
-
-  it('the toast opens the event only from its own button', () => {
-    const src = code(RAIL);
-    const start = src.indexOf('const offerStartingSoonNudge');
-    const body = src.slice(start, src.indexOf('[navigate]', start));
-    expect(start).toBeGreaterThan(0);
-    expect(body.match(/navigate\s*\(/g)).toHaveLength(1);
-    expect(body).toMatch(/onAction: \(\) => navigate\(path\)/);
-    expect(body).toContain("actionLabel: 'View'");
-    expect(body).toMatch(/const path = `\/tournaments\/\$\{pick\.tournamentId\}`/);
-    expect(body).toContain('isFacingAction()');
-    expect(body).toContain('readStartingSoonMuted');
-    expect(body).not.toMatch(/\.rpc\s*\(|setActiveIndex|\/table\//);
-    // It goes through the one Toast door, never a popup of its own.
-    expect(body).toContain("masterBus.emit('SHOW_TOAST'");
-  });
-
-  it('the signals read as facing action are the ones the table paints', () => {
-    expect(read('src/components/table/ActionPanel.tsx')).toContain("' action-panel--active'");
-    expect(read('src/components/table/TableTabBar.tsx')).toContain("'table-tab-bar__tab--turn'");
-    const src = read('src/lib/startingSoonNudge.ts');
-    expect(src).toContain('.action-panel--active');
-    expect(src).toContain('.table-tab-bar__tab--turn');
   });
 });
 

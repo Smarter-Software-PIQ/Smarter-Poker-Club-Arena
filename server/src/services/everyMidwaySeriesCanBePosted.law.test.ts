@@ -7,7 +7,7 @@
  * more than the 4.50 a 5 chip entry funds, and threw on every poll.
  *
  * This runs the real row builder over the live board (28 active series: read
- * from production on 2027-01-01, with the 25 chip Mystery Bounty of 20270101165646). A new small bounty goes in the fixture with
+ * from production on 2027-01-01, with the changes of 20270101165646 and 20270102171755). A new small bounty goes in the fixture with
  * the migration that adds it.
  */
 import { readFileSync } from 'node:fs';
@@ -44,6 +44,7 @@ describe('every active Midway series can be posted', () => {
   it('covers the whole board', () => {
     expect(BOARD).toHaveLength(28);
     expect(DIRECT.map((s) => s.name)).toContain('5 Chip Bounty (NLH)');
+    expect(DIRECT.map((s) => s.name)).toContain('5 Chip Deep Stack (NLH)');
   });
 
   it('posts the nightly mystery bounty at 25 chips with 10,000 guaranteed', async () => {
@@ -62,7 +63,7 @@ describe('every active Midway series can be posted', () => {
       const t = s.config.midwayWeeklyTerms;
       return t.is_bounty && !t.is_pko && !t.is_mystery_bounty;
     });
-    expect(fixed.length).toBeGreaterThanOrEqual(5);
+    expect(fixed.length).toBeGreaterThanOrEqual(4);
     for (const s of fixed) {
       expect((await build(s))?.bounty_amount, s.name).toBe(
         Number(s.config.midwayWeeklyTerms.bounty_amount)

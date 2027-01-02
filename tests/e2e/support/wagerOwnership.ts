@@ -104,6 +104,25 @@ export function misreadWagers(): string[] {
   return found;
 }
 
+/**
+ * The face-up cards the dealer button is standing on. Runs in the page, on the
+ * painted table, and self-contained like the check above. The button is drawn
+ * over every seat, so any overlap hides part of a hand somebody is showing.
+ */
+export function buttonOverShownCards(): string[] {
+  const button = document.querySelector('.table-scaler .dealer-button')?.getBoundingClientRect();
+  if (!button?.width) return [];
+  const shown = '.seat__cards--revealed .seat__card, .seat__cards--hero .seat__card';
+  return [...document.querySelectorAll(`.table-scaler :is(${shown})`)].flatMap((card) => {
+    const b = card.getBoundingClientRect();
+    const x = Math.min(button.right, b.right) - Math.max(button.left, b.left);
+    const y = Math.min(button.bottom, b.bottom) - Math.max(button.top, b.top);
+    if (!b.width || x <= 0.5 || y <= 0.5) return [];
+    const name = card.closest('.seat')?.querySelector('.seat__name')?.textContent?.trim();
+    return [`the dealer button covers ${name}'s card by ${x.toFixed(1)}x${y.toFixed(1)}`];
+  });
+}
+
 export interface WatchedBets {
   /** Looks that had at least one bet on the felt. */ looksWithBets: number;
   /** What stayed wrong for `standsMs`, not a chip caught on its way. */ standing: string[];
