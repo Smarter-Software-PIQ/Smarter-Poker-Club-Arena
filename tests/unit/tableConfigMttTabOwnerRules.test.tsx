@@ -246,7 +246,10 @@ describe('a Rebuy event needs late registration to close', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Late Registration' }), {
       target: { value: '0' },
     });
-    expect(screen.getByRole('alert').textContent).toBe(MTT_ENTRY_WINDOW_REQUIRED);
+    // Not the only one at night: since 2027-01-02 a start outside the daily hours has its own.
+    expect(screen.getAllByRole('alert').map((one) => one.textContent)).toContain(
+      MTT_ENTRY_WINDOW_REQUIRED
+    );
     await start();
     expect(toast.error).toHaveBeenCalledWith(MTT_ENTRY_WINDOW_REQUIRED);
     expect(create).not.toHaveBeenCalled();

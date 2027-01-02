@@ -18,3 +18,7 @@ Issue #15842: the days December 30, 31 and January 1 are anchored.
 
 Post-Deploy E2E's "cashier function drift" had the same kind of cause: the contract of an older published commit read
 against a database that follows main. #15913 repaired it the same morning.
+
+Dealt this way the clock tests finished, and found one: `tests/unit/tableConfigMttTabOwnerRules.test.tsx` failed from the
+hour the day's tournaments close, because #15905 added a second warning to the page and the test expected only one. It
+would have failed for everybody that night.
