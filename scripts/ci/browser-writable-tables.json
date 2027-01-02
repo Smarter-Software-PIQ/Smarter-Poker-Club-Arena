@@ -5,7 +5,7 @@
     "user_devices": "Staff integrity checks read it. 2027-01-02.",
     "user_sessions": "Staff integrity checks read it. A player may still remove a device from his list, which keeps the row. 2027-01-02.",
     "premium_feature_access": "The VIP check reads it. 2027-01-02.",
-    "player_stats": "Hands, rewards and leaderboards are read from it. Moving to the server in its own change."
+    "player_stats": "Hands, rewards and leaderboards are read from it. 2027-01-02."
   },
   "trustedWith": {
     "profiles": "A trigger refuses a changed VIP, Diamond, role, verification, sign-up date, hands or birthday value.",
