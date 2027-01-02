@@ -250,6 +250,10 @@ describe('it creates nothing it could not finish or retire', () => {
     expect(await standaloneRefusal(rpc(false), new Date('2026-12-31T10:00:00Z'))).toMatch(
       /closed at this hour/
     );
+    // Horses play cash games, which never close. A freeze still stops them.
+    const night = new Date('2026-12-31T10:00:00Z');
+    expect(await standaloneRefusal(rpc(false), night, 'horses')).toBeNull();
+    expect(await standaloneRefusal(rpc(false, true), night, 'horses')).toMatch(/frozen/);
     expect(runner.indexOf('await standaloneRefusal(')).toBeLessThan(
       runner.indexOf('preparing = prepareFixture();')
     );
@@ -1074,5 +1078,32 @@ describe('the players of the certificate', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('a run of the Horses alone', () => {
+  // 2027-01-01: the engine that carried Horses went live at 10 PM, when tournaments close, and the whole
+  // certificate stood down without trying them. It has to be green and still never count as a certificate.
+  const source = readFileSync('scripts/ci/standalone-club-case.mjs', 'utf8');
+
+  it('always answers that the whole club was not certified', () => {
+    expect(source).toMatch(
+      /if \(only === ONLY_HORSES\)\s+return \{ unknown: \(await horses\(\)\) \?\? 'this run was asked for the Horses alone' \};/
+    );
+    expect(source).toMatch(/const untried = await horses\(\);/);
+    expect(
+      verdict({
+        gate: { carries: true },
+        steps: [{ name: 'horses', ok: true }],
+        cleanup: [],
+        unknown: 'this run was asked for the Horses alone',
+      } as never).conclusion
+    ).toBe('unknown');
+  });
+
+  it('is asked for by hand only', () => {
+    const workflow = readFileSync('.github/workflows/standalone-club-certification.yml', 'utf8');
+    expect(workflow).toContain('CERT_ONLY: ${{ inputs.only }}');
+    expect(runner).toContain('const only = standalone ? String(process.env.CERT_ONLY');
   });
 });

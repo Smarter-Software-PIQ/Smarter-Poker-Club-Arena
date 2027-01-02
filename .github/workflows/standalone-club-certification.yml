@@ -36,6 +36,12 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only:
+        description: Horses alone run at any hour and never count as a certificate
+        type: choice
+        options: ['', horses]
+        default: ''
 
 permissions:
   contents: read
@@ -140,6 +146,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VITE_SUPABASE_ANON_KEY: 'sb_publishable__41LpJpzrfrb3hSUpEaYCA_tF53bBJx'
+          CERT_ONLY: ${{ inputs.only }}
         run: node scripts/ci/certify-rabbit-hunt.mjs --standalone-club
       # Green, but it certified nothing: no verdict is sent, so it can neither
       # close an open alert nor count as a pass.
