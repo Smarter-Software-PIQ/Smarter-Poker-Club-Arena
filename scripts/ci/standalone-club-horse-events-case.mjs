@@ -1,21 +1,24 @@
 // BORROWED HORSES IN A SIT & GO (owner order, 2027-01-02), a part of scripts/ci/standalone-club-case.mjs.
 //
 // The standing test club's owner turns Horses on for events, one at a time, and opens two three-handed Sit & Gos. Two
-// players sit down in the first, a Horse takes the last chair with an entry the club's bank paid, and the engine starts it.
-// While it is played another player sits down alone in the second, and a Horse joins when the first is over. Then the owner
-// turns Horses off: that Horse goes home with its entry before the start and its player keeps the chair. The owner closes
-// the game that never filled, and every chip is counted.
+// players register for the first, a Horse takes the last place with an entry the club's bank paid, and the engine starts
+// it. While it is played another player registers alone for the second, and a Horse joins when the first is over. Then the
+// owner turns Horses off: that Horse goes home with its entry before the start and its player keeps the place. The owner
+// closes the game that never filled, and every chip is counted.
+//
+// A Sit & Go for three or more is entered by registering, as in the app, and has no table until the engine starts it. Only
+// a Heads Up and a Spin are entered by taking a seat (fn_ca_tournament_recorded_seat_first).
 //
 // It is the proof that has to pass on production before smarter_private.club_horse_stage.events_stage leaves
 // 'certification' (migration 20270102073255). Every other way in and out is played on production's schema:
 // scripts/ci/test-borrowed-horses-in-events-on-production-schema.py.
 //
 // One at a time, because a second Horse would fill the game that must not start.
+import { randomUUID } from 'node:crypto';
 import {
   ENTRY_CENTS,
   FEE_CENTS,
   cents,
-  oneWaitingTable,
   standaloneSeatGame,
   tournamentBooks,
 } from './standalone-club-case.mjs';
@@ -127,45 +130,45 @@ export async function runHorseEventsCase({
 
       const open = async (name) => {
         const id = await createEvent(`Horses in events, ${name}`, horseSitAndGo(`Cert RH ${name}`));
-        if (!id) return null;
-        events.push(id);
-        const tables = await svc(`tables?tournament_id=eq.${id}&select=id,status,max_players`);
-        if (oneWaitingTable(tables, SEATS)) return { id, tableId: tables[0].id };
-        throw Error(`${name} has no table for three: ${JSON.stringify(tables)}`);
+        if (id) events.push(id);
+        return id;
       };
-      const sits = async (at, who, seat) => {
-        const { body } = await rpc(who.token, 'fn_take_seat_and_buy_in', {
-          p_table_id: at.tableId,
-          p_seat_number: seat,
+      const enters = async (id, who) => {
+        const { status, body } = await rpc(who.token, 'fn_register_for_tournament_request', {
+          p_tournament_id: id,
+          p_request_id: randomUUID(),
         });
-        if (body?.ok !== true) throw Error(`a player could not sit down: ${JSON.stringify(body)}`);
+        if (body?.ok !== true)
+          throw Error(`a player could not register: ${JSON.stringify(body ?? status)}`);
       };
 
       const plays = await open('Horse Plays');
       if (!plays) return;
-      await sits(plays, A, 1);
-      await sits(plays, B, 2);
+      await enters(plays, A);
+      await enters(plays, B);
       await until(
-        'a Horse to take the last chair',
-        async () => (await horsesIn(plays.id)).length === 1,
+        'a Horse to take the last place',
+        async () => (await horsesIn(plays)).length === 1,
         ARRIVAL_MS,
         3000
       );
       const lent = await state();
       step(
-        "Horses in events: one took the last chair, and the club's bank paid its entry",
+        "Horses in events: one took the last place, and the club's bank paid its entry",
         cents(lent.bank) === bank - ENTRY_CENTS && cents(lent.chips_out) === ENTRY_CENTS,
         lent
       );
       const before = { A: await wallet(A), B: await wallet(B), bank: lent.bank };
-      await until(
-        'the engine to start the Sit & Go',
-        async () => (await statusOf(plays.id)) === 'RUNNING',
+      const table = await until(
+        'the engine to start the Sit & Go and open its table',
+        async () =>
+          (await statusOf(plays)) === 'RUNNING' &&
+          (await one(`tables?tournament_id=eq.${plays}&status=neq.closed&select=id`)),
         START_MS,
         2000
       );
       game = play({
-        tableId: plays.tableId,
+        tableId: table.id,
         players: [A, B],
         engine,
         patch,
@@ -174,14 +177,14 @@ export async function runHorseEventsCase({
       const waits = await open('Horse Waits');
       if (!waits) return;
       const alone = await wallet(C);
-      await sits(waits, C, 1);
+      await enters(waits, C);
 
       const over = await until(
         'the Sit & Go to finish',
         async () => {
           game.check();
           await state();
-          const row = await event(plays.id);
+          const row = await event(plays);
           return String(row?.status).toUpperCase() === 'COMPLETED' && row.ended_at ? row : null;
         },
         FINISH_MS,
@@ -192,14 +195,14 @@ export async function runHorseEventsCase({
         hands: game.hands,
       });
       const entrants = await svc(
-        `tournament_players?tournament_id=eq.${plays.id}&select=user_id,position,prize`
+        `tournament_players?tournament_id=eq.${plays}&select=user_id,position,prize`
       );
       const won = entrants.some((row) => Number(row.position) === 1 && !ours.includes(row.user_id));
       const came = won ? cents(over.prize_pool) : 0;
 
       await until(
         'a Horse to join the player who waits',
-        async () => (await horsesIn(waits.id)).length === 1,
+        async () => (await horsesIn(waits)).length === 1,
         ARRIVAL_MS,
         3000
       );
@@ -209,7 +212,7 @@ export async function runHorseEventsCase({
         event: over,
         entrants,
         escrow: await one(
-          `tournament_escrow?tournament_id=eq.${plays.id}&select=prize_balance,bounty_balance,fee_balance`
+          `tournament_escrow?tournament_id=eq.${plays}&select=prize_balance,bounty_balance,fee_balance`
         ),
         before,
         after: {
@@ -238,8 +241,8 @@ export async function runHorseEventsCase({
         async () => {
           left = {
             now: await state(),
-            inside: await inIt(waits.id),
-            status: await statusOf(waits.id),
+            inside: await inIt(waits),
+            status: await statusOf(waits),
           };
           return Number(left.now.playing) === 0 && left.inside.length === 1;
         },
@@ -247,7 +250,7 @@ export async function runHorseEventsCase({
         2000
       ).catch(() => {});
       step(
-        'Horses in events: the owner turned them off, it went home with its entry, and its player kept the chair',
+        'Horses in events: the owner turned them off, it went home with its entry, and its player kept the place',
         isOff &&
           Number(left.now.playing) === 0 &&
           cents(left.now.bank) === bank - ENTRY_CENTS + came &&
@@ -257,11 +260,11 @@ export async function runHorseEventsCase({
         { off, ...left }
       );
 
-      const closed = await closeGame('tournament', waits.id);
+      const closed = await closeGame('tournament', waits);
       step(
         'Horses in events: the owner closed the game that never filled, and its player was paid back',
         closed.body?.ok === true &&
-          (await statusOf(waits.id)) === 'CANCELLED' &&
+          (await statusOf(waits)) === 'CANCELLED' &&
           cents(await wallet(C)) === cents(alone),
         { closed: closed.body, before: alone, after: await wallet(C) }
       );
