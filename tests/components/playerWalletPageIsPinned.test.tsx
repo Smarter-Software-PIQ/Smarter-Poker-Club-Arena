@@ -134,7 +134,7 @@ vi.mock('@/lib/supabase', () => ({
         range: () => chain,
         maybeSingle: async () => ({ data: { player_number: 1042 }, error: null }),
         then: (resolve: any, reject: any) =>
-          (fx.friendsFail && (table === 'friendships' || table === 'profiles')
+          (fx.friendsFail && (table === 'friendships' || table === 'ca_listed_profiles')
             ? Promise.resolve({ data: null, error: { message: 'down' } })
             : Promise.resolve({
                 data:
@@ -142,7 +142,7 @@ vi.mock('@/lib/supabase', () => ({
                     ? fx.friends.length
                       ? [{ friend_id: '33333333-3333-4333-8333-333333333333' }]
                       : []
-                    : table === 'profiles'
+                    : table === 'ca_listed_profiles'
                       ? fx.friends
                       : [],
                 error: null,

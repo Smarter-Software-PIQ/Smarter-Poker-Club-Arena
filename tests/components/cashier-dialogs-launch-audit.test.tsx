@@ -44,6 +44,11 @@ vi.mock('../../src/components/common/Toast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
+vi.mock('../../src/services/walletFriends', () => ({
+  readWalletFriends: async () => [
+    { id: '33333333-3333-4333-8333-333333333333', name: 'Fish (#7)' },
+  ],
+}));
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: {
     emit: vi.fn(),
@@ -922,7 +927,10 @@ describe('D-13: the Diamond Wallet holds its door while a transfer travels', () 
     const onClose = vi.fn();
     const view = render(<DiamondWalletModal isOpen onClose={onClose} />);
     fireEvent.click(screen.getByText('Send Diamonds'));
-    fireEvent.change(screen.getByLabelText('Friend Player ID'), { target: { value: PLAYER } });
+    fireEvent.change(screen.getByLabelText('Friend', { selector: 'input' }), {
+      target: { value: 'fi' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'Fish (#7)' }));
     fireEvent.change(screen.getByLabelText('Diamond Amount'), { target: { value: '25' } });
     fireEvent.click(screen.getByText('Review Transfer'));
     await waitFor(() => expect(screen.getByText('Confirm Transfer')).toBeTruthy());
