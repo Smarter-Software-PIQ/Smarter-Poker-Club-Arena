@@ -40,12 +40,19 @@ export const chicagoHour = (now = new Date()) =>
     }).format(now)
   );
 
-/** Whether this run may start: null, or the reason it creates nothing. */
-export async function standaloneRefusal(svcRpc, now = new Date()) {
+/** A run asked for one part says so, and is never counted as a certificate of the whole club. */
+export const ONLY_HORSES = 'horses';
+
+/**
+ * Whether this run may start: null, or the reason it creates nothing. Horses play cash games, which are open
+ * all night, so a run of them alone does not wait for the tournaments.
+ */
+export async function standaloneRefusal(svcRpc, now = new Date(), only = '') {
   const rules = await standingRefusal(svcRpc);
   if (rules) return rules;
   if ((await svcRpc('fn_platform_frozen', {})) !== false)
     return 'the platform is frozen, or its freeze could not be read';
+  if (only === ONLY_HORSES) return null;
   const hour = chicagoHour(now);
   // Tournaments start from 6:00 AM to 11:00 PM Chicago.
   return hour >= 6 && hour < 22 ? null : 'tournaments are closed at this hour (Chicago)';
@@ -292,6 +299,7 @@ export async function runStandaloneClubCase({
   publicBase,
   request,
   removePictures,
+  only = '',
 }) {
   const { default: patch } = await import('fast-json-patch');
   const seated = ['A', 'B'];
@@ -450,6 +458,26 @@ export async function runStandaloneClubCase({
     ).catch((error) => (books ??= { ok: false, error: String(error?.message || error) }));
     step(`${name}: it paid the whole pool to one winner`, books.ok, books);
   };
+
+  const horses = async () => {
+    const { runHorsesCase } = await import('./standalone-club-horses-case.mjs');
+    return await runHorsesCase({
+      clubId,
+      players,
+      svc,
+      rpc,
+      engine,
+      patch,
+      play,
+      part,
+      step,
+      one,
+      until,
+      closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+    });
+  };
+  if (only === ONLY_HORSES)
+    return { unknown: (await horses()) ?? 'this run was asked for the Horses alone' };
 
   // First, while a table is open: somebody signed in who is in no club of this run.
   await part('another club', async () => {
@@ -697,21 +725,7 @@ export async function runStandaloneClubCase({
     await runMessengerChipsCase({ clubId, players, svc, rpc, step });
   });
 
-  const { runHorsesCase } = await import('./standalone-club-horses-case.mjs');
-  const untried = await runHorsesCase({
-    clubId,
-    players,
-    svc,
-    rpc,
-    engine,
-    patch,
-    play,
-    part,
-    step,
-    one,
-    until,
-    closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
-  });
+  const untried = await horses();
   unknown ??= untried;
 
   await part('owner screens', async () => {

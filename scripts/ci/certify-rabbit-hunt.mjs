@@ -42,6 +42,7 @@ import {
   STANDALONE_ROLES,
   closeEvent,
   endStandaloneTournament,
+  ONLY_HORSES,
   runStandaloneClubCase,
   standaloneRefusal,
 } from './standalone-club-case.mjs';
@@ -774,6 +775,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main() {
   const river = process.argv[2] === '--river-peel';
   const standalone = process.argv[2] === '--standalone-club';
+  // One part alone, by hand: 'horses', or the whole club.
+  const only = standalone ? String(process.env.CERT_ONLY || '') : '';
+  if (only && only !== ONLY_HORSES) throw new Error(`CERT_ONLY does not know ${only}`);
   const roles = river ? ['A', 'B', 'C', 'D'] : standalone ? STANDALONE_ROLES : ['vip', 'plain'];
   const title = river ? 'River Peel' : standalone ? 'Standalone Club' : 'Rabbit Hunt';
   const label = `${title.toUpperCase().replace(' ', '_')}_CERTIFICATION`;
@@ -806,7 +810,7 @@ async function main() {
     }
     const answer = await engineGate({ health, isAncestor: gitIsAncestor(repoRoot) });
     if (standalone && answer.carries) {
-      const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc);
+      const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc, new Date(), only);
       if (refusal) Object.assign(answer, { carries: false, outcome: 'unknown', reason: refusal });
     }
     return answer;
@@ -1163,7 +1167,7 @@ async function main() {
           });
           return sessionFor(account.email);
         },
-        svc, svcRpc, rpc, engine,
+        svc, svcRpc, rpc, engine, only,
         sleep, step, origin: APP_ORIGIN, browserId: fixtureBrowserId, buyIn: certificationBuyIn,
         ownerApi: ownerApi({ SUPA, ANON, fetchImpl: deadlineFetch() }), publicBase: SUPA,
         request: clientReads({ SUPA, ANON, fetchImpl: deadlineFetch() }),
