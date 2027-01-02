@@ -30,7 +30,7 @@ const PHASE5_MIG_PATH = resolve(
 const PHASE5_MIG = readFileSync(PHASE5_MIG_PATH, 'utf8');
 const ROSTER = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
 
-// Exact 10 sources handled by World Hub's `OWNER_PAGE_ALERT_SOURCES` in
+// Exact 12 sources handled by World Hub's `OWNER_PAGE_ALERT_SOURCES` in
 // `Smarter-Poker-World-Hub/src/lib/notifications/operationalResolution.mjs`.
 const PINNED_WORLD_HUB_OWNER_PAGE_SOURCES = [
   'alertmanager',
@@ -41,7 +41,9 @@ const PINNED_WORLD_HUB_OWNER_PAGE_SOURCES = [
   'engine-cutover-watch',
   'financial-alerts-backfill',
   'hetzner-network-watch',
+  'meta-oauth-canary',
   'migration-install-watch',
+  'openclaw',
   'owner-operational-notifications',
 ];
 

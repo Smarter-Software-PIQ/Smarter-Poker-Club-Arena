@@ -119,6 +119,10 @@ import ClubLaunchProgress, {
   useClubLaunchSkips,
 } from '../components/club/ClubLaunchProgress';
 import ClubOpeningWizard from '../components/club/ClubOpeningWizard';
+import ClubNamePrompt from '../components/club/ClubNamePrompt';
+import ClubFirstSteps from '../components/club/ClubFirstSteps';
+import { useClubFirstSteps } from '../hooks/useClubFirstSteps';
+import { isGeneratedClubName } from '../utils/clubName';
 import ClubWelcomePackage from '../components/club/ClubWelcomePackage';
 import { clubOpeningSetupService } from '../services/ClubOpeningSetupService';
 import {
@@ -155,7 +159,7 @@ import {
   type PrivateMatchFormat,
 } from '../lib/privateSeatFirstMatch';
 import { privateGameInviteUrl } from '../lib/privateGameInvite';
-import { gameInviteText, shareLink } from '../lib/share';
+import { gameInviteText, shareLink, shareOutcomeLine } from '../lib/share';
 import {
   cashEntry,
   cashStyleKeyOf,
@@ -213,7 +217,7 @@ import { ClubLobbyDesignProvider } from '../components/lobby/ClubLobbyDesignProv
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
 import '../components/lobby/LobbyStreamlinedChrome.css';
-import '../components/lobby/TriviaLiveBanner.css';
+import '../components/lobby/ClubPromotionsPill.css';
 import '../components/lobby/ClubMembershipCard.css';
 import { useFitText } from '../components/lobby/game-cards/useFitText';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
@@ -263,7 +267,7 @@ import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
-import TriviaLiveBanner from '../components/lobby/TriviaLiveBanner';
+import SmarterPokerAd from '../components/lobby/SmarterPokerAd';
 import PokerTutorial from '../components/navigation/PokerTutorial';
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
@@ -299,6 +303,7 @@ import { useTournamentStartHold } from '../hooks/useTournamentStartHold';
 import MidwayMttServerUpdateModal from '../components/tournament/MidwayMttServerUpdateModal';
 import { preloadRoute } from '../utils/ChunkPreloader';
 import { prepareTableForEntry, warmTable } from '../services/tableWarmup';
+import { cashSeatJoinArrival } from '../components/common/waitlistSeatOffer';
 import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -1411,6 +1416,20 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     club,
     unionIdForCreate,
     launchSkips.completedAt
+  );
+  /* The first steps of a new club, for its owner or co-owner. A club from before
+     the opening marker is never asked about. The server decides again. */
+  const clubNeedsName = isOwner && !isAutomaticArena && isGeneratedClubName(club?.name);
+  const firstSteps = useClubFirstSteps(
+    club?.opening_checklist_started_at &&
+      club.is_union !== true &&
+      !isAutomaticArena &&
+      !clubNeedsName &&
+      currentUserId &&
+      (isOwner || userRole === 'co_owner')
+      ? club.id
+      : null,
+    `${currentUserId}:${isVisible}:${club?.member_count}:${Boolean(playersPlaying)}`
   );
   const toast = useToast();
   useEffect(() => {
@@ -5162,7 +5181,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             const dest = r.table_id || tableId;
             warmTable(dest);
             setPanelOpen(false);
-            navigate(`/table/${dest}`);
+            // The chair is held for sixty seconds: the table opens its buy-in.
+            const arrival = cashSeatJoinArrival(r.action, dest);
+            navigate(arrival.to, arrival.options);
           } catch (err) {
             if (!gameEntryScope.active) return;
             reportError(err, 'ClubHomePage.joinCashGame', { gameId });
@@ -5345,6 +5366,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       });
       if (outcome === 'copied') toast.success('Game Invite Link Copied');
       else if (outcome === 'shared') toast.success('Game Invite Link Shared');
+      // A closed or refused sheet is answered too; the page has the link to copy.
+      else if (outcome === 'cancelled') toast.info(shareOutcomeLine(outcome));
+      else toast.error('Could Not Share The Link. Open Match Details To Copy It.');
     },
     [toast]
   );
@@ -5784,6 +5808,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       notedSeatColours: notedSeatColours,
       taggedSeatHere,
       inviteCode: clubInviteCode,
+      clubId: resolvedClubId || club?.id || null,
       onToggleFavorite: currentUserId ? handleToggleFavorite : undefined,
       /* The card's buttons run the SAME flows the game-lobby panel
                runs — registerMtt for a tournament, the table navigation for
@@ -5877,6 +5902,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       notedSeatColours,
       taggedSeatHere,
       clubInviteCode,
+      resolvedClubId,
+      club?.id,
       currentUserId,
       handleToggleFavorite,
       handleRegister,
@@ -6143,6 +6170,22 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
     const tableGame = create === 'table' ? CREATE_TABLE_GAME_FOR_TAB[target] : undefined;
     navigate(
       `/clubs/${clubId}/table-management?create=${create}${tableGame ? `&game=${tableGame}` : ''}`
+    );
+  };
+
+  /* The first game is on the board already for most new clubs (the welcome package
+     opens them), so the step shows the tables to sit at, empty ones included. A
+     club with none that runs its own games goes to the create screen. */
+  const startFirstGame = () => {
+    if (canCreateClubGames && tables.length === 0) {
+      openCreationFor('HOLDEM');
+      return;
+    }
+    setGameSection('cash');
+    selectGameType('ALL');
+    setShowEmptyTables(true);
+    requestAnimationFrame(() =>
+      homeRef.current?.querySelector('.club-home__games')?.scrollIntoView({ block: 'center' })
     );
   };
 
@@ -6514,6 +6557,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
                 )}
               </button>
             )}
+            <SmarterPokerAd userId={currentUserId} clubId={resolvedClubId} />
             {/* THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06): "Under the
               Player Wallet Balance should be a space for the Club Message, the
               spot that the club owner can manually add any message for all
@@ -6537,16 +6581,23 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             )}
             {!isAutomaticArena && <LobbyRewardReady clubId={club.id} userId={currentUser?.id} />}
             {!isAutomaticArena && <ClubPromotionsPill clubId={club.id} userId={currentUser?.id} />}
-            {isOwner && !isAutomaticArena && (
-              <button
-                type="button"
-                className="club-membership-design"
-                onClick={() => navigate(`/clubs/${club.id}/settings#settings-lobby`)}
-              >
-                Edit Lobby Design
-              </button>
-            )}
           </div>
+
+          {clubNeedsName && (
+            <ClubNamePrompt
+              key={club.id}
+              clubId={club.id}
+              onNamed={(name) =>
+                setClub((previous) => (previous ? { ...previous, name } : previous))
+              }
+            />
+          )}
+          <ClubFirstSteps
+            steps={firstSteps}
+            onInvite={() => setShowShareSheet(true)}
+            onSendChips={() => navigate(`/clubs/${clubId}/cashier`)}
+            onStartGame={startFirstGame}
+          />
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
             Dan 2026-08-25 asked for the search-by-name field to be removed
@@ -6592,11 +6643,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             counts and working Join buttons for a platform that is
             deliberately standing still. Renders nothing outside a break. */}
           <MaintenanceBreakBanner />
-          {/* LIGHTNING PRIME TIME (Dan 2026-12-17, 5 PM-11 PM Chicago): the
-            server names the running Lightning games and their live counts;
-            one tap opens the same door a Lightning card opens. Renders
-            nothing outside the window or when no game is running. */}
-          <TriviaLiveBanner signedIn={Boolean(currentUserId)} userId={currentUserId} />
           {showAcademyFirstTwenty && (
             <Suspense fallback={null}>
               <LazyAcademyFirstTwentyLobbyBanner

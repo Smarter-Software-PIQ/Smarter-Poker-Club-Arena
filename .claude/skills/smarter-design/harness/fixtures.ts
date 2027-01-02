@@ -285,6 +285,104 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
   },
 });
 export const rpcFixtures: Record<string, unknown> = {
+  fn_ca_new_club_progress: {
+    ok: true,
+    weeks_shown: 12,
+    weeks: [
+      {
+        week: '2026-12-28',
+        kind: 'standalone',
+        created: 3,
+        joined: 1,
+        played: 1,
+        second_week: 0,
+        second_week_waiting: 3,
+      },
+      {
+        week: '2026-12-21',
+        kind: 'standalone',
+        created: 6,
+        joined: 2,
+        played: 1,
+        second_week: 1,
+        second_week_waiting: 1,
+      },
+      {
+        week: '2026-12-07',
+        kind: 'standalone',
+        created: 2,
+        joined: 0,
+        played: 0,
+        second_week: 0,
+        second_week_waiting: 0,
+      },
+      {
+        week: '2026-10-19',
+        kind: 'union',
+        created: 1,
+        joined: 1,
+        played: 0,
+        second_week: 0,
+        second_week_waiting: 0,
+      },
+    ],
+    clubs: [
+      {
+        id: 'new-1',
+        name: 'Poker Club 5e9f70c0',
+        kind: 'standalone',
+        created_at: '2027-01-01T18:00:00Z',
+        open: true,
+        step: 1,
+        waiting: true,
+      },
+      {
+        id: 'new-2',
+        name: 'River Rats',
+        kind: 'standalone',
+        created_at: '2026-12-30T18:00:00Z',
+        open: true,
+        step: 3,
+        waiting: true,
+      },
+      {
+        id: 'new-3',
+        name: 'Poker Club 41aabfe0',
+        kind: 'standalone',
+        created_at: '2026-12-29T18:00:00Z',
+        open: true,
+        step: 1,
+        waiting: true,
+      },
+      {
+        id: 'new-4',
+        name: 'The Thursday Night Deep Stack Society Of Lake Geneva',
+        kind: 'standalone',
+        created_at: '2026-12-22T18:00:00Z',
+        open: true,
+        step: 2,
+        waiting: true,
+      },
+      {
+        id: 'new-5',
+        name: 'Poker Club 473ad000',
+        kind: 'standalone',
+        created_at: '2026-12-21T18:00:00Z',
+        open: false,
+        step: 1,
+        waiting: false,
+      },
+      {
+        id: 'new-6',
+        name: 'Savage Players',
+        kind: 'union',
+        created_at: '2026-10-20T18:00:00Z',
+        open: true,
+        step: 2,
+        waiting: false,
+      },
+    ],
+  },
   /* The routed tournament page's "Not Today" control (FavoriteReminderToday):
      the REGISTERING event is starred. localStorage `harness_reminder_skipped`
      = '1' (HARNESS_STORAGE) renders today's edition as already skipped. */
@@ -906,7 +1004,7 @@ export const rpcFixtures: Record<string, unknown> = {
     };
   },
   /* Where Sessions End (ca_club_dropoff_report): the pages members were on
-     when their session ended, last 24 hours; `share` is ended_here / sessions. */
+     when their session ended; `share` is ended_here / sessions. */
   ca_club_dropoff_report: (args: unknown) => {
     const pages = (
       [
@@ -926,7 +1024,8 @@ export const rpcFixtures: Record<string, unknown> = {
     return {
       show_locations: true,
       days: (args as { p_days?: number } | undefined)?.p_days ?? 1,
-      history_hours: 24,
+      history_hours: 720,
+      since: '2027-01-01T16:00:00+00:00',
       sessions,
       pages: pages.map((page) => ({
         ...page,

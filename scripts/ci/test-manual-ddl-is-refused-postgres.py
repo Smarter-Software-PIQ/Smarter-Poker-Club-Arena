@@ -22,6 +22,7 @@ import argparse, json, os, re, shutil, socket, subprocess, sys, tempfile, time
 
 R = Path(__file__).resolve().parents[2]
 MIGRATION = R / 'supabase/migrations/20261217153456_manual_ddl_is_refused_outside_the_protected_route.sql'
+SAVED_FILE_MIGRATION = next((R / 'supabase/migrations').glob('*_a_direct_install_names_its_saved_file.sql'))
 CLAIM_MIGRATION = R / 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
 APPLIER = R / 'scripts/ci/apply-recorded-migration.mjs'
 BINDER = R / 'scripts/ci/migration-session-identity.mjs'
@@ -305,6 +306,68 @@ def main():
                 'CREATE TABLE public.authenticator_made (id integer);\nDROP TABLE public.authenticator_made;', user='authenticator')
         allowed('a superuser (Supabase\'s own platform role) passes',
                 'CREATE TABLE public.platform_made (id integer);\nDROP TABLE public.platform_made;', user='supabase_admin')
+
+        # 8. A direct install names its saved file (2026-12-28, issue #14742).
+        su(SAVED_FILE_MIGRATION.read_text())
+        # The one function that reads GitHub is replaced by a stand-in; `status` picks its answer.
+        su("""CREATE TABLE smarter_private.fake_github (path text PRIMARY KEY, status integer, body text);
+              CREATE TABLE smarter_private.fake_reads (at timestamptz DEFAULT clock_timestamp());
+              CREATE OR REPLACE FUNCTION smarter_private.fn_ca_pushed_migration_file(p_declared text[], OUT status integer, OUT body text)
+              LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $f$
+              BEGIN
+                INSERT INTO smarter_private.fake_reads DEFAULT VALUES;
+                SELECT g.status, g.body INTO status, body FROM smarter_private.fake_github g WHERE g.path = array_to_string(p_declared, '/');
+                IF NOT FOUND THEN status := 404; END IF;
+              END $f$;""")
+        sha = 'ab' * 20
+        saved = '-- why\nBEGIN;\nCREATE TABLE public.saved_first (id integer);\nCREATE INDEX saved_first_id ON public.saved_first (id);\nCOMMIT;\n'
+
+        def github(name, status, body):
+            su(f"INSERT INTO smarter_private.fake_github VALUES ('world-hub/{sha}/supabase/migrations/{name}.sql', {status}, $b${body}$b$)")
+            return f'-- @file: world-hub {sha} supabase/migrations/{name}.sql\n'
+
+        def direct(sql):
+            return dict(sql=ENVELOPE + sql + '\ncommit;', app='mgmt-api', one_query=True)
+
+        reads = lambda: int(su('SELECT count(*) FROM smarter_private.fake_reads'))
+        # The very shape that reached production twelve times on December 27.
+        err = refused('a direct install that names no saved file is refused, with the line to add',
+                      needle='does not say which pushed file it is', also='-- @file: world-hub', **direct('CREATE TABLE public.nobody_saved (id integer);'))
+        line = github('20261228000000_saved_first', 200, saved)
+        allowed('a direct install whose file is pushed goes in before it is merged', **direct(line + saved.replace('\n', '\r\n  ')))
+        check('it was applied and GitHub was read once for the whole transaction', exists('public.saved_first') and reads() == 1, reads())
+        refused('a file that is not on GitHub at that commit is refused', needle='push the commit first',
+                **direct(line.replace('saved_first', 'never_pushed') + 'CREATE TABLE public.never_pushed (id integer);'))
+        refused('text that is not the text of the file is refused', needle='the text sent is not the text of',
+                **direct(line + 'CREATE TABLE public.other_text (id integer);'))
+        refused('a Club Arena file is not installed this way', needle='does not say which pushed file it is',
+                **direct(line.replace('world-hub', 'club-arena') + saved))
+        refused('dropping something is asked the same question', needle='does not say which pushed file it is',
+                **direct('DROP TABLE public.saved_first;'))
+        check('nothing the refused installs sent was applied',
+              exists('public.saved_first') and not any(exists('public.' + t) for t in ('nobody_saved', 'never_pushed', 'other_text')), 'no tables')
+        for status, name in (('NULL', 'silent_github'), ('503', 'broken_github'), ('429', 'busy_github')):
+            sql = f'CREATE TABLE public.{name} (id integer);'
+            out, err = allowed(f'when GitHub cannot be read ({status}) the install goes ahead and says so',
+                               **direct(github(f'20261228000001_{name}', status, 'x') + sql))
+            check(f'the unread file ({status}) was a warning, not a pass in silence',
+                  exists(f'public.{name}') and 'could not be checked' in err, err[-300:])
+        before = overrides()
+        allowed('the recorded override admits an outage fix with no saved file',
+                **direct("SET LOCAL ca.break_window_migration_override = 'outage 125: sign-in is down';\nCREATE TABLE public.outage_fix (id integer);\nCREATE TABLE public.outage_fix_b (id integer);"))
+        check('the override is recorded once, as an install with no saved file',
+              overrides() == before + 1 and su('SELECT reason FROM public.ca_break_window_migration_overrides ORDER BY id DESC LIMIT 1')
+              == 'no saved file: outage 125: sign-in is down', overrides() - before)
+        refused('a switch is not a reason', needle='does not say which pushed file it is',
+                **direct("SET LOCAL ca.break_window_migration_override = 'on';\nCREATE TABLE public.switched (id integer);"))
+        n = reads()
+        v3, s3 = '20991231000202', 'the_applier_is_never_asked'
+        allowed('the protected applier is never asked for a file, and GitHub is not read',
+                applier_tx(v3, s3, 'BEGIN;\nCREATE TABLE public.applier_unasked (id integer);\nCOMMIT;\n'))
+        allowed('the endpoint\'s own history bootstrap is never asked',
+                'begin; alter table supabase_migrations.schema_migrations add column if not exists created_by text; commit;', app='mgmt-api', one_query=True)
+        allowed('pg_cron is never asked', 'CREATE TABLE public.cron_unasked (id integer);\nDROP TABLE public.cron_unasked;', app='pg_cron')
+        check('none of those read GitHub', reads() == n, reads() - n)
     finally:
         run(as_server + [pg / 'pg_ctl', '-D', data, '-m', 'immediate', 'stop'])
 

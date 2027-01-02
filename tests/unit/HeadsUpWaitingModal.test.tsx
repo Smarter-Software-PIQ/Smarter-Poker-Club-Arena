@@ -65,7 +65,7 @@ describe('HeadsUpWaitingModal behavior', () => {
     expect(screen.getByText('Invite Player')).toBeInTheDocument();
   });
 
-  it('surfaces ShareLinkFallback when shareLink returns failed and notifies when copied', async () => {
+  it('surfaces ShareLinkFallback when shareLink returns failed and says in the popup what happened', async () => {
     const onNotify = vi.fn();
     const shareSpy = vi.spyOn(shareModule, 'shareLink').mockResolvedValueOnce('failed');
 
@@ -97,15 +97,22 @@ describe('HeadsUpWaitingModal behavior', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Copy Is Blocked Here. The Game Invite Link Is Selected, Copy It By Hand.'
     );
-    expect(onNotify).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Could Not Open Sharing Here.');
+
+    shareSpy.mockResolvedValueOnce('cancelled');
+    fireEvent.click(primaryBtn);
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Nothing Was Shared.')
+    );
 
     shareSpy.mockResolvedValueOnce('copied');
     fireEvent.click(primaryBtn);
-
-    await waitFor(() => {
-      expect(onNotify).toHaveBeenCalledWith('success', 'Game Invite Link Copied');
-    });
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Game Invite Link Copied.')
+    );
     expect(screen.queryByRole('alert')).toBeNull();
+    // A toast sits behind a modal dialog, so the popup says it itself.
+    expect(onNotify).not.toHaveBeenCalled();
   });
 
   it('closes the native dialog when isOpen flips false (e.g. tab switch in MultiTablePage)', () => {

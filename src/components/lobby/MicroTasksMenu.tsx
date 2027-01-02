@@ -54,6 +54,7 @@ import MicroTaskCard, {
   TaskPicture,
   TaskSteps,
 } from './MicroTaskCard';
+import MicroTaskProblem from './MicroTaskProblem';
 import { CompletedRow, HoldRow, InProgressRow } from './MicroTaskProgressRow';
 import RewardsOverlayPortal from '../rewards/RewardsOverlayPortal';
 import './ClubPromotions.css';
@@ -354,8 +355,23 @@ export default function MicroTasksMenu({
         : [],
     [feed, because, lit, opening, searching, order]
   );
+  // The day's offer, under the Player Survey, on the page as it opens. A pressed filter,
+  // a search, or a day with no such offer leaves the list exactly as it is.
+  const asOpened = opening || (lit === 'easy' && lit !== pressed);
+  const daily = asOpened && !searching ? (feed.featuredDaily ?? null) : null;
+  const dailyStillListed =
+    daily && feed.offers.some((offer) => offer.id === daily.offer.id) ? daily : null;
+  const surveyOffer = dailyStillListed
+    ? (feed.offers.find((offer) => offer.featured) ?? null)
+    : null;
+  const featuredSlotIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (surveyOffer) ids.add(surveyOffer.id);
+    if (dailyStillListed) ids.add(dailyStillListed.offer.id);
+    return ids;
+  }, [surveyOffer, dailyStillListed]);
   const shownOffers = useMemo(() => {
-    const rest = listed.filter((offer) => !picks.includes(offer));
+    const rest = listed.filter((offer) => !picks.includes(offer) && !featuredSlotIds.has(offer.id));
     const next = opening && !searching ? pinFeaturedSurvey(rest) : rest;
     if (order !== 'default')
       return dedupeAdjacentOfferArt(
@@ -379,7 +395,7 @@ export default function MicroTasksMenu({
     ).length;
     // ref-read-in-memo: what was on screen when this newer list arrived
     return dedupeAdjacentOfferArt(keepPlaces(next, held.current.ids, reached));
-  }, [listed, picks, asked, order, opening, searching]);
+  }, [listed, picks, asked, order, opening, searching, featuredSlotIds]);
   useEffect(() => {
     held.current = { asked, ids: shownOffers.map((offer) => offer.id) };
   }, [asked, shownOffers]);
@@ -862,6 +878,23 @@ export default function MicroTasksMenu({
             </p>
           )}
 
+          {surveyOffer && (
+            <section className="micro-featured-slot" aria-label="Smarter.Poker Player Survey">
+              {card(surveyOffer)}
+            </section>
+          )}
+          {dailyStillListed && (
+            <section className="micro-featured-daily" aria-label="Featured Offer Of The Day">
+              <h3 className="micro-subhead">Featured Offer Of The Day</h3>
+              {dailyStillListed.bonusDiamonds !== undefined && (
+                <p className="micro-line">
+                  Bonus {dailyStillListed.bonusDiamonds.toLocaleString('en-US')} Diamonds
+                </p>
+              )}
+              {card(dailyStillListed.offer)}
+            </section>
+          )}
+
           {picks.length > 0 && because && (
             <section className="micro-because" aria-label={because.title}>
               <h3 className="micro-subhead">{because.title}</h3>
@@ -1111,6 +1144,8 @@ export default function MicroTasksMenu({
                   )}
                   {ratingFeedback && <small role="status">{ratingFeedback}</small>}
                 </div>
+
+                <MicroTaskProblem offer={modal.offer} />
 
                 {modal.offer.milestones.length > 0 && (
                   <div className="micro-task-modal__milestones">

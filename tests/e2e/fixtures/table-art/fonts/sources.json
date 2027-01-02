@@ -18,6 +18,14 @@
       "sha256": "8d230115e58faa2ed303bee567b91d1a792e0c958a0118998b53648b2ab7c057",
       "bytes": 51412,
       "license": "roboto-condensed-OFL.txt"
+    },
+    {
+      "family": "Saira Condensed",
+      "file": "saira-condensed-latin.woff2",
+      "source": "npm @fontsource/saira-condensed, files/saira-condensed-latin-600-normal.woff2 (copied 2027-01-01)",
+      "sha256": "b8f0fe3313c716a02aa546673bec6e1240606d3e57c8e521e0e727af889c2364",
+      "bytes": 18376,
+      "license": "saira-condensed-OFL.txt"
     }
   ]
 }

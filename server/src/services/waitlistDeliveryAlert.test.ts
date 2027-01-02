@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The journal of open alerts, which outlives the process (engineAlerts.ts). */
@@ -23,12 +25,14 @@ import { raiseEngineAlert, resolveEngineAlert } from './engineAlerts.js';
 import { supabase } from './supabase/client.js';
 import {
   evaluateWaitlistDeliverySla,
+  FEEDER_ABANDONED_REST_MS,
   findStuckWaitlistGames,
   maybeCheckWaitlistDeliverySla,
   parseCashSeatServiceReportMetrics,
   reportWaitlistDeliverySla,
   reportWaitlistStuckHealth,
   resetWaitlistDeliverySlaStateForTests,
+  stillOwedATable,
   WAITLIST_SLA_ALERT_NAME,
   WAITLIST_SLA_COMPONENT,
   WAITLIST_SLA_POLL_INTERVAL_MS,
@@ -93,19 +97,69 @@ describe('findStuckWaitlistGames (Dan 2026-12-07)', () => {
 describe('a game is stuck only if a table is still owed to it (2026-12-23)', () => {
   const stuck = [{ gameId: 'g1', waitingCount: 3, oldestThirdAgeMs: 31_000 }];
   type Answer = { data: unknown; error: unknown };
-  const db = (opening: Answer, admissible: Answer) => {
-    const query = { select: vi.fn(), eq: vi.fn(), limit: vi.fn().mockResolvedValue(opening) };
-    query.select.mockReturnValue(query);
-    query.eq.mockReturnValue(query);
-    vi.mocked(supabase.from).mockReturnValue(query as never);
+  const none = { data: [], error: null };
+  const abandonedReads: { eq: unknown[][]; gt: unknown[][] }[] = [];
+  const db = (opening: Answer, admissible: Answer, abandoned: Answer = none) => {
+    vi.mocked(supabase.from).mockImplementation(((table: string) => {
+      const events = table === 'cash_cluster_events';
+      const seen = { eq: [] as unknown[][], gt: [] as unknown[][] };
+      if (events) abandonedReads.push(seen);
+      const query = {
+        select: () => query,
+        eq: (...args: unknown[]) => (seen.eq.push(args), query),
+        gt: (...args: unknown[]) => (seen.gt.push(args), query),
+        limit: async () => (events ? abandoned : opening),
+      };
+      return query;
+    }) as never);
     vi.mocked(supabase.rpc).mockResolvedValue(admissible as never);
   };
-  const none = { data: [], error: null };
   const unread = { data: null, error: { message: 'timeout' } };
 
   beforeEach(async () => {
     await reportWaitlistStuckHealth([]);
     vi.clearAllMocks();
+    abandonedReads.length = 0;
+  });
+
+  it('is silent while the tick rests after a feeder nobody came to (alert 466377)', async () => {
+    db(none, { data: true, error: null }, { data: [{ id: 1 }], error: null });
+    await reportWaitlistStuckHealth(stuck);
+    expect(raiseEngineAlert).not.toHaveBeenCalled();
+  });
+
+  it('gives the tick its thirty seconds from the end of the rest, for this game only', async () => {
+    const now = Date.parse('2026-12-25T07:22:03.295Z');
+    db(none, { data: true, error: null });
+    expect(await stillOwedATable(stuck, now)).toEqual(stuck);
+    expect(abandonedReads).toEqual([
+      {
+        eq: [
+          ['game_id', 'g1'],
+          ['kind', 'feeder_abandoned'],
+        ],
+        // Abandoned 07:20:00.897, so the rest ended two seconds before this alarm.
+        gt: [['at', '2026-12-25T07:19:33.295Z']],
+      },
+    ]);
+  });
+
+  it('rests exactly as long as the newest cluster tick does', () => {
+    const dir = resolve(__dirname, '../../../supabase/migrations');
+    const rest = /e\.kind = 'feeder_abandoned' AND e\.at > v_now - interval '(\d+) minutes'/;
+    const newest = readdirSync(dir)
+      .filter((f) => /^\d{14}_.*\.sql$/.test(f))
+      .sort()
+      .reverse()
+      .map((f) => rest.exec(readFileSync(join(dir, f), 'utf8')))
+      .find((m) => m !== null);
+    expect(Number(newest?.[1]) * 60_000).toBe(FEEDER_ABANDONED_REST_MS);
+  });
+
+  it('still raises when the abandoned-feeder read fails', async () => {
+    db(none, { data: true, error: null }, unread);
+    await reportWaitlistStuckHealth(stuck);
+    expect(raiseEngineAlert).toHaveBeenCalledTimes(1);
   });
 
   it('raises when no table is opening and the cap allows one', async () => {

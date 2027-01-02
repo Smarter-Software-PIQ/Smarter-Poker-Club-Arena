@@ -726,7 +726,9 @@
   text-align: center;
 }
 .river-peel__index {
-  top: 4%;
+  top: 8%;
+  border-radius: 0.2em;
+  background: white;
 }
 .river-peel__column {
   top: 12%;
@@ -742,7 +744,7 @@
 }
 .river-peel__index[data-side='right'] {
   top: auto;
-  bottom: 4%;
+  bottom: 8%;
 }
 .river-peel__index[data-side='right'],
 .river-peel__pip:last-child,

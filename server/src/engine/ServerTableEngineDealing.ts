@@ -2103,7 +2103,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // is the same call the 45s postHandTasks bound above already makes,
         // for the same reason.
         if (errMsg.includes('deal_step_timeout')) {
-          this.markProgress();
+          // Not markProgress(): a step that never gets through must still
+          // reach the stall watch (noteBlockedStep).
+          if (ServerTableEngineDealing.IDLE_LOOP_PHASES.has(this.loopPhase)) this.markProgress();
+          else this.noteBlockedStep();
           /* AN IDLE TABLE'S SLOW READ IS NOT AN ERROR (2026-10-09). A step
              budget blown while the table waits on people (no hand in flight,
              nothing owed to anyone, the loop retries in seconds) is a slow

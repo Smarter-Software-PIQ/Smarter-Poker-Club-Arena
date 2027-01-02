@@ -1,5 +1,6 @@
 scripts/ci/final-table-cleanup-batches.mjs
 scripts/ci/fixtures/horse-refund-parity/pinned-set.json
+scripts/ci/fixtures/messenger-notification/restart-title.sql
 scripts/ci/probes/production-alert-core/notification/inputs/access.sql
 scripts/ci/test-tournament-entry-boundary.py
 scripts/dev/fixtures/lightning-phase2-remediation-schema.sql

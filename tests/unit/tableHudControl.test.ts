@@ -4,7 +4,6 @@ import { tableHudControl } from '../../src/components/table/tableHudControl';
 const completed = {
   heroPromptedToAct: false,
   handSettling: true,
-  handInProgress: true,
   rabbitAvailable: true,
   rabbitEnabled: true,
 };
@@ -20,13 +19,13 @@ describe('the final fold opens Rabbit Hunt without waiting for the result hold',
     expect(tableHudControl({ ...completed, handSettling: false, heroPromptedToAct: true })).toBe(
       'timebank'
     );
-    expect(tableHudControl({ ...completed, handSettling: false })).toBeNull();
   });
   it('requires the authoritative eligible offer and the player setting', () => {
     expect(tableHudControl({ ...completed, rabbitAvailable: false })).toBeNull();
     expect(tableHudControl({ ...completed, rabbitEnabled: false })).toBeNull();
   });
-  it('keeps the offer usable after the hand-free snapshot arrives', () => {
-    expect(tableHudControl({ ...completed, handInProgress: false })).toBe('rabbit');
+  it('keeps the button up for its minimum time when the next hand is dealt under it', () => {
+    // The page lowers rabbitAvailable when that time is over (clearRabbitOffer).
+    expect(tableHudControl({ ...completed, handSettling: false })).toBe('rabbit');
   });
 });

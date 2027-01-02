@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { checkedOutOnce } from '../support/checkoutTwice';
 import { pinned } from '../support/pinnedActions';
-import { allShards, checkName } from '../helpers/ciShards';
+import { allShards, checkName, admission } from '../helpers/ciShards';
 
 const ci = checkedOutOnce(YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')));
 const browser = ci.jobs['css-beats-e2e'];
@@ -187,8 +187,8 @@ describe('browser qualification parallel delivery', () => {
     expect(dealt.run.trim()).toMatch(
       /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}$/
     );
-    expect(specs).toHaveLength(38);
-    expect(new Set(specs).size).toBe(38);
+    expect(specs).toHaveLength(40);
+    expect(new Set(specs).size).toBe(40);
     for (const spec of [
       'tests/e2e/table-proportions.spec.ts',
       'tests/e2e/css/club-data-report.spec.ts',
@@ -196,6 +196,8 @@ describe('browser qualification parallel delivery', () => {
       'tests/e2e/live-hand-and-high-dpi-hardening.spec.ts',
       'tests/e2e/css/a-click-reaches-every-chip-amount.spec.ts',
       'tests/e2e/css/a-private-match-waits-on-its-own-page.spec.ts',
+      'tests/e2e/css/every-button-of-the-waiting-page-takes-a-tap.spec.ts',
+      'tests/e2e/css/every-button-on-a-lobby-card-takes-a-tap.spec.ts',
     ])
       expect(specs).toContain(spec);
   });
@@ -262,9 +264,10 @@ describe('browser qualification parallel delivery', () => {
       'css-beats-components',
       'diamond-playfield-e2e',
     ]);
-    expect(gate.name).toBe('CSS Beat E2E (multi-table + animations)');
+    expect(checkName(gate.name)).toBe('CSS Beat E2E (multi-table + animations)');
     expect(gate.if).toContain('always()');
-    expect(gate.if).toContain("needs.changes.result != 'success'");
+    // It starts whatever the classifier said, and answers for itself (2027-01-01).
+    expect(gate.if).not.toContain('needs.changes.outputs.src');
     expect(gate['timeout-minutes']).toBe(5);
     expect(gate['continue-on-error']).toBeUndefined();
     const judge = gate.steps.find(
@@ -280,6 +283,8 @@ describe('browser qualification parallel delivery', () => {
         "${{ needs.changes.result != 'success' || needs.changes.outputs.component_shards != '[]' }}",
       PLAYFIELD_DUE:
         "${{ needs.changes.result != 'success' || needs.changes.outputs.playfield != 'false' }}",
+      NO_CLIENT_FILE:
+        "${{ needs.changes.result == 'success' && needs.changes.outputs.src == 'false' }}",
       // True only on a light pull request run (a-light-pull-request-is-tested-in-the-merge-queue.law.test.ts).
       // Unset, as below, every result but success is refused as before.
       LIGHT_DEFERRED:
@@ -421,7 +426,7 @@ describe('eight client shards retain the required verdict and unchanged safeguar
     expect(ci.jobs.unit.needs).toEqual(['changes', 'unit_shards']);
     // It stands aside only when the one machine of a simple change answered under this very name
     // (tests/a-simple-change-waits-for-few-machines.law.test.ts).
-    expect(ci.jobs.unit.if.replace(/\s+/g, ' ')).toBe(
+    expect(admission(ci.jobs.unit.if)).toBe(
       "always() && !(needs.changes.result == 'success' && needs.changes.outputs.tier == 'simple' && " +
         "(needs.unit_shards.result == 'success' || needs.unit_shards.result == 'failure'))"
     );

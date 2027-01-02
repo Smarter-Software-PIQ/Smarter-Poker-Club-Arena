@@ -39,6 +39,10 @@ export const NUDGE_MOMENTS = [
   'welcome_chips',
   // 2026-12-26: the player's first hands on this device, asked once they leave the felt.
   'first_hand',
+  // 2027-01-01: a player was just invited to a game, or opened an invite after it
+  // filled. 75 of 83 invite pushes in nine days had no device to go to. Raised in
+  // Club Arena only; the cool-downs are the shared ledger's.
+  'game_invite',
 ] as const;
 export type NudgeMoment = (typeof NUDGE_MOMENTS)[number];
 const RECEIPT_MOMENTS = new Set<string>(['rakeback_receipt', 'invoice_workspace']);

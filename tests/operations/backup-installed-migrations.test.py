@@ -259,6 +259,12 @@ def database(evidence_bytes, dump=DUMP):
             'schemaEvidenceSha256': hashlib.sha256(evidence_bytes).hexdigest()}
 
 
+def certificate_names(rows, repo, target, control):
+    """The digest certified-digest names for a copy holding `rows`."""
+    data = evidence(rows)
+    return im.certified_digest(data, {'sha': target, 'database': database(data)}, repo, target, control)[0]
+
+
 class Contents(unittest.TestCase):
     def test_the_exact_incident_copy_lacks_the_migration_its_clock_called_fresh(self):
         # The superseded rule: newest migration COMMIT <= restoredAt.
@@ -584,8 +590,9 @@ class Selector(unittest.TestCase):
             owners = _bounded_git(str(ROOT), 'show', self.CONTROL + ':server/standby/standby-owners.sql').encode()
             Selector._owners_sha256 = hashlib.sha256(owners).hexdigest()
         data = evidence(rows, functions, dump)
+        named = certificate_names(rows, str(ROOT), self.TARGET, self.CONTROL)
         return {'database': {**database(data), 'ownersSha256': Selector._owners_sha256, **db},
-                'schemaEvidence': data}
+                'schemaEvidence': data, 'certifiedInstalled': named}
 
     def judge(self, certified, prod):
         cwd = os.getcwd()
@@ -847,8 +854,9 @@ class ForeignMigration(unittest.TestCase):
         # The same copy through the selector itself, run in the tree.
         owners = (self.repo / 'server/standby/standby-owners.sql').read_bytes()
         data = evidence(self.copy)
+        named = certificate_names(self.copy, str(self.repo), self.target, self.control)
         certified = {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest()},
-                     'schemaEvidence': data}
+                     'schemaEvidence': data, 'certifiedInstalled': named}
         cwd = os.getcwd()
         os.chdir(self.repo)
         try:
@@ -1107,8 +1115,9 @@ class EngineInertMigration(unittest.TestCase):
         # The selector itself, run in the tree.
         owners = (self.repo / 'server/standby/standby-owners.sql').read_bytes()
         data = evidence(self.copy)
+        named = certificate_names(self.copy, str(self.repo), self.target, self.control)
         certified = {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest()},
-                     'schemaEvidence': data}
+                     'schemaEvidence': data, 'certifiedInstalled': named}
         cwd = os.getcwd()
         os.chdir(self.repo)
         try:
@@ -1351,6 +1360,254 @@ class EngineInertMigration(unittest.TestCase):
         for label, sql in legitimate.items():
             with self.subTest(legitimate=label):
                 self.assertTrue(im.engine_inert(sql), f'MUST remain inert for: {label}')
+
+
+class OneQuestion(unittest.TestCase):
+    """2027-01-01: the selector accepted 95aa79098cf0 and the 10:00 cutover refused it (run
+    53159134100): "production's installed migrations (8ce74ae2d7ee, 6804 rows) are not the set the
+    Backup copy was certified with (aa49d0934c56)", with no number. Recomputed from production's
+    rows and git: the certificate lacked exactly the four files below. They merged after the
+    target, and the certificate had been written from the target's own tree. The fixture carries
+    the four real files byte for byte; only 20270101090559 is not engine-inert."""
+    FOUR = ('20270101081506', '20270101085800', '20270101090559', '20270101113055')
+    DECIDES = '20270101090559'
+    INERT = ('20270101081506', '20270101085800', '20270101113055')
+    CA = {'20261231000000': 'ca_ordinary'}
+    WORLD_HUB = {'20270101101625': 'public_games_found_by_a_person'}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='one-question-')
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name, 'repo')
+        self.mig = self.repo / 'supabase' / 'migrations'
+        self.mig.mkdir(parents=True)
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'user.name', 'Migration fixture')
+        owners = self.repo / 'server' / 'standby' / 'standby-owners.sql'
+        owners.parent.mkdir(parents=True)
+        owners.write_text('-- owners fixture\n')
+        self.owners = hashlib.sha256(owners.read_bytes()).hexdigest()
+        self.empty = self.commit('no migrations yet')
+        for v, n in self.CA.items():
+            (self.mig / f'{v}_{n}.sql').write_text('SELECT 1;\n')
+        self.target = self.commit('target')
+        self.names = {}
+        for version in self.FOUR:
+            source = next((ROOT / 'supabase' / 'migrations').glob(version + '_*.sql'))
+            (self.mig / source.name).write_bytes(source.read_bytes())
+            self.names[version] = source.stem.split('_', 1)[1][:55]
+        self.main = self.commit('main: the four files')
+        self.production = {**self.CA, **self.names, **self.WORLD_HUB}
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), *args], text=True).strip()
+
+    def commit(self, message):
+        self.git('add', '.')
+        self.git('commit', '-qm', message)
+        return self.git('rev-parse', 'HEAD')
+
+    def less(self, *versions):
+        return {v: n for v, n in self.production.items() if v not in versions}
+
+    def certificate(self, copy, *, main=None, engine=False):
+        """The digest a certificate of the target names, from the real command: with main as
+        backup-step-helpers.py digest-control gives it, or, unread, with the run's own control
+        commit, which for a push run is the target."""
+        tmp, data = Path(self.tmp.name), evidence(copy)
+        (tmp / 'copy.json').write_bytes(data)
+        (tmp / 'certificate.json').write_text(json.dumps({'sha': self.target, 'database': database(data)}))
+        done = subprocess.run(['python3', '-B', HELPER, 'certified-digest', '--evidence', str(tmp / 'copy.json'),
+                               '--certificate', str(tmp / 'certificate.json'), '--repo', str(self.repo),
+                               '--sha', self.target, '--control', main or self.target,
+                               *(['--with-engine'] if engine else [])], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def cutover(self, named, prod=None, control=None):
+        listing = Path(self.tmp.name, 'listing.json')
+        listing.write_text(json.dumps(sorted([v, n] for v, n in (prod or self.production).items())))
+        return subprocess.run(['python3', '-B', HELPER, 'status', '--env-file', '/nonexistent', '--repo',
+                               str(self.repo), '--sha', self.target, '--certified', named, '--control',
+                               control or self.main], capture_output=True, text=True,
+                              env={**os.environ, 'ENGINE_INSTALLED_MIGRATIONS_PRODUCTION_FIXTURE': str(listing)})
+
+    def selector(self, copy, named, prod=None, control=None):
+        data = evidence(copy)
+        certified = {'database': {**database(data), 'ownersSha256': self.owners}, 'schemaEvidence': data,
+                     'certifiedInstalled': named}
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            return sel.current_schema(control or self.main, certified, self.empty, self.target,
+                                      production(prod or self.production))[:2]
+        finally:
+            os.chdir(cwd)
+
+    def test_a_copy_that_holds_the_files_is_certified_as_holding_them(self):
+        named = self.certificate(self.production, main=self.main)
+        ok, why = self.selector(self.production, named)
+        self.assertTrue(ok, why)
+        done = self.cutover(named)
+        self.assertEqual(done.returncode, im.READY, done.stdout)
+
+    def test_the_ten_am_certificate_is_refused_by_both_and_the_version_is_named(self):
+        named = self.certificate(self.production)  # main not read: the certificate of that morning
+        self.assertEqual(named, im.digest(self.CA))
+        done = self.cutover(named)
+        self.assertEqual(done.returncode, im.REFUSED, done.stdout)
+        self.assertIn('installed or changed after certification', done.stdout)
+        self.assertIn('production holds and the certificate does not name ' + self.DECIDES + ';', done.stdout)
+        self.assertIn('engine-inert, not counted: ' + ', '.join(self.INERT), done.stdout)
+        ok, why = self.selector(self.production, named)
+        self.assertFalse(ok)
+        self.assertIn('the cutover would refuse this certificate: production holds and the certificate does not '
+                      'name ' + self.DECIDES, why)
+        self.assertIn('the Backup copy does hold ' + self.DECIDES, why)
+
+    def test_a_copy_that_lacks_the_engine_file_is_refused_by_both(self):
+        copy = self.less(self.DECIDES)
+        for main in (None, self.main):
+            with self.subTest(main=main):
+                named = self.certificate(copy, main=main)
+                self.assertIn('lacks installed migration ' + self.DECIDES, self.selector(copy, named)[1])
+                done = self.cutover(named)
+                self.assertEqual(done.returncode, im.REFUSED, done.stdout)
+                self.assertIn('does not name ' + self.DECIDES, done.stdout)
+
+    def test_a_set_the_cutover_cannot_recognise_is_passed_over_by_the_selector(self):
+        # Versions are given when a file is written, not when it installs. With more than
+        # INERT_SUBSET_LIMIT inert files, a copy lacking one from the middle is not recognised from
+        # a digest. Nothing is wrong with the build; the selector must not spend a cutover on it.
+        source = next((ROOT / 'supabase' / 'migrations').glob(self.INERT[1] + '_*.sql')).read_text()
+        more = {f'202701010{i:02d}000': 'later_inert' for i in range(20, 20 + im.INERT_SUBSET_LIMIT + 2)}
+        for v, n in more.items():
+            (self.mig / f'{v}_{n}.sql').write_text(source)
+        main = self.commit('main: more inert files')
+        prod = {**self.production, **more}
+        copy = {v: n for v, n in prod.items() if v not in (sorted(more)[5], self.INERT[0])}
+        named = self.certificate(copy, main=main)
+        done = self.cutover(named, prod, main)
+        self.assertEqual(done.returncode, im.REFUSED, done.stdout)
+        ok, why = self.selector(copy, named, prod, main)
+        self.assertFalse(ok)
+        self.assertIn('the cutover would refuse this certificate', why)
+        self.assertIn('could not be worked out from the digest', why)
+
+    def test_a_version_only_the_certificate_has_and_one_that_cannot_be_found_are_said_so(self):
+        named = self.certificate(self.production, main=self.main)
+        gone = self.cutover(named, self.less(self.DECIDES))
+        self.assertEqual(gone.returncode, im.REFUSED, gone.stdout)
+        self.assertIn('the certificate names and production does not hold ' + self.DECIDES, gone.stdout)
+        lost = self.cutover('f' * 64)
+        self.assertEqual(lost.returncode, im.REFUSED, lost.stdout)
+        self.assertIn('could not be worked out from the digest', lost.stdout)
+
+    def test_naming_never_changes_the_verdict(self):
+        named = self.certificate(self.production)
+        listing = Path(self.tmp.name, 'listing.json')
+        listing.write_text(json.dumps(sorted([v, n] for v, n in self.production.items())))
+        with (patch.dict(os.environ, {'ENGINE_INSTALLED_MIGRATIONS_PRODUCTION_FIXTURE': str(listing)}),
+              patch.object(im, 'difference_note', side_effect=RuntimeError('boom')), patch('builtins.print') as said):
+            self.assertEqual(im.status('/nonexistent', str(self.repo), self.target, named, control=self.main),
+                             im.REFUSED)
+        self.assertIn('could not be read (boom)', said.call_args[0][0])
+
+    def test_whatever_the_selector_accepts_the_cutover_accepts(self):
+        accepted = 0
+        for mask in range(16):
+            lacks = [v for i, v in enumerate(self.FOUR) if mask >> i & 1]
+            copy = self.less(*lacks)
+            for main in (None, self.main):
+                named = self.certificate(copy, main=main)
+                ok, why = self.selector(copy, named)
+                done = self.cutover(named)
+                with self.subTest(lacks=lacks, main=bool(main)):
+                    self.assertEqual(ok, done.returncode == im.READY, why + ' | ' + done.stdout)
+                    # Right answer too: accepted exactly when the copy holds the engine's file and
+                    # the certificate says so.
+                    self.assertEqual(ok, self.DECIDES in copy and main is not None, why)
+                accepted += ok
+        self.assertEqual(accepted, 8)
+
+    def test_a_certificate_that_names_no_set_is_never_selected(self):
+        ok, why = self.selector(self.production, None)
+        self.assertFalse(ok)
+        self.assertIn('names no installed migration set', why)
+
+    # 2027-01-01, 4:00 PM: a0e7f6d730 was certified at 3:06 PM on a copy that held HELD; LATER
+    # installed by 3:08 PM, two of them numbered below five the copy held. The digest alone cannot
+    # say which to leave out. The versions are the real ones; one inert file stands in for their text.
+    HELD = ('20261227062647', '20270101042503', '20270101073551', '20270101091458', '20270101115632',
+            '20270101165802', '20270101170500', '20270101170739', '20270101180202', '20270101185000')
+    LATER = ('20270101163402', '20270101163513', '20270101190234', '20270101192732', '20270101192734',
+             '20270101193211', '20270101200011', '20270101200012', '20270101200013')
+
+    @staticmethod
+    def text(version):
+        return next((ROOT / 'supabase' / 'migrations').glob(version + '_*.sql')).read_text()
+
+    def add(self, *versions, text=None):
+        for v in versions:
+            (self.mig / f'{v}_later.sql').write_text(text or self.text(self.INERT[1]))
+        return self.commit('main: ' + versions[0])
+
+    def both(self, copy, named, prod, main):
+        ok, why = self.selector(copy, named, prod, main)
+        done = self.cutover(named, prod, main)
+        self.assertEqual(ok, done.returncode == im.READY, why + ' | ' + done.stdout)
+        return ok
+
+    def test_the_four_pm_build_is_recognised(self):
+        main = self.add(*self.HELD, *self.LATER)
+        copy = {**self.production, **dict.fromkeys(self.HELD, 'later')}
+        prod = {**copy, **dict.fromkeys(self.LATER, 'later')}
+        self.assertFalse(self.both(copy, self.certificate(copy, main=main), prod, main))
+        named = self.certificate(copy, main=main, engine=True)
+        self.assertTrue(self.both(copy, named, prod, main))
+        # Nothing else is let through with them: an engine file gone, renamed or new.
+        gone = {v: n for v, n in prod.items() if v != self.DECIDES}
+        self.assertFalse(self.both(copy, named, gone, main))
+        self.assertFalse(self.both(copy, named, {**prod, self.DECIDES: 'another_name'}, main))
+        newer = self.add('20270101210000', text=self.text(self.DECIDES))
+        self.assertFalse(self.both(copy, named, {**prod, '20270101210000': 'later'}, newer))
+        # The same file merged and not installed changes nothing.
+        self.assertTrue(self.both(copy, named, prod, newer))
+
+    def test_it_is_accepted_exactly_when_the_engine_file_agrees(self):
+        for mask in range(16):
+            copy = self.less(*(v for i, v in enumerate(self.FOUR) if mask >> i & 1))
+            for main in (None, self.main):
+                with self.subTest(mask=mask, main=bool(main)):
+                    named = self.certificate(copy, main=main, engine=True)
+                    self.assertEqual(self.both(copy, named, self.production, self.main),
+                                     self.DECIDES in copy and main is not None)
+
+    def test_a_file_whose_class_changed_refuses(self):
+        v = '20270101200000'
+        inert, engine = self.text(self.INERT[1]), self.text(self.DECIDES)
+        for was, now in ((inert, engine), (engine, inert)):
+            with self.subTest(was='inert' if was is inert else 'engine'):
+                before = self.add(v, text=was)
+                copy = {**self.production, v: 'later'}
+                named = self.certificate(copy, main=before, engine=True)
+                after = self.add(v, text=now)
+                later = self.add('20270101220000')
+                prod = {**copy, '20270101220000': 'later'}
+                self.assertTrue(self.both(copy, named, copy, after))  # the same set, whatever its class
+                self.assertFalse(self.both(copy, named, prod, later))
+                (self.mig / '20270101220000_later.sql').unlink()
+
+    def test_what_a_status_names_is_read_back_exactly(self):
+        full, engine = 'a' * 64, 'b' * 32
+        words = f'Certified; engine {engine}; installed migrations {full}'
+        self.assertLessEqual(len(words), 140)  # GitHub's limit for a status description
+        self.assertEqual(im.named_set(words), f'{full}+{engine}')
+        self.assertEqual(im.named_set('Certified on the Backup Engine; installed migrations ' + full), full)
+        self.assertIsNone(im.named_set(f'Certified; engine {engine}'))
+        for bad in (full + '+', f'{full}+{"b" * 31}', f'{full} {engine}', f'+{engine}'):
+            self.assertEqual(self.cutover(bad).returncode, im.REFUSED, bad)
 
 
 if __name__ == '__main__':

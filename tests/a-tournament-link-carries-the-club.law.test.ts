@@ -136,17 +136,24 @@ describe('every tournament link carries the sender club code', () => {
         at = code.indexOf('tournamentShareUrl(', at + 1);
       }
     }
-    // The five surfaces that share a tournament directly. The lobby rows, the
-    // table menu and the in-app invite reach it through gameInviteUrl.
+    // The surfaces that share a tournament directly. The lobby rows, the
+    // tournament pages' Invite, the table menu and the in-app invite reach it
+    // through gameInviteUrl, from the one invite popup.
     for (const surface of [
       'src/pages/tournament/TournamentDetails.tsx',
-      'src/pages/TournamentPage.tsx',
-      'src/components/tournament/TournamentLobbyCard.tsx',
+      'src/hooks/usePrivateGameInviteLauncher.tsx',
       'src/components/table/TournamentBreakScreen.tsx',
       'src/components/tournament/TournamentRankingCard.tsx',
     ]) {
       expect(sites, surface).toContain(surface);
     }
+    for (const surface of [
+      'src/pages/TournamentPage.tsx',
+      'src/components/tournament/TournamentLobbyCard.tsx',
+    ])
+      expect(read(surface), surface).toMatch(
+        /target: \{\s*kind: 'tournament',\s*id: \w+\.id,\s*inviteCode/
+      );
     const door = read('src/lib/share.ts');
     expect(
       sliceCall(door.slice(door.indexOf('export function gameInviteUrl(')), 'tournamentShareUrl(')

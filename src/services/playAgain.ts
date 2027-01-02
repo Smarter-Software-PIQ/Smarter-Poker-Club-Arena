@@ -26,6 +26,8 @@ export interface PlayAgainDestination {
   path: string;
   /** The live table to warm up, when the path opens one. */
   tableId?: string;
+  /** The open game itself; absent when none is open and the path is the list. */
+  tournamentId?: string;
   /** Said once on arrival when it is not the very same game. */
   note?: string;
 }
@@ -42,11 +44,12 @@ export async function findPlayAgainDestination(
   const next = same ?? (await awaitTournamentResultEnrichment(findClosestOpenGame(origin)));
   if (!next) return { path: openGamesListPath(origin) };
   const note = same ? undefined : CLOSEST_GAME_NOTE;
-  if (!next.seatFirst) return { path: nextOpenGamePath(next), note };
+  const { tournamentId: nextId } = next;
+  if (!next.seatFirst) return { path: nextOpenGamePath(next), tournamentId: nextId, note };
   const table = await awaitTournamentResultEnrichment(
     tableService.resolveTournamentLiveTable(next.tournamentId)
   );
   return table
-    ? { path: `/table/${table}`, tableId: table, note }
-    : { path: nextOpenGamePath(next), note };
+    ? { path: `/table/${table}`, tableId: table, tournamentId: nextId, note }
+    : { path: nextOpenGamePath(next), tournamentId: nextId, note };
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLUB_PICTURE,
   clubPictures,
+  takePicturesOff,
   clubProblems,
   tomorrow,
 } from '../../scripts/ci/standalone-club-create-case.mjs';
@@ -102,6 +103,28 @@ describe('the screens part of the club certificate', () => {
     logo_url: 'https://x/storage/v1/object/public/club-assets/club-logos/o/1%20a.webp?v=1',
     card_image_url: 'https://x/storage/v1/object/public/club-assets/club-cards/1.webp',
   };
+  // January 1, 2027: four closed clubs named pictures that were gone, and every
+  // player who had been in them asked for the files each time Messenger opened.
+  it('takes the pictures off the club before the files go, or leaves both', async () => {
+    const did: unknown[] = [];
+    const taken = (ok: boolean) =>
+      takePicturesOff({
+        club: { ...made, id: 'club' },
+        owner: {
+          patch: async (path: string, row: object) => (did.push([path, row]), { ok, status: 403 }),
+        },
+        remove: async (files: string[]) => void did.push(files),
+      } as never);
+    await taken(true);
+    expect(did).toEqual([
+      ['clubs?id=eq.club', { logo_url: null, avatar_url: null, card_image_url: null }],
+      clubPictures(made),
+    ]);
+    did.length = 0;
+    await expect(taken(false)).rejects.toThrow('kept its pictures (403)');
+    expect(did).toHaveLength(1);
+  });
+
   it('names what is wrong with a new club, and the pictures to remove with it', () => {
     expect(clubProblems({ club: made, ...asked })).toEqual([]);
     expect(clubProblems({ club: null, ...asked })).toHaveLength(1);

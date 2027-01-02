@@ -15,3 +15,15 @@ export const allShards = (shard: unknown): number[] =>
  */
 export const checkName = (name: string): string =>
   /\|\| (?:format\()?'([^']+)'[^']*(?:'[^']*'[^']*)*\}\}$/.exec(name)?.[1] ?? name;
+
+/**
+ * The clause every job on `always()` carries since 2027-01-01: the cancelled run of a draft takes no machine to
+ * report. tests/a-finished-run-never-waits-for-a-draft-run.law.test.ts holds it; `admission` is the rest of an `if`.
+ */
+export const DRAFT_RUN_STOPS =
+  "!(cancelled() && github.event.pull_request.draft && needs.changes.outputs.draft != 'false')";
+export const admission = (condition: unknown): string =>
+  String(condition ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(` && ${DRAFT_RUN_STOPS}`, '');

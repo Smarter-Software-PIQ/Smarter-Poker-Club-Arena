@@ -1975,6 +1975,34 @@ class CopyFreshnessTests(unittest.TestCase):
         self.assertEqual(len(installs), 4, installs)
         self.assertEqual(len([c for c in calls if c.endswith("/zip")]), 3)
 
+    # --- 2027-01-01: the selector took a certificate the 10:00 cutover then refused ---
+
+    def test_a_certificate_the_cutover_would_refuse_is_stale_and_names_the_version(self):
+        real = mod.load_inert_helper(ROOT)
+        target, control = "a" * 40, "c" * 40
+        trees = {(target,): {"1"}, (target, control): {"1", "2"}}
+        helper = types.SimpleNamespace(
+            named_set=real.named_set, cutover_answer=real.cutover_answer, difference_note=real.difference_note,
+            inert_versions=lambda *_: frozenset(), window_versions=lambda *_: set(),
+            tree_versions=lambda _root, *shas: trees[shas],
+        )
+        rows = {"1": "shipped", "2": "merged_after_the_target", "9": "world_hub"}
+
+        def ask(named, **extra):
+            words = "Certified on the Backup Engine; installed migrations " + real.digest(named)
+            copy = {"cert": {}, "database": {}, "rows": rows, "statusDescription": words, **extra}
+            return mod.judge_certificate_selectability(copy, target, None, control, ".", inert_helper=helper)
+
+        self.assertEqual(ask({"1": "shipped", "2": "merged_after_the_target"}), (None, None))
+        verdict, why = ask({"1": "shipped"})
+        self.assertEqual(verdict, "stale")
+        self.assertIn("the cutover would refuse this certificate: production holds and the certificate does not name 2", why)
+        # A certificate without evidence, or from before certificates named a set, is judged as before.
+        self.assertEqual(ask({"1": "shipped"}, rows=None), (None, None))
+        self.assertEqual(ask({"1": "shipped"}, statusDescription="Certified on the Backup Engine"), (None, None))
+        helper.tree_versions = lambda *_: 1 / 0
+        self.assertEqual(ask({"1": "shipped"})[0], "unread")
+
     # --- O36b finding 3: more runs than one page ---
 
     def _many_stage_runs(self, count):

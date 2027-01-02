@@ -51,6 +51,11 @@ WHOLE = 1000
 # An install has no "before". Its own time limit is 8 s and the world holds under 1/90 of production's ledger, so an
 # install that reads more than this here cannot finish there. Building an index is not counted (its own guard has it).
 INSTALL = 50_000
+# 2026-12-31. A scan of PostgreSQL's own catalog (pg_proc and the like) is outside that comparison: the copy holds
+# production's whole schema, so such a read is already full size here and there is nothing to scale. It is still
+# charged to PRODUCTION_INSTALL and still runs under the 8 s limit. #15407 was refused for 81,736 pages of pg_proc read
+# by the lane proof that tests/the-lane-doctrine-names-the-rematch-registration-copy.law.test.ts orders every such
+# migration to run (1.2 s on production), so no migration could satisfy both rules.
 # 2026-12-26. What an install reads on PRODUCTION's rows (production_volume.py), in the same units: four self-checks
 # that read almost nothing here were refused at production's 8 s limit. Measured on the drain of 2026-12-26 13:12 UTC
 # (run 51952513389), against this copy's model of each file: 20261226024124 at 233,152 took 7.4 s of wall clock where
@@ -96,12 +101,18 @@ def cost(f):
     return f["pages"] + f["rows"] // ROWS_PER_PAGE
 
 
+def scaled(got):
+    """What an install read of tables the copy holds a share of: everything but the catalog, which is whole here."""
+    return cost(got) - cost(got.get("catalog", {"pages": 0, "rows": 0}))
+
+
 def touched(node):
     return node.get("Shared Hit Blocks", 0) + node.get("Shared Read Blocks", 0)
 
 
 def reads(output, production):
-    """Every statement the output reports, as (function, pages its scans touched, rows they fetched, its worst scan).
+    """Every statement the output reports, as (function, pages its scans touched, rows they fetched, its worst scan,
+    pages and rows of those that are the catalog's own).
 
     Only scans are counted: catalog lookups and planning belong to the session, not to the change. A statement's plan
     includes the pages of every function it called, and those report their own statements, so they are taken off.
@@ -121,6 +132,7 @@ def reads(output, production):
         inside = [w for w in waiting if w[0] > len(callers)]
         waiting = [w for w in waiting if w[0] <= len(callers)] + [(len(callers), pages)]
         rows, scanned, extra, worst = 0, 0, 0, (0, "")
+        own_catalog, catalog_rows = 0, 0
         for n in nodes(plan):
             if "Relation Name" not in n or n["Node Type"] in ("ModifyTable", "Bitmap Index Scan"):
                 continue
@@ -129,23 +141,31 @@ def reads(output, production):
             rows += got
             own = touched(n) - sum(touched(c) for c in n.get("Plans", []) if "Relation Name" in c)
             whole = n["Node Type"] == "Seq Scan" and got >= WHOLE * n["Actual Loops"]
+            if n["Relation Name"].startswith("pg_"):
+                own_catalog += own
+                catalog_rows += got
             scanned += max(own, production.get(n["Relation Name"], 0) * n["Actual Loops"] if whole else 0)
             extra += max(0, production.get(n["Relation Name"], 0) * n["Actual Loops"] - own) if whole else 0
             worst = max(worst, (got, f"{n['Node Type']} on {n['Relation Name']}"
                                 + (f" using {n['Index Name']}" if n.get("Index Name") else "")))
-        done.append((callers[0] if callers else "(the call itself)", min(scanned, max(0, pages - sum(w[1] for w in inside)) + extra), rows, worst))
+        mine = max(0, pages - sum(w[1] for w in inside))
+        # A function called from a catalog scan's filter reports its own statements, so its pages are never the catalog's.
+        done.append((callers[0] if callers else "(the call itself)", min(scanned, mine + extra), rows, worst,
+                     {"pages": min(own_catalog, mine), "rows": catalog_rows}))
     return done
 
 
 def total(output):
-    by = {}
-    for name, pages, rows, worst in reads(output, production_pages()):
+    by, catalog = {}, {"pages": 0, "rows": 0}
+    for name, pages, rows, worst, own_catalog in reads(output, production_pages()):
+        catalog = {k: catalog[k] + own_catalog[k] for k in catalog}
         f = by.setdefault(name, {"statements": 0, "pages": 0, "rows": 0, "worst": [0, ""]})
         f["statements"] += 1
         f["pages"] += pages
         f["rows"] += rows
         f["worst"] = max(f["worst"], list(worst))
-    return {"pages": sum(f["pages"] for f in by.values()), "rows": sum(f["rows"] for f in by.values()), "functions": by}
+    return {"pages": sum(f["pages"] for f in by.values()), "rows": sum(f["rows"] for f in by.values()), "functions": by,
+            "catalog": catalog}
 
 
 def why_not(run):
@@ -363,10 +383,10 @@ def compare(before, after, installs=(), accepted=None):
             continue
         line += f"; on production's rows about {there['cost']:,}, most in {there['worst'][1] or 'nothing'}"
         heavy = there["cost"] > PRODUCTION_INSTALL
-        if heavy and got.get("volume_ok") and not got.get("timeout") and cost(got) <= INSTALL:
+        if heavy and got.get("volume_ok") and not got.get("timeout") and scaled(got) <= INSTALL:
             say.append(f"heavy, accepted {line}")
             say.append(f"    the migration accepts it: {got['volume_ok']}")
-        elif got.get("timeout") or cost(got) > INSTALL or heavy:
+        elif got.get("timeout") or scaled(got) > INSTALL or heavy:
             slower.append(got["file"])
             say.append(f"SLOWER          {line}" + (f"; {got['error']}" if "error" in got else ""))
             say += blame({"functions": {}}, got)

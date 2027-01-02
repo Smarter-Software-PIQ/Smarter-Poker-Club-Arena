@@ -146,10 +146,18 @@ import { useTournamentStageView } from '../../hooks/useTournamentStageView';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
 import { openTableAsObserver } from '../../utils/observeTable';
 import { titleCase } from '../../utils/titleCase';
-import { gameInviteText, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
+import {
+  gameInviteText,
+  shareButtonLabel,
+  shareLink,
+  shareOutcomeLine,
+  tournamentShareUrl,
+} from '../../lib/share';
+import { useUserStore } from '../../stores/useUserStore';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { usePrivateSitAndGoHold } from '../../hooks/usePrivateSitAndGoHold';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
+import { requestPushNudge } from '../../lib/pushNudgePolicy';
 import { parseTournamentInviteParams } from '../../lib/mustMoveInviteRouting';
 import TournamentClubJoinGate from '../../components/tournament/TournamentClubJoinGate';
 import {
@@ -1667,6 +1675,11 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     // Asked once per game that is found gone; the row's live ticks do not re-ask.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goneTournamentId]);
+  // An invite opened after its game filled: the moment an alert was worth having.
+  const invitedHere = Boolean(!tournamentIdOverride && new URLSearchParams(search).get('i'));
+  useEffect(() => {
+    if (goneTournamentId && invitedHere) requestPushNudge('game_invite');
+  }, [goneTournamentId, invitedHere]);
   const nextGameAnswer = goneTournamentId && nextGame?.forId === goneTournamentId ? nextGame : null;
   const [reEntryOffer, setReEntryOffer] = useState<{ cost: number } | null>(null);
   const [isReEntering, setIsReEntering] = useState(false);
@@ -1828,6 +1841,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     // sanitised and a URL in it never reached the player (2026-11-15,
     // components/common/ShareLinkFallback.tsx).
     else if (outcome === 'failed') setShareFallbackUrl(url);
+    else toast?.info?.(shareOutcomeLine(outcome, 'Tournament Link'));
   }, [tournament, toast, shareInviteCode]);
 
   /* INVITE TO GAME HOLDS A PRIVATE SEAT (2026-11-22). A Spin, Heads Up or
@@ -1900,6 +1914,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       return false;
     }
   }, [search]);
+  const enteredClubId = useUserStore((s) => s.currentClubId);
   const sitAndGoHold = usePrivateSitAndGoHold({
     tournament: tournament
       ? {
@@ -1917,6 +1932,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     inviteToken: sitAndGoInviteToken,
     heldParam: sitAndGoHeldParam,
     inviteCode: shareInviteCode,
+    clubId: enteredClubId ?? tournament?.club_id,
     onRegister: () => handleRegisterRef.current(false),
     notify: (kind, message) => {
       if (kind === 'success') toast?.success?.(message);
@@ -1938,9 +1954,16 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   const inviteToGame = useCallback(async () => {
     // A Sit & Go whose seats this player already holds: reopen that hold.
     if (sitAndGoHold.reopenHeld()) return;
-    if (
-      tournament &&
-      (await privateInvite.offer({
+    if (!tournament?.id) {
+      toast?.error?.('Tournament Link Unavailable');
+      return;
+    }
+    await privateInvite.invite({
+      target: { kind: 'tournament', id: tournament.id, inviteCode: shareInviteCode },
+      name: mttTitle(tournament, tournament.name || 'Tournament'),
+      source: 'TournamentDetails.invite',
+      clubId: enteredClubId ?? tournament.club_id,
+      row: {
         id: tournament.id,
         name: tournament.name,
         status: tournament.status,
@@ -1952,11 +1975,18 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         buy_in_fee: tournament.buy_in_fee,
         started_at: (tournament as { started_at?: string | null }).started_at ?? null,
         alreadySeated: isRegistered,
-      }))
-    )
-      return;
-    await shareTournament();
-  }, [tournament, privateInvite, isRegistered, shareTournament, sitAndGoHold]);
+        inviteCode: shareInviteCode,
+      },
+    });
+  }, [
+    tournament,
+    privateInvite,
+    isRegistered,
+    toast,
+    shareInviteCode,
+    sitAndGoHold,
+    enteredClubId,
+  ]);
 
   /**
    * The stored structure spells the level length three ways, and one of them is

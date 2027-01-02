@@ -121,6 +121,7 @@ describe('the merge dispatches the migrations it added', () => {
     expect(workflow.permissions).toEqual({
       actions: 'read',
       contents: 'write',
+      issues: 'write',
       'pull-requests': 'write',
     });
     expect(job.steps[0].with.ref).toBe('${{ github.event.repository.default_branch }}');

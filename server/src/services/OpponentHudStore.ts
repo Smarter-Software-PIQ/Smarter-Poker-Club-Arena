@@ -113,6 +113,15 @@ import {
 } from './supabase/dataActorContext.js';
 
 export const HUD_DB_TIMEOUT_MS = 2_000;
+/**
+ * Seat loads sent at once (alert 466430, 2026-12-31). After an engine cutover every table asks for its seats in the
+ * same second, far more reads than the service database lane (SERVICE_DB_MAX_IN_FLIGHT) lets out. HUD_DB_TIMEOUT_MS
+ * ran while a read was still parked in that lane, so on December 31 at 07:05Z 153 reads were given up and asked for
+ * again although the gateway answered every read it was sent, the slowest in 615 ms. The rest now wait HERE, before
+ * their clock starts. Eight is the lane's own bound and about what the measured peak needs (32 reads a second at
+ * 265 ms each); it also keeps this store from filling the lane's park queue, which every other service read shares.
+ */
+export const HUD_SEAT_LOADS_IN_FLIGHT = 8;
 export const HUD_RETRY_MS = 15_000;
 /**
  * AUDIT-C item 4 (OPPONENT-HUD-FIX-1): a failed or timed-out load is retried on its own timer at these delays (from
@@ -129,9 +138,12 @@ export const HUD_LATE_WINDOW_SLACK_MS = 5 * 60_000;
 /** a profile is a few tens of KB of JSON: it is written at most every 30 minutes (and caught up from hand_history at
  *  boot, HUD_BOOT_CATCHUP_MS), so the write volume stays small and a restart loses nothing */
 export const HUD_PERSIST_MS = 30 * 60_000;
-/** A clean cached profile older than this is re-read on its next seat or hand event (the bound on how long one engine
- *  process can serve a profile without the hands another process saved). */
+/** A clean cached profile older than this is re-read on its next hand/decision event (the bound on how long one engine
+ *  process can serve a profile during ongoing play without the hands another process saved). */
 export const HUD_REFRESH_MS = 30 * 60_000;
+/** A clean cached profile older than this is re-read on a seat-arrival event ('sit', 'move', 'lightning'), so hands
+ *  saved by another engine process or an operator backfill reach Hand #1 without waiting 30 minutes. */
+export const HUD_SEAT_ARRIVAL_REFRESH_MS = 15_000;
 /** Profiles per refresh read: smaller than initial seat loads so multi-MB JSONB reads do not abort under bulkhead load. */
 export const HUD_REFRESH_BATCH = 20;
 /** Timeout for a refresh read (3x HUD_DB_TIMEOUT_MS = 6s) so multi-MB JSONB reads complete cleanly. */
@@ -170,7 +182,9 @@ export const HUD_PERSIST_MERGE_ROUNDS = 3;
 /** Bounded transient retry delays (ms) for a failing persist batch or #sync upsert (up to 2 retries = 3 attempts). */
 export const HUD_PERSIST_RETRY_MS: readonly number[] = [200, 600];
 export const HUD_BOOT_CATCHUP_MS = 45 * 60_000;
-export const HUD_BOOT_WINDOW_MS = 6 * 3600 * 1000;
+/** Daily 24-hour engine cutover window plus a 2-hour overlap safety margin so every player active in the previous day
+ *  is pre-warmed before Hand #1 after the daily restart. */
+export const HUD_BOOT_WINDOW_MS = 26 * 3600 * 1000;
 /**
  * Boot pages (2026-12-08): rows per read and the page cap of one family. A stored profile is about 47 KB (PLO4/PLO5)
  * to 57 KB (NLH) of JSON, so a 100-row page is at most about 6 MB to receive and parse on the main thread (the
@@ -490,6 +504,7 @@ type Entry =
       /** when the stored row was last read or written by this process */
       readAt: number;
     }
+  /** requestedAt: when the read was sent; Infinity while it still waits for a seat slot */
   | { state: 'loading'; requestedAt: number }
   | { state: 'failed'; retryAt: number };
 
@@ -1219,6 +1234,10 @@ export class OpponentHudStore {
       // the Horse reason is off: the same warm is HUD-only maintenance, counted under its own name (never Horse-graded)
       else noteFire(`opponent_hud_maintain_event_${EVENTS.includes(event) ? event : 'hand'}`);
       const now = this.deps.now();
+      const refreshThresholdMs =
+        event === 'sit' || event === 'move' || event === 'lightning'
+          ? HUD_SEAT_ARRIVAL_REFRESH_MS
+          : HUD_REFRESH_MS;
       const want: string[] = [];
       const stale: string[] = [];
       for (const u of new Set(userIds)) {
@@ -1227,11 +1246,12 @@ export class OpponentHudStore {
         const e = this.cache.get(k);
         if (e?.state === 'ready') {
           this.touch(k, e);
-          // the bound on a cross-process stale read: a clean profile is re-read once it is HUD_REFRESH_MS old (a
-          // changed one is checked against the stored row by its next save); it stays ready meanwhile
+          // the bound on a cross-process stale read: a clean profile is re-read once it is refreshThresholdMs old
+          // (HUD_SEAT_ARRIVAL_REFRESH_MS on 'sit'/'move'/'lightning', HUD_REFRESH_MS otherwise; a changed one is
+          // checked against the stored row by its next save); it stays ready meanwhile
           if (
             !e.dirty &&
-            now - e.readAt > HUD_REFRESH_MS &&
+            now - e.readAt > refreshThresholdMs &&
             !this.inFlightRefreshes.has(k) &&
             now >= (this.refreshRetryAt.get(k) ?? 0)
           )
@@ -1381,6 +1401,24 @@ export class OpponentHudStore {
     }
   }
 
+  /** Seat loads holding a slot, and the ones waiting for one, oldest first (HUD_SEAT_LOADS_IN_FLIGHT). */
+  private seatSlotsHeld = 0;
+  private readonly seatSlotWaiters: (() => void)[] = [];
+  /** The slot was counted for this waiter by releaseSeatSlot, so a new load can never take it in between. */
+  private waitForSeatSlot(): Promise<void> | null {
+    if (this.seatSlotsHeld < HUD_SEAT_LOADS_IN_FLIGHT) {
+      this.seatSlotsHeld += 1;
+      return null;
+    }
+    noteFire('opponent_hud_load_waited_seen');
+    return new Promise((resolve) => this.seatSlotWaiters.push(resolve));
+  }
+  private releaseSeatSlot(): void {
+    const next = this.seatSlotWaiters.shift();
+    if (next) next();
+    else this.seatSlotsHeld -= 1;
+  }
+
   private readonly inFlightLoads = new Map<string, Promise<void>>();
   private readonly backgroundLoadPromises = new WeakSet<Promise<void>>();
 
@@ -1427,11 +1465,45 @@ export class OpponentHudStore {
       this.backgroundLoadPromises.add(tracked);
     }
     for (const k of keys) this.inFlightLoads.set(k, tracked);
+    // A READ IS TIMED FROM WHEN IT IS SENT: a seat load past the bound waits here with no clock running. While it
+    // waits its players read as "loading, not yet sent", so another event for them joins it however long it waits.
+    // Retries and catch-ups run in the background lane and take no seat slot.
+    const seatLoad = !backgroundOnly && coveredFrom === undefined;
+    const slot = seatLoad ? this.waitForSeatSlot() : null;
+    if (slot) {
+      for (const u of mine)
+        this.cache.set(key(family, u), {
+          state: 'loading',
+          requestedAt: Number.POSITIVE_INFINITY,
+        });
+      await slot;
+    }
+    let slotHeld = seatLoad;
+    const freeSlot = (): void => {
+      if (!slotHeld) return;
+      slotHeld = false;
+      this.releaseSeatSlot();
+    };
+    if (slot && !this.armedState) {
+      // switched off while it waited: nothing is sent and nothing stays marked as loading
+      for (const k of keys) {
+        if (this.cache.get(k)?.state === 'loading') this.cache.delete(k);
+        if (this.inFlightLoads.get(k) === tracked) this.inFlightLoads.delete(k);
+      }
+      freeSlot();
+      finish();
+      return;
+    }
     const startedAt = this.deps.now();
     for (const u of mine)
-      this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
+      if (this.cache.get(key(family, u))?.state !== 'ready')
+        this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
     const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS);
+    const t = setTimeout(() => {
+      ac.abort();
+      // a read that ignores its abort must not keep the slot from the next table
+      freeSlot();
+    }, HUD_DB_TIMEOUT_MS);
     (t as { unref?: () => void }).unref?.();
     try {
       const rows = await this.deps.read(mine, family, ac.signal);
@@ -1494,6 +1566,7 @@ export class OpponentHudStore {
       this.window.loadFailed += 1;
     } finally {
       clearTimeout(t);
+      freeSlot();
       for (const k of keys) if (this.inFlightLoads.get(k) === tracked) this.inFlightLoads.delete(k);
       finish();
     }
@@ -2118,14 +2191,129 @@ export class OpponentHudStore {
    * this persistence. A hand that arrives while a save is in flight keeps its profile unsaved. The sync point moves
    * only when every changed profile is saved.
    */
-  /** Save every changed profile (one run at a time: a call while a save runs joins it). */
-  persist(force = false): Promise<void> {
-    if (this.persistRun) return this.persistRun;
-    const run = this.persistOnce(force).finally(() => {
-      if (this.persistRun === run) this.persistRun = null;
-    });
+  private activePersist: {
+    kind: 'full' | 'targeted';
+    force: boolean;
+    promise: Promise<void>;
+  } | null = null;
+  private queuedPersist: {
+    full: boolean;
+    force: boolean;
+    keys: Set<string>;
+    promise: Promise<void>;
+    resolve: () => void;
+    microtaskScheduled: boolean;
+  } | null = null;
+
+  private ensureQueuedPersist(): NonNullable<OpponentHudStore['queuedPersist']> {
+    if (!this.queuedPersist) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => {
+        resolve = r;
+      });
+      this.queuedPersist = {
+        full: false,
+        force: false,
+        keys: new Set(),
+        promise,
+        resolve,
+        microtaskScheduled: false,
+      };
+    }
+    return this.queuedPersist;
+  }
+
+  private drainQueuedPersist(): void {
+    if (this.activePersist || !this.queuedPersist) return;
+    const next = this.queuedPersist;
+    this.queuedPersist = null;
+    const nextKind: 'full' | 'targeted' = next.full ? 'full' : 'targeted';
+    const nextKeys = next.full ? undefined : next.keys;
+    void this.launchPersistPass(nextKind, next.force, nextKeys, next.resolve);
+  }
+
+  private launchPersistPass(
+    kind: 'full' | 'targeted',
+    force: boolean,
+    onlyKeys: ReadonlySet<string> | undefined,
+    onDone?: () => void
+  ): Promise<void> {
+    const run = this.persistOnce(force, onlyKeys)
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.activePersist?.promise === run) {
+          this.activePersist = null;
+          this.persistRun = null;
+        }
+        onDone?.();
+        this.drainQueuedPersist();
+      });
+    this.activePersist = { kind, force, promise: run };
     this.persistRun = run;
     return run;
+  }
+
+  /** Save every changed profile (one run at a time: a call while an equivalent full save runs joins it). */
+  persist(force = false): Promise<void> {
+    if (!this.activePersist && !this.queuedPersist) {
+      return this.launchPersistPass('full', force, undefined);
+    }
+    if (this.activePersist?.kind === 'full' && (!force || this.activePersist.force)) {
+      return this.activePersist.promise;
+    }
+    const q = this.ensureQueuedPersist();
+    q.full = true;
+    if (force) q.force = true;
+    if (!this.activePersist) {
+      this.drainQueuedPersist();
+    }
+    return q.promise;
+  }
+
+  /**
+   * Persist any dirty in-memory profiles of `userIds` immediately (table departure, tournament bust, Lightning pool
+   * exit) without waiting for the 30-minute timer (`HUD_PERSIST_MS`). Coalesces same-tick departures into one batch
+   * and serializes safely with `persist()` so `persisting`, `rev`, `seq`, and `#sync` never race. Complete no-op when
+   * unarmed or when none of the named players' cached profiles is dirty; never throws.
+   */
+  persistPlayers(userIds: readonly string[], family?: HudFamily): Promise<void> {
+    try {
+      if (!this.armedState) return Promise.resolve();
+      if (this.deps.now() < this.disabledUntil) return Promise.resolve();
+      if (!Array.isArray(userIds) || userIds.length === 0) return Promise.resolve();
+      const families: HudFamily[] =
+        family !== undefined
+          ? [
+              ...(HUD_STORE_FAMILIES.includes(family) && this.keeps(family) ? [family] : []),
+              ...(this.recordOn() || this.sixCardRecordOn() || this.omahaTournamentRecordOn()
+                ? HUD_FAMILIES.filter((f) => f !== family && this.keeps(f))
+                : []),
+            ]
+          : HUD_STORE_FAMILIES.filter((f) => this.keeps(f));
+      if (families.length === 0) return Promise.resolve();
+      const dirtyKeys = new Set<string>();
+      for (const u of userIds) {
+        if (typeof u !== 'string' || !UUIDISH.test(u)) continue;
+        for (const fam of families) {
+          const k = key(fam, u);
+          const e = this.cache.get(k);
+          if (e?.state === 'ready' && e.dirty) dirtyKeys.add(k);
+        }
+      }
+      if (dirtyKeys.size === 0) return Promise.resolve();
+      const q = this.ensureQueuedPersist();
+      for (const k of dirtyKeys) q.keys.add(k);
+      if (!this.activePersist && !q.microtaskScheduled) {
+        q.microtaskScheduled = true;
+        this.persistRun ??= q.promise;
+        void Promise.resolve()
+          .then(() => this.drainQueuedPersist())
+          .catch(() => undefined);
+      }
+      return q.promise;
+    } catch {
+      return Promise.resolve();
+    }
   }
   /**
    * Bounded graceful-shutdown flush (2026-12-29): races `flushForExit()` against `timeoutMs` so dirty in-memory
@@ -2170,11 +2358,12 @@ export class OpponentHudStore {
       noteFire('opponent_hud_exit_save_failed');
     }
   }
-  private async persistOnce(force: boolean): Promise<void> {
+  private async persistOnce(force: boolean, onlyKeys?: ReadonlySet<string>): Promise<void> {
     if (!this.armedState && !force) return;
     if (this.persisting) return;
     this.persisting = true;
     try {
+      const partial = onlyKeys !== undefined;
       const startedAt = this.deps.now();
       let unsaved = false;
       const sleep = (ms: number): Promise<void> =>
@@ -2284,7 +2473,8 @@ export class OpponentHudStore {
         else for (const [k, e] of this.cache) visit(k, e);
         return out;
       };
-      const dirty = collect();
+      const dirty = collect(onlyKeys);
+      if (partial && dirty.length === 0) return;
       let refused = await write(dirty);
       for (let round = 0; refused.length && round < HUD_PERSIST_MERGE_ROUNDS; round++) {
         noteFire('opponent_hud_persist_refused');
@@ -2304,37 +2494,41 @@ export class OpponentHudStore {
         unsaved = true;
         noteFire('opponent_hud_persist_unmerged');
       }
-      // hands older than the ring are still being read back for a merged profile
-      if (this.gapCatchUp !== null || this.gapFrom !== null) unsaved = true;
-      // the sync point: every hand accepted before this persistence began is in a saved profile or in the ring
-      if (this.syncHold !== null) noteFire('opponent_hud_sync_held_persist');
-      if (dirty.length && !unsaved && this.syncHold === null) {
-        const syncRow = [
-          {
-            user_id: HUD_SYNC_ROW,
-            family: 'plo5',
-            version: 1,
-            hands: 0,
-            wm_ms: startedAt,
-            profile: {},
-          },
-        ];
-        let lastErr: unknown;
-        let syncOk = false;
-        for (let attempt = 0; attempt < 1 + HUD_PERSIST_RETRY_MS.length; attempt++) {
-          if (attempt > 0) await sleep(HUD_PERSIST_RETRY_MS[attempt - 1]);
-          try {
-            await upsertWithTimeout(syncRow);
-            syncOk = true;
-            break;
-          } catch (err) {
-            lastErr = err;
+      if (!partial) {
+        // hands older than the ring are still being read back for a merged profile
+        if (this.gapCatchUp !== null || this.gapFrom !== null) unsaved = true;
+        // the sync point: every hand accepted before this persistence began is in a saved profile or in the ring
+        if (this.syncHold !== null) noteFire('opponent_hud_sync_held_persist');
+        if (dirty.length && !unsaved && this.syncHold === null) {
+          const syncRow = [
+            {
+              user_id: HUD_SYNC_ROW,
+              family: 'plo5',
+              version: 1,
+              hands: 0,
+              wm_ms: startedAt,
+              profile: {},
+            },
+          ];
+          let lastErr: unknown;
+          let syncOk = false;
+          for (let attempt = 0; attempt < 1 + HUD_PERSIST_RETRY_MS.length; attempt++) {
+            if (attempt > 0) await sleep(HUD_PERSIST_RETRY_MS[attempt - 1]);
+            try {
+              await upsertWithTimeout(syncRow);
+              syncOk = true;
+              break;
+            } catch (err) {
+              lastErr = err;
+            }
           }
-        }
-        if (!syncOk) {
-          noteFire('opponent_hud_persist_failed');
-          this.window.persistFailed += 1;
-          this.deps.warn?.(`[OpponentHudStore] persist #sync failed: ${boundedErrorLine(lastErr)}`);
+          if (!syncOk) {
+            noteFire('opponent_hud_persist_failed');
+            this.window.persistFailed += 1;
+            this.deps.warn?.(
+              `[OpponentHudStore] persist #sync failed: ${boundedErrorLine(lastErr)}`
+            );
+          }
         }
       }
       this.evict();
@@ -2373,11 +2567,13 @@ export class OpponentHudStore {
     noteFire(this.horseArmedState ? 'opponent_hud_event_boot' : 'opponent_hud_maintain_event_boot');
     return loaded.reduce((a, b) => a + b, 0);
   }
-  /** The families the boot loads: PLO4/PLO5 always, NLH while the one record or an NLH consumer needs it. */
+  /** The families the boot loads: PLO4/PLO5 always, NLH while the one record, an NLH consumer or the shown-jam reader
+   *  needs it, and PLO6 while a six-card record consumer is active and the database keeps the family. */
   bootFamilies(): readonly HudFamily[] {
-    return this.recordOn() || this.anyNlhConsumer()
-      ? [...HUD_LIVE_SNAPSHOT_FAMILIES, 'nlh']
-      : HUD_LIVE_SNAPSHOT_FAMILIES;
+    const out: HudFamily[] = [...HUD_LIVE_SNAPSHOT_FAMILIES];
+    if (this.recordOn() || this.anyNlhConsumer() || this.shownJamConsumer()) out.push('nlh');
+    if (this.sixCardRecordOn() && this.keeps('plo6')) out.push('plo6');
+    return out;
   }
   /** the last boot load, per family: profiles loaded, pages read, milliseconds to its first and last ready profile */
   lastBoot: HudBootStats | null = null;
@@ -3165,6 +3361,7 @@ export const OPPONENT_RECORD_CONSUMERS: readonly string[] = [
   'opponentWagerFrequencyPricesTheCall',
   'opponentSampleGatesStartFromHisSharedRecord',
   'opponentPreflopReadsStartFromHisSharedRecord',
+  'opponentRecordSoftTendencyPriorShiftsRareSpots',
 ];
 /**
  * OMAHA TOURNAMENT consumers of the one opponent record (2026-12-31, W9E): while `omahaOpponentLifetimeHud` or any
@@ -3283,6 +3480,26 @@ export function warmOpponentHudSeats(
       for (const other of HUD_FAMILIES) if (other !== family) shared.warm(userIds, other, event);
   } catch {
     /* never into a seat path */
+  }
+}
+
+/**
+ * Non-blocking departure / bust / pool-exit flush: persists any dirty in-memory profiles of `userIds` immediately
+ * without waiting for the 30-minute periodic timer (`HUD_PERSIST_MS`), so a player who leaves a cash table, busts a
+ * tournament / Heads-Up Sit & Go, moves tables, or exits a Lightning pool has his latest hands durable in
+ * `opponent_hud_profiles` right away. Complete no-op when the store is unarmed / off or none of the player's cached
+ * profiles is dirty; never throws and never blocks a caller.
+ */
+export function flushOpponentHudPlayers(userIds: readonly string[], variant?: unknown): void {
+  try {
+    if (!shared || !shared.maintaining()) return;
+    if (!Array.isArray(userIds) || userIds.length === 0) return;
+    if (variant !== undefined && storeFamilyOf(variant) === null) return;
+    void runInBackgroundDbLane('opponent_hud_store', () => shared!.persistPlayers(userIds)).catch(
+      () => undefined
+    );
+  } catch {
+    /* never into a seat / room teardown path */
   }
 }
 

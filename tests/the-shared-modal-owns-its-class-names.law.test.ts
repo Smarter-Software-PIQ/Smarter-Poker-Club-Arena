@@ -134,7 +134,7 @@ function qualifiedByConsumer(selector: string, classes: Set<string>): boolean {
 function rulesNaming(css: string, classes: Set<string>): { selector: string; body: string }[] {
   const out: { selector: string; body: string }[] = [];
   const src = stripComments(css);
-  const ruleRe = /(?:^|\})([^{}]*)\{([^{}]*)\}/g;
+  const ruleRe = /(?<=^|\})([^{}]*)\{([^{}]*)\}/g;
   let m: RegExpExecArray | null;
   while ((m = ruleRe.exec(src))) {
     const selectorList = m[1].replace(/\s+/g, ' ').trim();

@@ -3,9 +3,9 @@
  *
  * `ca_club_dropoff_report(club, days)` answers, to the club's owner of record
  * only, which pages members were on when a session ended (migration
- * 20270101040442). A visit ended a session when the member's next recorded
- * page came more than 30 minutes later, or never came and the visit is more
- * than 30 minutes old. This file reads that answer and turns it into values;
+ * 20270101154819). A session ended on the page the member was last heard on,
+ * once nothing was heard for 30 minutes; a long stay on one page is not an
+ * end. This file reads that answer and turns it into values;
  * it draws nothing. A database that does not have the function yet answers an
  * empty report, never an error.
  */
@@ -30,8 +30,10 @@ export interface ClubDropoffReport {
   showLocations: boolean;
   /** The window the database used, 1 to 30. */
   days: number;
-  /** How long a member's trail is guaranteed to be kept, in hours. */
+  /** How far back the database keeps its counts, in hours. */
   historyHours: number;
+  /** The first moment counted: the window's start, or the day counting began. */
+  since: string | null;
   /** Sessions that ended in the window. */
   sessions: number;
   /** The pages that ended the most sessions first, 25 at most. */
@@ -39,7 +41,7 @@ export interface ClubDropoffReport {
 }
 
 export function emptyClubDropoffReport(days: number = DROPOFF_DEFAULT_DAYS): ClubDropoffReport {
-  return { showLocations: true, days, historyHours: 24, sessions: 0, pages: [] };
+  return { showLocations: true, days, historyHours: 24, since: null, sessions: 0, pages: [] };
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -86,6 +88,7 @@ export function parseClubDropoffReport(
     showLocations: d.show_locations !== false,
     days: count(d.days) || askedDays,
     historyHours: count(d.history_hours) || 24,
+    since: text(d.since) || null,
     sessions: count(d.sessions),
     pages,
   };

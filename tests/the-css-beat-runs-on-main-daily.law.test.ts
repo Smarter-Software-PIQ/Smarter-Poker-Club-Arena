@@ -18,6 +18,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { selectionInputs } from '../scripts/ci/ui-test-selection.mjs';
+import { admission } from './helpers/ciShards';
 
 const root = resolve(__dirname, '..');
 const text = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
@@ -45,7 +46,7 @@ describe('the CSS Beat runs on main daily', () => {
   );
 
   it('the required gate reports on the daily run too, so a red half is seen', () => {
-    expect(squash(ci.jobs['css-beats-gate'].if)).toMatch(/^always\(\) && \(/);
+    expect(admission(ci.jobs['css-beats-gate'].if)).toMatch(/^always\(\) && \(/);
     expect(squash(ci.jobs['css-beats-gate'].if)).toContain(`(${DAILY} ||`);
   });
 

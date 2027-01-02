@@ -4221,48 +4221,6 @@ button.post-bb-overlay-button {
   color: #ffffff;
 }
 
-.table-invite-fallback {
-  position: fixed;
-  left: 50%;
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  z-index: 9700;
-  width: min(460px, calc(100vw - 24px));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgb(8 13 22 / 96%);
-  border: 1px solid rgb(69 173 255 / 42%);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 75%);
-}
-
-.table-invite-fallback__close {
-  align-self: flex-end;
-  min-height: 36px;
-  padding: 6px 14px;
-  border-radius: 8px;
-  border: 1px solid rgb(255 255 255 / 20%);
-  background: rgb(255 255 255 / 10%);
-  color: #e6ecf5;
-  font:
-    700 0.75rem/1 'Roboto Condensed',
-    Inter,
-    sans-serif;
-  letter-spacing: 0.08em;
-  text-transform: none;
-  cursor: pointer;
-}
-
-.table-invite-fallback__close:active {
-  filter: brightness(1.2);
-}
-
-.table-invite-fallback__close:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 2px;
-}
 .spectator-footer-bar__cta--leave:disabled {
   opacity: 0.5;
   cursor: default;
@@ -5005,7 +4963,7 @@ button.post-bb-overlay-button {
   --sp-short-table-drop: 0px;
   max-width: min(100%, 760px);
 }
-@media (max-width: 768px) {
+@media (max-width: 640px) {
   .table-page.table-page--short-match .table-scaler {
     width: 100%;
     height: var(--sp-table-h);
@@ -6440,10 +6398,56 @@ html.reduced-effects .table-page .seat__info,
   --sp-table-top: calc(96px + var(--sp-page-inset-top));
 }
 
+/* HEADS UP ON A TABLET OR A DESKTOP (Dan 2027-01-01, from an iPad: "the view is
+   terrible ... avatars are too big, villain is to large, things aren't lined up
+   right ... shit gets cut off"). An iPad mini is 744px wide, so it used to take
+   the phone block below: portraits at 1.9 over half the felt, a 250px gap above
+   the table and the pot printed over the opponent's name. Every screen wider
+   than a phone now takes this one layout.
+
+   The opponent stands on the top rail with his name plate above the felt, so
+   his bet, the pot, the hand name, the board and the table's name each keep a
+   lane of their own down the middle. His station is HEADS_UP_RAIL_Y in
+   tableGeometry.ts, which reads the same 641px. Two players leave both sides of the
+   screen free, so the felt is wider than a ring table's. All of it is table
+   identity: nothing here reads the hand, a wager or an action. */
+@media (min-width: 641px) {
+  .table-page.table-page--short-match[data-seats='2']:not(.table-page--desktop-landscape) {
+    .table-container {
+      --sp-table-top: calc(132px + var(--sp-page-inset-top));
+      /* An iPad mini prints the taller name plates, so both ends need more. */
+      @media (max-width: 768px) {
+        --sp-table-top: calc(var(--sp-page-inset-top) + 84px + 7.4svh);
+        --sp-hero-clear: calc(38px + 5.1svh);
+      }
+    }
+    .table-scaler {
+      --sp-table-ar-w: 800;
+      width: min(100% - 24px, calc(var(--sp-table-h) * 0.8));
+      height: auto;
+      aspect-ratio: 4 / 5;
+      margin-top: 0;
+    }
+    /* The pile stands beside the total, so the lane under it is the hand's. */
+    .pot-display__pile--pot {
+      top: 50%;
+      left: calc(100% + 8px);
+      transform: translateY(-50%);
+      margin-top: 0;
+    }
+    &:not([data-boards]) .table-surface {
+      --sp-brand-top: 65%;
+      .community-area {
+        top: 46.5%;
+      }
+    }
+  }
+}
+
 /* Two seats (Heads-Up SNG) and three seats (Spins) have no side rails to clear.
    Lower the table so top portraits clear the top bar / follow banner and
    enlarge avatars to match the portrait phone rail scale. */
-@media (max-width: 768px) and (orientation: portrait) {
+@media (max-width: 640px) and (orientation: portrait) {
   .table-page.table-page--short-match[data-seats='2'] .table-container {
     --sp-table-top: calc(var(--sp-page-inset-top) + clamp(124px, 36vw, 250px));
     --sp-hero-clear: clamp(64px, 15vw, 90px);

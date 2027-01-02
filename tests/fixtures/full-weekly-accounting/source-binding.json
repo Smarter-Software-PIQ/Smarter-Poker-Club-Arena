@@ -448,7 +448,7 @@
     "tests/fixtures/cashier-document-authority/regression.sql": "77f954697140fd4cb0d04076da422a7a99ec70a47a20e938571bf4ceab565517",
     "tests/fixtures/cashier-document-authority/captured-manual-writers.json": "70645c393822b197621f4f8ff7313deb99578c33b21c76850fe9422ef5d4c484",
     "tests/helpers/cashoutV2Receipt.ts": "db760aae934fbae5c3b14c5e1bd5ca2011bf9a1dd7d0f294d90684e9ff18d20a",
-    "tests/components/agent-dashboard-durable-transfers.test.tsx": "441b8112dd09f4f528532836f928a5587d0b5ffb627440e822b4cd75e91910f6",
+    "tests/components/agent-dashboard-durable-transfers.test.tsx": "a8156e21a03e0029a21353c896cce7931c92abdf4f67509e558b6e4a28044e69",
     "tests/unit/CashoutRequestModal.test.tsx": "c5bfeea247e6afc1a8fde42e77b212ac9b46689cb0b2fe6f805a241fd95793ec",
     "tests/fixtures/cashier-document-authority/README.md": "fe65d50c5ed2aa2507e0ed8cc1149c4c9dbcc12d55cca1822352c4aa05ec8580",
     "tests/fixtures/cashier-document-authority/captured-cashier-catalog.json": "4037cbccb52b206a4f1a1b158b055cb7cc8819cd14241d0becb74127819328c2",
@@ -481,7 +481,7 @@
     "tests/helpers/accountingObservation.ts": "9dba06d97c2f9cce2356fa8c6800ff9a07e4618ea2028370a278b4820b6199f6",
     "tests/components/FinancialAlertsExport.test.tsx": "8863dfb7e552fdf23d4e8e00eefce37b16f3cfbf1eb1858f9db9274b1f987d80",
     "tests/components/cashier-cashout-generations.test.tsx": "478ee2defe4e9878495c1e33ef4c571bad464d8c128ebadd30df1d2240d64649",
-    "tests/components/cashout-own-event-acknowledgment.test.tsx": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
+    "tests/components/cashout-own-event-acknowledgment.test.tsx": "964ddfe316c27d45831f4fe13033820182c97a785b0422500bfaa5fb8428de2a",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
     "tests/unit/discardedErrorReadRatchet.test.ts": "d6b62da2db1582e52323f8c04b8a2f115667fdd39195c975d6441ee6846a8d61",
     "tests/fixtures/correction-writer-authority/README.md": "9ac3f0c9954e25e93d357df32611e4cc08dd40d6b7a81df68537481a27c1a4b2",
@@ -723,7 +723,7 @@
     "scripts/dev/qualify-legacy-fee-finality.py": "4e7c8260250be0485131467c7fbafcf1274c42be5bb2ce665ccdc70b1df27e7b",
     "scripts/ci/schema-manifest.d/union-legacy-fee-finality.json": "e31a30ded22079973baf940835159370d9a46e7ac314a6e46833549b2f7cd0e7",
     "supabase/migrations/20260918090848_legacy_player_results_preserve_unresolved_original_fee_custo.sql": "8c03be3cd3557be4e22735b0442d84ca936641c15d1384b772e0426343c5fbc7",
-    "tests/fixtures/legacy-fee-finality/source-binding.json": "20d5cb9cdee207f4be1e663af446ebb8942f6f68d2e1f1f88bbc841e140a11b8",
+    "tests/fixtures/legacy-fee-finality/source-binding.json": "8dd70e8ca909b067c991c4ee4ea3b5ca99d0dda47e3d423457a5301dab33455c",
     "tests/fixtures/sep8-spin-custody/build-candidate.py": "dc929d5df9801fbeb26c1b331fd3836b22069726e00d86c4f75401ab2b55fd4a",
     "tests/fixtures/sep8-spin-custody/resolution.sql": "2eca0534c0cd23223b3394397957e074847345160d3bf7e3ff4d083df55cb384",
     "tests/fixtures/sep8-spin-custody/player-finality.sql": "627be40d0634d483e2cdc421055e8eb72f9d95c22e36ab81e659b725a9db1b6e",
@@ -741,7 +741,7 @@
     "server/src/tournament/completionSettlementReceipt.ts": "894e0791ae65d3231082e898ece646b49969a99006a128898bc861935a16f018",
     "server/src/lib/uuidShape.ts": "e343f233386b551ad73d38b7202d1f28b233b070bed455b52839e3c0e148bbaf",
     "supabase/migrations/20260918095320_september_eight_original_spin_fee_custody_successor.sql": "858c125202405c4ceeabb0032689375c0efdf727c740f8056b7529c098b33804",
-    "tests/fixtures/sep8-spin-custody/source-binding.json": "0366ab2f15fca414922e22b711412973d2584ca629aebc7f03eb721be5aba715",
+    "tests/fixtures/sep8-spin-custody/source-binding.json": "54fde9df52c43c6b32c9a1f92fe9ccddcbdd474aa8f8d4a6b8bc8717942a6f71",
     "tests/fixtures/sep8-spin-custody/terminal-negative.sql": "e3e4106954a1ebe51c16c69ede5156cb12dc964c63a679d2583c8622b5081bea",
     "tests/fixtures/sep8-spin-custody/resolution-late-fault.sql": "b9425e31803e60630e0ee741e0842ebcc8dc891028517ea87efe1049aff0b7d0",
     "tests/fixtures/sep8-spin-custody/breakfast-predecessor.sql": "37f8a6d6b07a74c923c8b8298561cabec91fccec6281ffab9bab455dbdb1e6f7",
@@ -781,7 +781,7 @@
     "tests/fixtures/earlybird-fee-custody/after.sql": "5c86539a1f6e4904d61c4f3c2ee79b98fbc29b976adbc89fc38f8a4be8c97e0b",
     "scripts/dev/qualify-earlybird-fee-custody.py": "fea2adbadd175341680d1988589be233c2a67a7a400743a2ccfaafdf9e6d0d62",
     "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql": "3b3fa10d81077d09fc997bb0549ee7dd73b12726406f92da17105d002d021ab8",
-    "tests/fixtures/earlybird-fee-custody/source-binding.json": "f36b9cf9036f70b35267d556cb8437314025a6fe7b79b97d073bfcdb034a41ca",
+    "tests/fixtures/earlybird-fee-custody/source-binding.json": "68de82dbadedf04b592b8a6f8e0bfac65b7f8843c5b945b491cc4b8b32e7be48",
     "tests/fixtures/earlybird-fee-custody/paid-originals.json": "7b0137cce446c509e1b0cbd1e9361547fb700e409fceb373bb6c21909170faf0",
     "tests/fixtures/earlybird-fee-custody/credit-originals.json": "76b7a6152c538bd051754e0a17106a14e86458968132bea26f03c339ad77b439",
     "tests/fixtures/earlybird-fee-custody/README.md": "ae19f37a0179956d0d26c64f626fa401c10b4319f0d7d8453f8993d811e98536",
@@ -794,7 +794,7 @@
     "scripts/ci/test-commission-club-history-postgres.py": "599055bb43ca0137bdde9c9d60dca9a4e8c6f1cf729ff849190ca74ff90b8bf3",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7"
+    "scripts/qualification/ci-accounting-inputs.json": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -9897,6 +9897,56 @@
         "kind": "sha256",
         "previous": "9a0cd04176f15e8ac9c3a6a1b390f9ab8a4d3939bf0c7fca7ceacbaf00565e38",
         "current": "0366ab2f15fca414922e22b711412973d2584ca629aebc7f03eb721be5aba715"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "aDraftRunHasItsOwnGroup_20270101": {
+    "reason": "Reviewed exact diff: ci.yml globalContext only. A draft pull request's run gets its own concurrency group (suffix -draft), with the comment that explains it. No accounting job, step, command, input or classifier flag differs in the projection.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "851b30f4fd009edc671df33808a0502e6125198f8b75983c251f910494d484c7",
+        "current": "bd6e775db968dfcf742bfb877f13f31817b71dae378813d1adf8c635995d09d4"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "f36b9cf9036f70b35267d556cb8437314025a6fe7b79b97d073bfcdb034a41ca",
+        "current": "68de82dbadedf04b592b8a6f8e0bfac65b7f8843c5b945b491cc4b8b32e7be48"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "20d5cb9cdee207f4be1e663af446ebb8942f6f68d2e1f1f88bbc841e140a11b8",
+        "current": "8dd70e8ca909b067c991c4ee4ea3b5ca99d0dda47e3d423457a5301dab33455c"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "0366ab2f15fca414922e22b711412973d2584ca629aebc7f03eb721be5aba715",
+        "current": "54fde9df52c43c6b32c9a1f92fe9ccddcbdd474aa8f8d4a6b8bc8717942a6f71"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "gameInviteResultsCaseIsStubbed_20270101": {
+    "reason": "Reviewed exact diff: agent-dashboard-durable-transfers.test.tsx and cashout-own-event-acknowledgment.test.tsx each stub the new GameInviteResultsCase beside the AgentFollowUpCase stub, so its own read is not counted. No case, assertion or financial source changes.",
+    "changes": [
+      {
+        "path": "tests/components/agent-dashboard-durable-transfers.test.tsx",
+        "kind": "sha256",
+        "previous": "441b8112dd09f4f528532836f928a5587d0b5ffb627440e822b4cd75e91910f6",
+        "current": "a8156e21a03e0029a21353c896cce7931c92abdf4f67509e558b6e4a28044e69"
+      },
+      {
+        "path": "tests/components/cashout-own-event-acknowledgment.test.tsx",
+        "kind": "sha256",
+        "previous": "8946fcf16cb4041953a4f5c229cad37c989dc5156de21e3cea008aecc0951316",
+        "current": "964ddfe316c27d45831f4fe13033820182c97a785b0422500bfaa5fb8428de2a"
       }
     ],
     "financialRecertification": false,

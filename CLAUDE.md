@@ -402,7 +402,14 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
     objects, GRANT/REVOKE, REFRESH MATERIALIZED VIEW, pg_cron, Supabase's own
     roles, PostgREST, the engine roles and every SELECT are never refused. A
     refusal rolls the whole transaction back and names the protected route.
-    There is no hand DDL on production: merge a migration file. Pinned by
+    There is no hand DDL on production: merge a migration file. Since
+    2026-12-28 an install through the migration endpoint also names the pushed
+    file it is, `-- @file: world-hub <40-character commit>
+supabase/migrations/<file>.sql` on one line above the file's exact text (or
+    `commander`); the database reads that file at that commit before the first
+    lock and refuses a missing or different one. Pushed is enough, merged is
+    not asked (`tests/a-direct-install-names-its-saved-file.law.test.ts`).
+    Pinned by
     `tests/manual-ddl-is-refused-outside-the-protected-route.law.test.ts`;
     native proof `scripts/ci/test-manual-ddl-is-refused-postgres.py`;
     `docs/changelog/2026-12-17-manual-ddl-is-refused-outside-the-protected-route.md`.
@@ -474,6 +481,13 @@ lives on work nobody has merged yet, which no clock can see.
 
 It writes the file from the correct skeleton too, including the single-
 transaction requirement from the production DDL policy in section 2.
+
+### Ask every rule before you push (2027-01-01)
+
+`node scripts/ci/check-new-migration-law-invariants.mjs --house-rules --files supabase/migrations/<file>.sql`
+takes seconds and prints every reason at once: a missing function probe, an undeclared post-image, grants, cron
+and index rules. CI runs the same command in its first check, drafts included. In one day 21 branches paid for a
+full test batch to learn one of these.
 
 ---
 

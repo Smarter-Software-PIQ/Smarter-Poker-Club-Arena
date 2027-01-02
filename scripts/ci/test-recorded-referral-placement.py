@@ -39,9 +39,16 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name, TURNED_OFF.name,
                            '20261231210611_the_bell_knows_the_invoice_payment_notices.sql',
                            '20261231222015_the_bell_knows_the_favorite_tournament_reminders.sql',
                            '20270101040852_the_bell_knows_the_member_attention_alerts.sql',
+                           '20270101163044_the_bell_knows_the_empty_club_nudge.sql',
                            # Keeps a club's or a game's notice inside its club. A join notice is
                            # its recipient's own, so every notice and push below is unchanged.
-                           '20270101041530_a_club_notification_stays_inside_its_club.sql']
+                           '20270101041530_a_club_notification_stays_inside_its_club.sql',
+                           # Writes the audience list again with one more kind; every join notice stays its
+                           # recipient's own.
+                           '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql',
+                           # Adds three bell titles to the operational alert list. A join notice has
+                           # another type, so every notice and push below is unchanged.
+                           '20270101213734_a_restart_is_named_for_what_happened.sql']
 # The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
 # signup doors, after their KINGS placement and join notice. Applied last, on
 # top of the whole chain, and proven below: placement and notice unchanged,
@@ -63,6 +70,8 @@ VIP_SIGNUP_SUCCESSORS = [
     '20261229173000_free_signup_bonus_zero_human_auto_deny.sql',
     # 2026-12-31: a Facebook signup with no confirmed email proves it before the free 25.
     '20261231234220_facebook_signups_prove_their_email_before_free_chips.sql',
+    # 2027-01-01: the free 25 window is read from one place and ends February 1.
+    '20270101154551_the_free_signup_chips_window_has_one_source.sql',
 ]
 # 2026-12-22: the join reads the referrer saved on the account at signup.
 SIGNUP_RECORD = MIG / '20261222073807_a_join_reads_the_referrer_saved_at_signup.sql'
@@ -91,6 +100,10 @@ REVIEWED_CALLERS = {
     # its body or any join-notification function; proven by
     # tests/signup-offer-truth-sync-digest-and-diagnostics.law.test.ts.
     '20270101010500_signup_offer_single_truth_sync_digest_and_diagnostics.sql',
+    # Only names fn_join_club_atomic, inside a request path the member trigger already read: it
+    # changes no function of this chain and writes no notice. A borrowed Horse writes none either;
+    # proven by tests/unit/anOwnerBorrowsHorses.pg.test.ts.
+    '20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
@@ -749,6 +762,17 @@ try:
             q(guard.replace('\nBEGIN\n', '\nBEGIN\n' + question + '\n') + ';')
             # A join notice reads no game; the later steps bring their own tables.
             q('DROP TABLE public.tournaments, public.tables, public.tournament_players, public.table_seats')
+            continue
+        if successor == '20270101213734_a_restart_is_named_for_what_happened.sql':
+            q((ROOT / 'scripts/ci/fixtures/messenger-notification/restart-title.sql').read_text())
+        if successor == '20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql':
+            # Of this file a join notice meets only the audience list, run byte for byte. The
+            # rest reads clubs nobody joined: tests/unit/anEmptyClubIsNudgedOnce.pg.test.ts.
+            sql = (MIG / successor).read_text()
+            begin = sql.index('CREATE OR REPLACE FUNCTION smarter_private.notification_audience(')
+            q(sql[begin:sql.index('$function$;', begin) + len('$function$;')])
+            check('a join notice is still its recipient\'s own',
+                  q("SELECT bool_and(smarter_private.notification_audience(k)='person') FROM unnest(ARRAY['member_joined','club_invite_joined','club_join_request']) k") == 't')
             continue
         q((MIG / successor).read_text())
     check('AFTER: the recorded placement names its referrer for the attribution horizon',
@@ -1522,6 +1546,24 @@ try:
               "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_verified boolean; "
               "CREATE TABLE IF NOT EXISTS public.low_chip_notices(user_id uuid, stage text);")
             q(body('20261231183500_owed_signup_chips_excludes_ticket35_and_signup_reliability.sql', 'owed_signup_chips', 'smarter_private'))
+        if successor == '20270101154551_the_free_signup_chips_window_has_one_source.sql':
+            # It pins seventeen live bodies. This chain wrote the signup doors itself;
+            # the boards, messages and reconcilers it never built come from production.
+            live = (ROOT / 'tests/fixtures/free-signup-window-20261226/before.sql').read_text()
+            q("CREATE TABLE IF NOT EXISTS public.arena_onboarding_deliveries(user_id uuid, kind text, variant text, status text, reason text, message_id uuid, "
+              "created_at timestamptz, due_at timestamptz, decided_at timestamptz, attempts integer DEFAULT 0); "
+              "CREATE TABLE IF NOT EXISTS public.arena_onboarding_preferences(user_id uuid, reminders_enabled boolean, timezone text); "
+              "ALTER TABLE public.notification_preferences ADD COLUMN IF NOT EXISTS mute_all boolean, ADD COLUMN IF NOT EXISTS social_alerts boolean, "
+              "ADD COLUMN IF NOT EXISTS marketing_enabled boolean, ADD COLUMN IF NOT EXISTS push_enabled boolean, ADD COLUMN IF NOT EXISTS quiet_hours_tz text, "
+              "ADD COLUMN IF NOT EXISTS quiet_hours_start integer, ADD COLUMN IF NOT EXISTS quiet_hours_end integer; "
+              "ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS alias text, ADD COLUMN IF NOT EXISTS last_seen timestamptz; "
+              "ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz, ADD COLUMN IF NOT EXISTS banned_until timestamptz, ADD COLUMN IF NOT EXISTS last_sign_in_at timestamptz;")
+            pins_now = dict(re.findall(r'^-- @replaces-md5: ([\w.]+)\(.*\)=([0-9a-f]{32})$', (MIG / successor).read_text(), re.M))
+            for text, name in re.findall(r'(CREATE OR REPLACE FUNCTION ([\w.]+)\(.*?\n\$function\$;)', live, re.S):
+                installed = q(f"SELECT md5(pg_get_functiondef(to_regproc('{name}')))")
+                # A pinned body is production's; any other is only added where missing.
+                if installed != pins_now.get(name, installed or 'missing'):
+                    q('SET check_function_bodies = off;' + text)
         q((MIG / successor).read_text())
 
     def awarded(u):

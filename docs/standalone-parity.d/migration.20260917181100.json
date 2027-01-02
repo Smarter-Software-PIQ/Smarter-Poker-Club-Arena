@@ -1,0 +1,29 @@
+{
+  "migration": "20260917181100_union_weekly_accounting_atomic_activation_20260917.sql",
+  "why": "A copy of a September 17, 2026 install, saved for the record. Main and production already hold newer bodies.",
+  "standaloneGets": "Nothing changes: this file is never installed again, so no club meets these rules.",
+  "asks": {
+    "fn_accounting_cash_commission_plan: game_union is not null": 2,
+    "fn_accounting_cash_commission_plan: game_union is null": 2,
+    "fn_union_settlement_cascade: exists in union_clubs": 1,
+    "fn_invoice_accounting_ledger_transfer: union_id is not null": 1,
+    "fn_settle_accounting_commission_stage: standalone_club": 3,
+    "fn_settle_accounting_commission_stage: coordinator_union_id is null": 1,
+    "fn_settle_accounting_rakeback_stage: standalone_club": 5,
+    "fn_settle_accounting_rakeback_stage: standalone_club_id": 1,
+    "fn_settle_accounting_rakeback_stage: coordinator_union_id is null": 2,
+    "fn_complete_tournament_terminal_pre_seat_guard: union_id is not null": 1,
+    "fn_issue_scope_weekly_accounting: coordinator_union_id is null": 1,
+    "fn_issue_scope_weekly_accounting: union_id is null": 1,
+    "fn_issue_scope_weekly_accounting: standalone_club_id": 3,
+    "fn_accounting_correction_prepare: union_id is not null": 1,
+    "accounting_routed_run_one_scope: union_id is null": 1,
+    "accounting_routed_run_one_scope: standalone_club_id": 3,
+    "accounting_run_has_one_scope: union_id is not null": 1,
+    "accounting_run_has_one_scope: union_id is null": 1,
+    "accounting_run_has_one_scope: standalone_club_id": 3,
+    "union_accounting_runs_scoped_read: union_id is not null": 1,
+    "union_accounting_runs_scoped_read: standalone_club_id": 2,
+    "a rewritten function: fn_ca_is_midway_scope": 4
+  }
+}

@@ -998,6 +998,7 @@ export default function MessengerChat({
   const [officialStatusById, setOfficialStatusById] = useState({});
   const [clearingResolved, setClearingResolved] = useState(false);
   const [batchCopied, setBatchCopied] = useState(false);
+  const [recordClub, setRecordClub] = useState(null);
   const incidentResultsRef = useRef({});
   const syncedTicketKeysRef = useRef(new Set());
   const batchCopyTimerRef = useRef(null);
@@ -1683,7 +1684,7 @@ export default function MessengerChat({
   };
   const mediaOwner = { services, actorId, identity };
   const name = dockName(conversation);
-  const account = dockAccount(conversation, actorId);
+  const account = dockAccount(conversation, actorId, undefined, recordClub);
   const official = isOfficialMessengerAccount(conversation);
   const officialBroadcaster = isOfficialBroadcastAccount(conversation);
   useEffect(() => () => clearTimeout(batchCopyTimerRef.current), []);
@@ -1975,7 +1976,7 @@ export default function MessengerChat({
         db={services.supabase}
         viewer={actorId}
         conversation={conversation}
-        account={account}
+        onClub={setRecordClub}
       />
       {!official && conversation.relationshipTags?.length > 0 && (
         <div className="dock-chat-relationships" aria-label="Club Relationships">

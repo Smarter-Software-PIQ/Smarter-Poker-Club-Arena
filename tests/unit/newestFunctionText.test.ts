@@ -5,6 +5,7 @@ import {
   editsIn,
   functionNow,
   newestFunctionText,
+  substitutionsIn,
 } from '../helpers/newestFunctionText';
 
 /** The helper the Phase 7 database law reads through: it must notice a rule leaving. */
@@ -62,6 +63,30 @@ $e$;`;
         'f'
       )
     ).toBe('X Y z');
+  });
+
+  it('reads a list of old and new texts handed to a function of the file', () => {
+    const sql = `SELECT pg_temp.subst('public.f(int,text)'::regprocedure,
+  ARRAY[$o1$a, 'b'
+$o1$, -- the second
+        $o2$END$o2$],
+  ARRAY[$n1$A; [x]
+$n1$, $n2$FINISH$n2$ || ';'], ARRAY[1, 2]);
+SELECT pg_temp.subst('public.g()'::regprocedure, ARRAY[$o$q$o$], ARRAY[$n$r$n$]);`;
+    expect(editsIn(sql, 'f')).toHaveLength(1);
+    expect(applyEdit(`a, 'b'\nEND`, editsIn(sql, 'f')[0], 'f')).toBe('A; [x]\nFINISH;');
+    expect(applyEdit('q', editsIn(sql, 'g')[0], 'g')).toBe('r');
+    // In the order of the file, among the blocks.
+    const block = `DO $e$ DECLARE d text := pg_get_functiondef('public.g()'::regprocedure); BEGIN EXECUTE replace(d, 'r', 's'); END $e$;`;
+    expect(editsIn(`${sql}\n${block}`, 'g').reduce((t, e) => applyEdit(t, e, 'g'), 'q')).toBe('s');
+    // Not two lists of literals: nothing is read, and a reader can count that.
+    for (const args of [
+      `ARRAY['a'], f()`,
+      `ARRAY['a', 'b'], ARRAY['c']`,
+      `ARRAY['a'], ARRAY['']`,
+      `ARRAY['a'], ARRAY[v_new]`,
+    ])
+      expect(substitutionsIn(`SELECT pg_temp.x('f()'::regprocedure, ${args});`, 'f')).toEqual([]);
   });
 
   it('throws rather than answer with an older body', () => {

@@ -16,6 +16,7 @@
 
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
+import { LIVE_TABLE_STATUSES } from './clubHealth';
 
 export interface CashEngineStats {
   running: boolean;
@@ -59,7 +60,12 @@ const cache = {
 export async function refreshCashStats(): Promise<CashEngineStats> {
   try {
     const [tablesRes, handsRes] = await Promise.all([
-      supabase.from('tables').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+      supabase
+        .from('tables')
+        .select('id', { count: 'exact', head: true })
+        .in('status', [...LIVE_TABLE_STATUSES])
+        .is('tournament_id', null)
+        .not('is_deleted', 'is', true),
       supabase.from('hand_history_for_viewer').select('id', { count: 'exact', head: true }),
     ]);
     if (tablesRes.error || handsRes.error) {

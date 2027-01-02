@@ -204,6 +204,20 @@ export function guardHostsWithGuarantees(
 
 /** The hosts this cycle guards: see guardHostsWithGuarantees. */
 export async function overlayGuardHosts(nowMs: number = Date.now()): Promise<string[]> {
+  return hostsWithGuarantees(nowMs, 'open');
+}
+
+/**
+ * The hosts whose closed guarantees are read for house money. An event leaves
+ * overlayGuardHosts the moment its prize pool is final, which is when that
+ * report can first be made, so a club whose only guaranteed event had just
+ * closed was never read (2027-01-01: 2.30 of house money, no report).
+ */
+export async function fundedOverlayHosts(nowMs: number = Date.now()): Promise<string[]> {
+  return hostsWithGuarantees(nowMs, 'closed');
+}
+
+async function hostsWithGuarantees(nowMs: number, board: 'open' | 'closed'): Promise<string[]> {
   let base = [MIDWAY_UNION_ID];
   let arenaClubId: string | null = null;
   try {
@@ -219,17 +233,23 @@ export async function overlayGuardHosts(nowMs: number = Date.now()): Promise<str
     reportError(err, 'HorseOverlayGuard.arena_settings_read_failed');
   }
   try {
-    const { data, error } = await supabase
+    const sinceIso = new Date(nowMs - LATE_REG_LOOKBACK_MS).toISOString();
+    const guaranteed = supabase
       .from('tournaments')
       .select('club_id, union_id')
       .or('guaranteed_prize.gt.0,satellite_seats.gt.0')
       .gt('buy_in_amount', 0)
-      .in('format_contract', ['mtt-v1', 'mtt-v2'])
-      .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING'])
-      .eq('prize_pool_finalized', false)
-      .gt('start_time', new Date(nowMs - LATE_REG_LOOKBACK_MS).toISOString())
-      .lt('start_time', new Date(nowMs + 3 * 60 * 60_000).toISOString())
-      .limit(1000);
+      .in('format_contract', ['mtt-v1', 'mtt-v2']);
+    const { data, error } = await (
+      board === 'open'
+        ? guaranteed
+            .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING'])
+            .eq('prize_pool_finalized', false)
+            .gt('start_time', sinceIso)
+            .lt('start_time', new Date(nowMs + 3 * 60 * 60_000).toISOString())
+        : // The same events reportFundedOverlaysOnce reads, before the host is known.
+          guaranteed.eq('prize_pool_finalized', true).gt('started_at', sinceIso)
+    ).limit(1000);
     if (error) throw new Error(error.message);
     // An unknown arena club cannot be told apart from a host: keep the base list.
     if (arenaClubId === null) return base;
@@ -819,8 +839,17 @@ export async function lateRegisterHorsesOnce(
         if (!shouldContinue() || isMaintenanceFrozen()) return added;
         try {
           if (fundingError) throw new Error(fundingError.message);
-          missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
-          paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          /* A FREE ENTRY COVERS NOTHING, SO THERE IS NO NUMBER OF THEM TO ASK
+             FOR (2027-01-01). A guaranteed Free Buy is paid for by rebuys and
+             add-ons alone. Asking how many free entries cover it threw on
+             every cycle, and the throw cleared the cover reading below, so its
+             published ceiling never reached a Horse: the January 1 Morning
+             Free Buy took 1,003 on a 250 guarantee with the ceiling at 150%.
+             It counts as nothing missing, as it always has. */
+          if (entryAmount > 0) {
+            missing = horseOverlayRescueEntries(funding, mttGuaranteeEntryAmount(t));
+            paidEntries = paidGuaranteeEntries(funding, entryAmount);
+          }
           if (
             !attendanceFloors.has(t.id) &&
             guaranteeCountsEveryPaidEntry(
@@ -1256,9 +1285,13 @@ function launchOwnedCycle(context: string): void {
       if (!lifecycleIsCurrent(generation)) return;
       await fillFreerollsOnce(host, () => lifecycleIsCurrent(generation));
     }
-    for (const host of hosts) {
+    if (!lifecycleIsCurrent(generation)) return;
+    for (const host of await fundedOverlayHosts()) {
       if (!lifecycleIsCurrent(generation)) return;
       await reportFundedOverlaysOnce(host, () => lifecycleIsCurrent(generation));
+    }
+    for (const host of hosts) {
+      if (!lifecycleIsCurrent(generation)) return;
       await checkGuaranteeSupplyOnce(host, () => lifecycleIsCurrent(generation));
     }
   })()

@@ -372,6 +372,19 @@ FOR EACH ROW EXECUTE FUNCTION public.fn_ca_fund_overlay_on_lock();
   qualify_capped_recovery(e,root,output,db,one_seed+overlay+capped_creator)
   e.sql(db,file=composed,label='capped-preserves-ordinary-cohorts',seconds=180)
   e.sql(db,file=single_scene,label='capped-preserves-legacy-single-winner',seconds=180)
+  # A ticket of a retired price is paid in chips by one guarded door (2027-01-01).
+  retired=next((root/'supabase/migrations').glob('*_a_retired_100_chip_ticket_can_be_paid_in_chips.sql'))
+  e.sql(db,file=fixture/'retired-price-readers.sql',label='retired-price-readers')
+  e.sql(db,file=retired,label='retired-price-exact-migration',seconds=30)
+  retired_scene=output/'retired-price-cases.sql'
+  retired_scene.write_text(seed+'\n'+(fixture/'retired-price-cases.sql').read_text()+"\nSET CONSTRAINTS ALL IMMEDIATE; ROLLBACK;\n")
+  e.sql(db,file=retired_scene,label='retired-price-paid-once',seconds=180)
+  # A price change is refused while it would strand a ticket (2027-01-01).
+  e.sql(db,"CREATE SCHEMA IF NOT EXISTS smarter_private; CREATE TABLE IF NOT EXISTS public.tournament_schedules(id uuid PRIMARY KEY,union_id uuid,club_id uuid,name text,active boolean,config jsonb);",label='price-change-schedule-table')
+  e.sql(db,file=next((root/'supabase/migrations').glob('*_a_price_change_never_strands_a_satellite_ticket.sql')),label='price-change-exact-migration',seconds=30)
+  price_scene=output/'price-change-cases.sql'
+  price_scene.write_text(seed+'\n'+(fixture/'price-change-cases.sql').read_text()+"\nSET CONSTRAINTS ALL IMMEDIATE; ROLLBACK;\n")
+  e.sql(db,file=price_scene,label='price-change-strands-nobody',seconds=180)
   qualify_concurrent_consumption(e,root,native,db,output,seed,scene.read_text(),diamond_seed,(fixture/'native-diamond-cases.sql').read_text())
   e.report.update(passed=True,status='passed')
  finally:

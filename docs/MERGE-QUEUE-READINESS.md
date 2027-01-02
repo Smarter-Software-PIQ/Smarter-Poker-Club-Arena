@@ -69,7 +69,7 @@ The nine job-route checks were re-read on 2026-12-31, not re-run: `ci.yml` still
 
 ## 4. The Migration Merge Window On A Group Commit
 
-The rule (`scripts/ci/migration-merge-window.mjs`, `release-freeze-admission.mjs`): an engine migration or a release-control change merges only while the applier admits an install, about 10 to 27 minutes after each three-hourly engine cycle and 4:15 to 4:27 AM Chicago, or under a written outage override. On a pull request the status follows the clock and auto-merge lands the pull request the minute it turns green.
+The rule (`scripts/ci/migration-merge-window.mjs`, `release-freeze-admission.mjs`): an engine migration or a release-control change merges only while the applier admits an install, about 10 to 22 minutes after each three-hourly engine cycle and 4:15 to 4:27 AM Chicago, or under a written outage override. On a pull request the status follows the clock and auto-merge lands the pull request the minute it turns green.
 
 With a queue the pull request's own status only decides whether it may **enter** the queue. The status on the group commit decides when the **merge** happens, many minutes later. `scripts/ci/migration-merge-window-group.mjs` writes it, from `migration-merge-window-merge-group.yml` (a file of its own, `workflow_run` only, main's copy, default-branch checkout only, a `statuses: write` token and no secret; `migration-merge-window.yml` is not changed):
 
@@ -176,7 +176,7 @@ No argument skips step 4, and the law drives seven likely spellings of one to sh
 ### 6.3 What It Costs An Agent
 
 - **Later bad news.** A heavy-suite failure arrives after queueing (15 to 60 minutes) instead of after each push, and removes the pull request from the queue. `CI: full` is how an agent asks first.
-- **Failures cost the entries behind.** When an entry fails, GitHub rebuilds every entry behind it and their runs start again. One flaky required check near the front of a deep queue costs more machine time than it does today. The flaky-test rate has to be known before switch-on; it was not measured for this document.
+- **Failures cost the entries behind.** When an entry fails, GitHub rebuilds every entry behind it and their runs start again. One flaky required check near the front of a deep queue costs more machine time than it does today. The failure rate has to be low before switch-on; it was 23% of finished full runs on 2027-01-01 (section 8).
 - **"Ready" means "may be queued".** Today "ready" means "run everything". With the switch on it means the quick part passed and the pull request may enter the queue. `PUBLISHING.md` says so in the paragraph that describes drafts.
 
 ### 6.4 What Was Not Built
@@ -303,7 +303,7 @@ Leave the queue on only with section 6's switch on as well (`MAIN_MERGE_QUEUE` =
 - **The engine-migration timing problem of section 4** is described, not solved.
 - **`RELEASE FREEZE` and the queue.** Not established whether a green group is held or removed while that ruleset is active.
 - **The live ruleset is not compared with the writer automatically.** They agreed on 2026-12-31 (read by hand). A check added by hand to the live ruleset is not seen by the new law.
-- **The flaky-failure rate of the required checks** was not measured; section 6 depends on it.
+- **The failure rate of full runs was measured on 2027-01-01, and it keeps the queue off.** Of the last 60 completed scheduled full runs of `ci.yml` on main (back to December 19 or earlier), 40 passed, 12 failed and 8 were cancelled: 12 of 52 finished runs, 23%. It is an upper bound for a queue entry, because a scheduled run executes every suite and some of those failures were real faults on main, not chance. Three of the failures read were speed limits missed on a busy machine (`aTurnCallAgainstAnAllInIsFinalHasNoSlowTail`, `HorseHoldemEliteOverhaul`, `aStrangerIsGuessedToPlayLikePeople`). With `ALLGREEN` and five entries building, each such failure removes an entry and rebuilds those behind it. Measure it again before Stage B.
 - **Section 6 has never run light.** The switch is unset, so no run has been light and no merge group has run the heavy matrix. What is proven is by evaluating every condition and running every gate script of `ci.yml` as written (the law), by the workflow of the commit before giving the same answers with the switch off, and by real pull request runs after the merge starting the same jobs as before. That the job token can read main's rules was read once against GitHub with a read-only token on 2026-12-31; in a run it is first exercised when the variable is `on`, and a refusal there is a complete run.
 - **Done on 2026-12-31: the writer sets `MAIN_MERGE_QUEUE` with the rule, and waits for the light greens.** Sections 6.1 and 6.2. `MAIN_MERGE_QUEUE` is still not set: nothing was written to GitHub.
 - **The writer's two new kinds of request have never met the real GitHub.** The variable writes (create, update, delete) and the readings of pull requests, check runs and annotations inside the writer were driven against a simulated GitHub only. The real one was asked with `--dry-run`, which reads the ruleset, main's head and the variable. The permission names ("Variables", "Pull requests", "Checks") are from GitHub's REST reference and were not exercised with a fine-grained token.
@@ -311,3 +311,7 @@ Leave the queue on only with section 6's switch on as well (`MAIN_MERGE_QUEUE` =
 - **The hold is in the writer, not in GitHub.** A `merge_queue` rule removed by hand in the settings is not held by anything (section 7.4). Only a re-run of the whole run clears a light head; `gh run rerun --failed` does not run "What changed" again.
 - **Commit messages of group commits** keep the pull request's title and the "(#number)" suffix (observed on the three Stage A group commits, 2027-01-01).
 - **A rehearsal on a queue that is not main's can leave listener runs on main** (section 7.2, step 3). The nine of 2027-01-01 stay in the run history; nothing deleted them.
+
+## January 1, 2027: Two Green Pull Requests Broke Main
+
+#15662 and #15723 merged one minute apart. Each was green alone. Together they failed a law about a job's name, and client pull requests that ran it were red from 11:23 AM to 12:14 PM Central, when #15740 repaired it. This is the fault a merge queue prevents. It stays off while about one finished full run in four fails, because each failure would hold everybody behind it. Measure again before you turn it on. Where the machines go: `docs/ops/where-the-test-machines-go.md`.

@@ -12,9 +12,12 @@ export interface LobbyRowContext {
   onViewTable?: (entry: LobbyEntry) => void;
   onToggleFavorite?: (tableId: string, next: boolean, kind?: LobbyEntry['kind']) => void;
   onWaitlistToggle?: (tableId: string, joining: boolean) => void;
-  onInviteFailed?: (url: string, label: string) => void;
+  /** Opens the one invite popup this lobby owns. */
+  onInvite?: (entry: LobbyEntry) => void;
   /** Sender's Share & Invite code for chip clubs (attached as ?i=<CODE> on row invites). */
   inviteCode?: string | null;
+  /** The club this lobby belongs to: an invite's Share With Player lists the line in it. */
+  clubId?: string | null;
   spinTopTierLive?: boolean;
   actionBusy?: boolean;
   /**

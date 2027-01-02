@@ -109,9 +109,11 @@ export default defineConfig({
          answer. The spec sets each viewport itself. */
       /* Coming back from a Player Record runs here too (2026-12-31): WebKit does
          not anchor scrolling for the list, so it must hold its own place. The chips hold still
-         here too: the flip was recorded on an iPhone with Reduce Motion on (2026-12-18). */
+         here too: the flip was recorded on an iPhone with Reduce Motion on (2026-12-18).
+         The private match's waiting page is tapped here too (2027-01-01): the live proof's
+         iPhone run could not press Close And Refund. */
       testMatch:
-        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat|the-chips-hold-still-on-the-felt)\.spec\.ts$/,
+        /(?:footer-(?:visual-regression|route)|roster-return-position|mobile-lobby-chrome|table-surfaces-wear-smarterdesign|the-post-it-is-never-under-the-plate|note-markers-fit-their-rows|a-click-reaches-every-chip-amount|an-action-caption-covers-no-seat|the-chips-hold-still-on-the-felt|every-button-of-the-waiting-page-takes-a-tap|every-button-on-a-lobby-card-takes-a-tap)\.spec\.ts$/,
       use: { ...devices['iPhone 13'] },
     },
     {

@@ -60,9 +60,8 @@ import { prefetchIntent } from '../../utils/ChunkPreloader';
 import { observeLobbyScrollClearance } from './lobbyScrollClearance';
 import { observeLobbyTableWarmups, warmTable } from '../../services/tableWarmup';
 import { useSpinTierAvailability } from '../../hooks/useSpinTierAvailability';
-import { gameInviteText, gameInviteUrl, lobbyEntryInviteTarget, shareLink } from '../../lib/share';
+import { lobbyEntryInviteTarget } from '../../lib/share';
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
-import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import { InviteLinkIcon } from '../table/TableMenuIcons';
 import { lobbyPlayerStateOf as playerStateOf, type LobbyRowContext } from './lobbyCardContext';
 export type { LobbyRowContext } from './lobbyCardContext';
@@ -1042,8 +1041,7 @@ function TournamentHeadingRow({
   colSpan,
   compact = false,
   notedCtx,
-  inviteCode,
-  onInviteFailed,
+  onInvite,
   onSelect,
   onActivate,
 }: {
@@ -1053,8 +1051,7 @@ function TournamentHeadingRow({
   /* Noted-player post-its and tags sit below the title in both layouts,
      leaving the body row's numbers clear. */
   notedCtx?: LobbyRowContext;
-  inviteCode?: string | null;
-  onInviteFailed?: (url: string, label: string) => void;
+  onInvite?: (entry: LobbyEntry) => void;
   onSelect: (entry: LobbyEntry) => void;
   onActivate: (entry: LobbyEntry) => void;
 }) {
@@ -1231,7 +1228,7 @@ function TournamentHeadingRow({
                 <span className="lt-payout__cash">{spinPrizeLabel(entry)}</span>
               </span>
             ) : inviteInHeading ? (
-              <InviteRowButton entry={entry} inviteCode={inviteCode} onFailed={onInviteFailed} />
+              <InviteRowButton entry={entry} onInvite={onInvite} />
             ) : (
               <CashStyleLine text={plate} />
             )}
@@ -1523,91 +1520,28 @@ const STATUS_RANK: Record<LobbyStatusKey, number> = {
 };
 function InviteRowButton({
   entry,
-  inviteCode,
-  onFailed,
+  onInvite,
 }: {
   entry: LobbyEntry;
-  inviteCode?: string | null;
-  onFailed?: (url: string, label: string) => void;
+  onInvite?: (entry: LobbyEntry) => void;
 }) {
-  const [feedback, setFeedback] = useState<'idle' | 'copied' | 'shared'>('idle');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /* Invite To Game on a Spin or Heads Up still taking seats holds the
-     friend's seat (2026-11-22, usePrivateGameInviteLauncher). */
-  const privateInvite = usePrivateGameInviteLauncher();
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    },
-    []
-  );
-
-  if (entry.status === 'completed' || entry.status === 'closed') {
-    return null;
-  }
-
-  const handleInvite = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (entry.kind === 'spin' || entry.kind === 'sng') {
-      const raw = entry.raw as unknown as Record<string, unknown>;
-      void privateInvite
-        .offer({
-          id: entry.id,
-          name: entry.name,
-          status: typeof raw.status === 'string' ? raw.status : null,
-          variant: typeof raw.variant === 'string' ? raw.variant : null,
-          max_players: Number(raw.max_players ?? entry.capacity ?? 0),
-          format_contract: raw.format_contract,
-          current_players: Number(raw.current_players ?? entry.players ?? 0),
-          buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
-          buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
-          started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
-        })
-        .then((taken) => {
-          if (!taken) shareRowLink();
-        });
-      return;
-    }
-    shareRowLink();
-  };
-
-  const shareRowLink = () => {
-    const url = gameInviteUrl(lobbyEntryInviteTarget(entry, { inviteCode }));
-    void shareLink({
-      source: 'LobbyTable.inviteToGame',
-      title: entry.name || 'Club Arena Game',
-      text: gameInviteText(entry.name),
-      url,
-    }).then((outcome) => {
-      if (outcome === 'copied' || outcome === 'shared') {
-        setFeedback(outcome);
-        if (timerRef.current) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => setFeedback('idle'), 2400);
-      } else if (outcome === 'failed') {
-        onFailed?.(url, entry.name ? `${entry.name} Invite Link` : 'Game Invite Link');
-      }
-    });
-  };
-
+  if (entry.status === 'completed' || entry.status === 'closed') return null;
   return (
-    <>
-      <button
-        type="button"
-        className={`lt-invite-btn${feedback !== 'idle' ? ' is-done' : ''}`}
-        data-testid="lobby-invite-btn"
-        aria-label={`Invite To ${entry.name}`}
-        title="Invite To Game"
-        onClick={handleInvite}
-        onDoubleClick={(e) => e.stopPropagation()}
-      >
-        <InviteLinkIcon />
-        <span>
-          {feedback === 'copied' ? 'Copied' : feedback === 'shared' ? 'Shared' : 'Invite'}
-        </span>
-      </button>
-      {privateInvite.element}
-    </>
+    <button
+      type="button"
+      className="lt-invite-btn"
+      data-testid="lobby-invite-btn"
+      aria-label={`Invite To ${entry.name}`}
+      title="Invite To Game"
+      onClick={(e) => {
+        e.stopPropagation();
+        onInvite?.(entry);
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <InviteLinkIcon />
+      <span>Invite</span>
+    </button>
   );
 }
 
@@ -1670,9 +1604,7 @@ const COL_STATUS: ColumnDef = {
             the same question; and a cash game is running now. */}
         {!inviteOnly && <LobbyStatusBadge status={e.status} label={e.statusLabel} />}
         {inviteOnly && <SpinJoinRowButton entry={e} ctx={ctx} />}
-        {showInvite && (
-          <InviteRowButton entry={e} inviteCode={ctx.inviteCode} onFailed={ctx.onInviteFailed} />
-        )}
+        {showInvite && <InviteRowButton entry={e} onInvite={ctx.onInvite} />}
       </span>
     );
   },
@@ -2196,8 +2128,7 @@ const LobbyRow = memo(function LobbyRow({
         entry={entry}
         colSpan={visibleColumnCount}
         notedCtx={ctx}
-        inviteCode={ctx.inviteCode}
-        onInviteFailed={ctx.onInviteFailed}
+        onInvite={ctx.onInvite}
         onSelect={onSelect}
         onActivate={onActivate}
       />
@@ -2524,22 +2455,47 @@ export default function LobbyTable({
   /* Only the Spin tabs can render the badge (it requires kind === 'spin', and
      the ALL list never contains a Spin), so every other tab was fetching a
      view whose answer it could not display. */
-  const [inviteFallback, setInviteFallback] = useState<{ url: string; label: string } | null>(null);
-  useEffect(() => {
-    setInviteFallback(null);
-  }, [category, clubId]);
-  const handleInviteFailed = useCallback((url: string, label: string) => {
-    setInviteFallback({ url, label });
-  }, []);
+  /* One invite popup for the whole lobby, not one in each row: a game that fills
+     and leaves the list must not take the popup away while it is being used. */
+  const { invite, element: invitePopup } = usePrivateGameInviteLauncher();
+  const { inviteCode: lobbyInviteCode, clubId: lobbyClubId } = ctx;
+  const handleInvite = useCallback(
+    (entry: LobbyEntry) => {
+      const raw = entry.raw as unknown as Record<string, unknown>;
+      void invite({
+        target: lobbyEntryInviteTarget(entry, { inviteCode: lobbyInviteCode }),
+        name: entry.name || 'Club Arena Game',
+        source: 'LobbyTable.inviteToGame',
+        clubId: lobbyClubId,
+        row:
+          entry.kind === 'spin' || entry.kind === 'sng'
+            ? {
+                id: entry.id,
+                name: entry.name,
+                status: typeof raw.status === 'string' ? raw.status : null,
+                variant: typeof raw.variant === 'string' ? raw.variant : null,
+                max_players: Number(raw.max_players ?? entry.capacity ?? 0),
+                format_contract: raw.format_contract,
+                current_players: Number(raw.current_players ?? entry.players ?? 0),
+                buy_in_amount: raw.buy_in_amount as number | string | null | undefined,
+                buy_in_fee: raw.buy_in_fee as number | string | null | undefined,
+                started_at: typeof raw.started_at === 'string' ? raw.started_at : null,
+                inviteCode: lobbyInviteCode,
+              }
+            : null,
+      });
+    },
+    [invite, lobbyClubId, lobbyInviteCode]
+  );
 
   const spinTiers = useSpinTierAvailability(category === 'SPIN' ? clubId : undefined);
   const rowCtx = useMemo<LobbyRowContext>(
     () => ({
       ...ctx,
       spinTopTierLive: spinTiers?.can_draw_100x === true,
-      onInviteFailed: handleInviteFailed,
+      onInvite: handleInvite,
     }),
-    [ctx, spinTiers, handleInviteFailed]
+    [ctx, spinTiers, handleInvite]
   );
 
   const [headingSort, setHeadingSort] = usePlayerPreference(
@@ -2985,8 +2941,7 @@ export default function LobbyTable({
                   colSpan={4}
                   compact
                   notedCtx={rowCtx}
-                  inviteCode={rowCtx.inviteCode}
-                  onInviteFailed={rowCtx.onInviteFailed}
+                  onInvite={rowCtx.onInvite}
                   onSelect={onSelect}
                   onActivate={onActivate}
                 />
@@ -3086,6 +3041,7 @@ export default function LobbyTable({
           </tbody>
         </table>
       </div>
+      {invitePopup}
       <div
         className="lobby-table-wrap"
         /* WAS role="region" (2026-08-26). aria-activedescendant is only honoured
@@ -3229,19 +3185,6 @@ export default function LobbyTable({
           </tbody>
         </table>
       </div>
-      {inviteFallback && (
-        <div className="lt-invite-fallback" role="region" aria-label="Game Invite Link">
-          <ShareLinkFallback url={inviteFallback.url} label={inviteFallback.label} />
-          <button
-            type="button"
-            className="lt-invite-fallback__close"
-            aria-label="Dismiss Game Invite Link"
-            onClick={() => setInviteFallback(null)}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
     </>
   );
 }
