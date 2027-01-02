@@ -301,8 +301,8 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(
       await peel.evaluate((el) => Number((el as HTMLElement).style.getPropertyValue('--peel')))
     ).toBeCloseTo(0.12 / 0.9, 1);
-    // Past the release threshold and let go: it opens the rest of the way.
-    await page.mouse.move(cx + box.width * 1.1, cy, { steps: 8 });
+    // Just short of 60 percent the card is still the player's.
+    await page.mouse.move(cx + box.width * 0.5, cy, { steps: 8 });
     expect(
       await peel.evaluate(
         (el) => getComputedStyle(el.querySelector('.river-peel__cover')!).clipPath
@@ -311,8 +311,11 @@ test.describe('the river squeeze, with a real mouse', () => {
     expect(Math.abs(await rotationY(page, HOST + ' .card-squeeze'))).toBeLessThan(15);
     await expect(peel.locator('.river-peel__face')).toHaveText('♠♠♠♠');
     await expect(peel.locator('.river-peel__face img')).toHaveCount(0);
-    await page.mouse.up();
+    await expect(host).toHaveAttribute('data-rs-hold', 'drag');
+    // Past it the card snaps open by itself, before the finger lifts.
+    await page.mouse.move(cx + box.width * 0.6, cy, { steps: 2 });
     await expect(host).toHaveAttribute('data-rs-hold', 'released', { timeout: 2000 });
+    await page.mouse.up();
     await page.waitForTimeout(700);
     const end = await page.evaluate((selector) => {
       const card = document.querySelector(selector) as HTMLElement | null;

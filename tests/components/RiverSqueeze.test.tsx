@@ -394,6 +394,28 @@ describe('the squeeze on the board', () => {
     expect(host.innerHTML).toContain('Seven Of Clubs');
   });
 
+  it('snaps open past 60 percent without waiting for the lift', () => {
+    const board = (river: boolean) => (
+      <CommunityCards
+        {...props()}
+        cards={river ? BOARD : BOARD.slice(0, 4)}
+        stage={river ? 'river' : 'turn'}
+        slowReveal
+        squeezeEligible
+      />
+    );
+    const view = render(board(false));
+    view.rerender(board(true));
+    const host = riverCard(view.container)!;
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 100, 140);
+    const at = (clientX: number) => ({ pointerType: 'touch', pointerId: 1, clientX, clientY: 10 });
+    fireEvent.pointerDown(host, at(0));
+    fireEvent.pointerMove(window, at(53));
+    expect(host.dataset.rsHold).toBe('drag');
+    fireEvent.pointerMove(window, at(56));
+    expect(host.dataset.rsHold).toBe('released');
+  });
+
   it('ignores a stray lift, pinch and interrupted drag without extending the clock', () => {
     const board = (river: boolean) => (
       <CommunityCards

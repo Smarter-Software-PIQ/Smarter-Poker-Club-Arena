@@ -6,7 +6,8 @@ import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 
-const groups = ['A23', '45', '678', '9T', 'JQK'];
+// A royal card shows its own figure, so each one is a family of its own.
+const groups = ['A23', '45', '678', '9T', 'J', 'Q', 'K'];
 const ranks = groups.join('');
 const width = 100;
 const height = 140;
@@ -83,6 +84,12 @@ export function registerRiverPeelPixels() {
           path: 'public/cards/backs/table/classic_blue.webp',
           contentType: 'image/webp',
         });
+      const figure = /^\/cards\/(4color|2color)\/([a-z]+_[jqk])\.(webp|png)$/.exec(url.pathname);
+      if (figure)
+        return route.fulfill({
+          path: `public/cards/${figure[1]}/${figure[2]}.png`,
+          contentType: 'image/png',
+        });
       unexpected.push(url.pathname);
       return route.abort();
     });
@@ -111,6 +118,14 @@ export function registerRiverPeelPixels() {
             (window as Window & { paint?: (ranks: string) => void }).paint!(values);
           },
           { p: pct, values }
+        );
+        // Repainting swaps royal figures in place; wait for the new pixels.
+        await page.evaluate(() =>
+          Promise.all(
+            [...document.querySelectorAll<HTMLImageElement>('.river-peel__court')].map((img) =>
+              img.decode()
+            )
+          )
         );
         return page.screenshot({ scale: 'css' });
       };

@@ -11,7 +11,7 @@ import { TableAnimationClock } from './tableAnimationClock';
  * - Uses CardImage component for custom deck rendering
  */
 
-import { startRiverGesture } from './riverGesture';
+import { SQUEEZE_RELEASE_THRESHOLD, startRiverGesture } from './riverGesture';
 import {
   DEGRADED_FPS_THRESHOLD,
   rafFrameSampler,
@@ -447,6 +447,19 @@ function CardFace({
         popup?.style.setProperty('--peel-contact', motion.contact.toFixed(3));
         popup?.style.setProperty('--peel-velocity', motion.velocity.toFixed(3));
         writeDrag(motion.progress);
+        // Past 60 percent the card snaps open without waiting for the lift
+        // (Dan 2027-01-01).
+        if (motion.progress > SQUEEZE_RELEASE_THRESHOLD) {
+          if (canVibrate()) {
+            try {
+              haptic.medium();
+            } catch {
+              /* Optional device feedback. */
+            }
+          }
+          finishDrag(true);
+          return;
+        }
         // One light detent per presentation, independent of pips or rank.
         if (squeeze && motion.progress >= 0.36 && feedbackAtRef.current !== squeeze.key) {
           feedbackAtRef.current = squeeze.key;
