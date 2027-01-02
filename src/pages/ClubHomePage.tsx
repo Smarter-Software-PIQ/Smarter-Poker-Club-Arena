@@ -124,6 +124,8 @@ import ClubFirstSteps from '../components/club/ClubFirstSteps';
 import { useClubFirstSteps } from '../hooks/useClubFirstSteps';
 import { useClubFirstPlayers } from '../hooks/useClubFirstPlayers';
 import { useOneTapClubInvite } from '../hooks/useOneTapClubInvite';
+import ClubHorsesNews from '../components/club/ClubHorsesNews';
+import { useClubHorsesNews } from '../hooks/useClubHorsesNews';
 import { isGeneratedClubName } from '../utils/clubName';
 import ClubWelcomePackage from '../components/club/ClubWelcomePackage';
 import { clubOpeningSetupService } from '../services/ClubOpeningSetupService';
@@ -1432,6 +1434,19 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       ? club.id
       : null,
     `${currentUserId}:${isVisible}:${club?.member_count}:${Boolean(playersPlaying)}`
+  );
+  /* A club outside every union may have Horses. Its owner is told once; the
+     server says whether this club and this person may. */
+  const horsesNews = useClubHorsesNews(
+    club &&
+      club.is_union !== true &&
+      !isAutomaticArena &&
+      !clubNeedsName &&
+      (isOwner || userRole === 'co_owner')
+      ? club.id
+      : null,
+    currentUserId || '',
+    String(isVisible)
   );
   const toast = useToast();
   const stepsLeft =
@@ -6620,6 +6635,15 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
             onSendChips={() => navigate(`/clubs/${clubId}/cashier`)}
             onStartGame={startFirstGame}
           />
+          {horsesNews.show && (
+            <ClubHorsesNews
+              onOpen={() => {
+                horsesNews.told();
+                navigate(`/clubs/${clubId}/settings#settings-horses`);
+              }}
+              onNotNow={horsesNews.told}
+            />
+          )}
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
             Dan 2026-08-25 asked for the search-by-name field to be removed
