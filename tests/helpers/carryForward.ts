@@ -15,17 +15,22 @@ import { carriedPast } from './laterBodies';
  */
 const DIR = resolve(__dirname, '../../supabase/migrations');
 
-/** What the file with this suffix replaces (its own @replaces-md5 lines) or creates. */
-export function functionsOf(suffix: string): { version: string; functions: string[] } {
-  const files = readdirSync(DIR).filter((f) => f.endsWith(suffix));
-  if (files.length !== 1) throw new Error(`${suffix}: ${files.length} files`);
-  const sql = readFileSync(resolve(DIR, files[0]), 'utf8');
+/** What this migration replaces (its own @replaces-md5 lines) or creates. */
+export function functionsIn(sql: string): string[] {
   const names = [
     ...sql.matchAll(/^-- @replaces-md5: ((?:public|smarter_private)\.\w+)\(/gm),
     ...sql.matchAll(/^CREATE (?:OR REPLACE )?FUNCTION ((?:public|smarter_private)\.\w+)\s*\(/gm),
   ].map((m) => m[1]);
-  if (names.length === 0) throw new Error(`${suffix} leaves no function`);
-  return { version: files[0].slice(0, 14), functions: [...new Set(names)] };
+  return [...new Set(names)];
+}
+
+/** The same, of the file with this suffix. */
+export function functionsOf(suffix: string): { version: string; functions: string[] } {
+  const files = readdirSync(DIR).filter((f) => f.endsWith(suffix));
+  if (files.length !== 1) throw new Error(`${suffix}: ${files.length} files`);
+  const functions = functionsIn(readFileSync(resolve(DIR, files[0]), 'utf8'));
+  if (functions.length === 0) throw new Error(`${suffix} leaves no function`);
+  return { version: files[0].slice(0, 14), functions };
 }
 
 /** Anything that answers one value and runs statements on a scratch server. */
