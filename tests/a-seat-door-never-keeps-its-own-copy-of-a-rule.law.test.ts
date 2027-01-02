@@ -14,6 +14,9 @@ import { migrationCorpus } from './helpers/migrationCorpus';
  * tests/unit/theSeatDoorsAskTheOneQuestion.pg.test.ts, which installs the two fixes; this carries every later
  * migration onto both bodies, so a copy cannot come back in a file that test never installs.
  *
+ * Nobody adds up entries, rebuys and add-ons for themselves. fn_ca_tournament_chip_supply does it, and one other
+ * function may: fn_spin_chip_conservation_check, because a Spin has no Early Bird bonus to leave out.
+ *
  * Registry: docs/laws.d/a-seat-door-never-keeps-its-own-copy-of-a-rule.md
  */
 const corpus = migrationCorpus();
@@ -69,4 +72,58 @@ it('the seat-move guard asks what the hand commit calls locked', () => {
   expect(body).toContain("public.fn_ca_promo_locked_at(q.club_id, u, 'table_stack', t) > 0");
   expect(body).toContain('public.ca_promo_profit_overrides o WHERE o.grant_id = c.grant_id');
   expect(body).toContain("RAISE EXCEPTION 'promo_position_left_behind_by_seat_move'");
+});
+
+/** Rebuys times their chips: the line every copy of the sum has. */
+const SUM = /rebuys[^;]{0,120}\*[^;]{0,60}rebuy_chips/i;
+const MAY_ADD_IT_UP = ['fn_ca_tournament_chip_supply', 'fn_spin_chip_conservation_check'];
+/** Each function a file writes, with its body; text outside one is kept under an empty name. */
+const written = (sql: string) =>
+  sql
+    .replace(/--[^\n]*/g, '')
+    .split(/(?=CREATE (?:OR REPLACE )?FUNCTION )/i)
+    .map((part) => ({
+      name: /^CREATE (?:OR REPLACE )?FUNCTION (?:\w+\.)?"?(\w+)/i.exec(part)?.[1] ?? '',
+      part,
+    }));
+
+it('the original paid entry asks the one chip supply', () => {
+  const preimages = JSON.parse(
+    readFileSync(join(__dirname, '../scripts/ci/fixtures/one-chip-supply/preimages.json'), 'utf8')
+  ) as Record<string, string>;
+  const body = bodyAfter(
+    '_an_original_paid_entry_reads_the_one_chip_supply.sql',
+    'fn_ca_resume_original_paid_tournament_entry',
+    preimages['public.fn_ca_resume_original_paid_tournament_entry(uuid,jsonb)']
+  );
+  expect(body).toContain(
+    "supply:=acknowledged_supply-COALESCE((acknowledgement->>'chips')::numeric,0);"
+  );
+  expect(body).not.toMatch(SUM);
+});
+
+it('no function adds up the chips bought in for itself', () => {
+  // Production on December 3: the supply, the Spin check, and the two copies fixed on January 2.
+  const baseline = readFileSync(
+    join(__dirname, '../supabase/bootstrap/pokeriq-20261203.sql'),
+    'utf8'
+  );
+  const copies = written(baseline).filter((f) => SUM.test(f.part));
+  expect([...new Set(copies.map((f) => f.name))].sort()).toEqual([
+    'fn_ca_assign_tournament_player_seat_locked',
+    'fn_ca_resume_original_paid_tournament_entry',
+    'fn_ca_tournament_chip_supply',
+    'fn_spin_chip_conservation_check',
+  ]);
+  const last = corpus.find((m) =>
+    m.name.endsWith('_an_original_paid_entry_reads_the_one_chip_supply.sql')
+  )!.name;
+  for (const later of corpus.filter((m) => m.name > last)) {
+    for (const { name, part } of written(later.sql)) {
+      if (!SUM.test(part) || MAY_ADD_IT_UP.includes(name)) continue;
+      // An edit in place names the function it edits.
+      const edits = name === '' && MAY_ADD_IT_UP.some((allowed) => part.includes(allowed));
+      expect(edits, `${later.name} ${name} adds up the chips bought in for itself`).toBe(true);
+    }
+  }
 });

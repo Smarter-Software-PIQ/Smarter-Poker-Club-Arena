@@ -15,7 +15,11 @@ for were still open, waiting for the promo sweep at 12:34. The hand commit count
 `fn_moved_seat_leaves_no_locked_promo_position` counted them as locked. It now asks `fn_ca_promo_locked_at`, as the
 hand commit does. No chips were owed.
 
-Neither migration writes a stack, wallet, ledger or promo row.
+**The third copy.** `fn_ca_resume_original_paid_tournament_entry` also added up the chips for itself and refused when its sum
+differed from the one supply, so it could never work in an Early Bird event. Nobody has met it: it has run once, in
+September. It now reads the one supply too (its own migration), and the law refuses a new copy in any function.
+
+No migration here writes a stack, wallet, ledger or promo row.
 
 Guards: `tests/unit/theSeatDoorsAskTheOneQuestion.pg.test.ts` (real PostgreSQL, production's bodies, both refusals
 reproduced before the fix) and `tests/a-seat-door-never-keeps-its-own-copy-of-a-rule.law.test.ts` (every later

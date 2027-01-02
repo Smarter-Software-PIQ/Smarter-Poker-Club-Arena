@@ -23,10 +23,11 @@ import {
  * THE SEAT DOORS ASK THE ONE QUESTION (2027-01-02), on real isolated PostgreSQL
  * with production's own function bodies.
  *
- * Two doors kept a private copy of a question another function already answers,
- * and each copy was wrong:
+ * Three functions kept a private copy of a question another function already
+ * answers, and each copy was wrong:
  *  - the rebuy seat counted the chips bought in without the Early Bird bonus,
  *    so three players in two Alaska Aces events were refused a rebuy;
+ *  - the original paid entry kept the same sum, and refused every bonus event;
  *  - the seat-move guard called a promo locked until the sweep closed it, so a
  *    busted player's chair could not be given up for five minutes.
  */
@@ -38,6 +39,13 @@ const migration = (suffix: string) =>
 const SEAT_MIG = migration('_a_rebuy_is_seated_against_the_one_chip_supply.sql');
 const PROMO_MIG = migration('_a_freed_promo_never_holds_a_busted_seat.sql');
 const SUPPLY_MIG = migration('_the_chip_supply_counts_the_early_bird_bonus.sql');
+const PAID_MIG = migration('_an_original_paid_entry_reads_the_one_chip_supply.sql');
+/** Production's third copy of the sum on 2027-01-02. */
+const PAID_ENTRY = (
+  JSON.parse(
+    readFileSync(resolve(ROOT, 'scripts/ci/fixtures/one-chip-supply/preimages.json'), 'utf8')
+  ) as Record<string, string>
+)['public.fn_ca_resume_original_paid_tournament_entry(uuid,jsonb)'];
 const md5 = (text: string) => createHash('md5').update(text).digest('hex');
 
 /** Production's seat door on 2027-01-02, already captured for another law. */
@@ -263,6 +271,50 @@ describe('a rebuy is seated against the one chip supply', () => {
     );
     expect(body).toContain('v_cap_chips:=public.fn_ca_tournament_chip_supply(p_tournament_id)');
     expect(body).not.toMatch(/rebuy_chips|addon_chips/);
+  });
+});
+
+describe('an original paid entry reads the one chip supply', () => {
+  const signature = 'public.fn_ca_resume_original_paid_tournament_entry(uuid,jsonb)';
+  /** The lines of the installed function that settle the supply, run on the event above. */
+  const settled = () => {
+    const body = one(`SELECT pg_get_functiondef('${signature}'::regprocedure)`);
+    const from = body.search(/ -- (Funded scoring supply|The one chip supply)/);
+    const to = body.indexOf(' actual:=jsonb_build_object(');
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    return run(
+      'psql',
+      ['-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1'],
+      `DO $block$ DECLARE t uuid:='${EVENT}'; tour public.tournaments; supply numeric;
+         acknowledged_supply numeric; acknowledgement jsonb;
+       BEGIN SELECT * INTO tour FROM public.tournaments WHERE id=t;
+       ${body.slice(from, to)}
+       PERFORM set_config('probe.supply',trim_scale(supply)||'/'||trim_scale(acknowledged_supply),false);
+       END $block$; SELECT current_setting('probe.supply');`
+    ).trim();
+  };
+  const bonus = (on: boolean) => sql(`UPDATE public.tournaments SET early_bird_enabled=${on}`);
+
+  it('the defect: its own sum never agrees in an event that gave the bonus', () => {
+    expect(md5(PAID_ENTRY)).toBe('313a3447d93ec34b8720205a4d3b8a33');
+    sql(`SET check_function_bodies=off; ${PAID_ENTRY}`);
+    expect(() => settled()).toThrow(/ORIGINAL_PAID_SUPPLY_PROOF_CHANGED/);
+    bonus(false);
+    expect(settled()).toBe('60000/60000');
+    bonus(true);
+  });
+
+  it('agrees with the one supply, and keeps an acknowledgement apart', () => {
+    sql(`SET check_function_bodies=off; ${PAID_MIG}`);
+    expect(settled()).toBe('61000/61000');
+    bonus(false);
+    expect(settled()).toBe('60000/60000');
+    sql(`INSERT INTO public.tournament_felt_supply_acknowledgements VALUES ('${EVENT}',2500)`);
+    expect(settled()).toBe('60000/62500');
+    sql(`DELETE FROM public.tournament_felt_supply_acknowledgements`);
+    bonus(true);
+    expect(() => sql(PAID_MIG)).toThrow(/is not the pinned text/);
   });
 });
 
