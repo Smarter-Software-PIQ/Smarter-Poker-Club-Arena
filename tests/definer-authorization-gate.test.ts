@@ -304,10 +304,11 @@ describe('the allowlist stays small and reasoned', () => {
     )
   );
 
-  it('holds only the one function still exposed, read line by line', () => {
+  it('holds nothing: every browser-callable writer asks who is calling', () => {
     // get_current_settlement_period left on 2026-09-22: no browser role can
     // execute either overload, so its exception was forgiving nothing.
-    expect(Object.keys(allow.reviewedExceptions).sort()).toEqual(['recalculate_leaderboard_ranks']);
+    // recalculate_leaderboard_ranks left on 2027-01-02, closed the same way.
+    expect(Object.keys(allow.reviewedExceptions)).toEqual([]);
   });
 
   it('gives every entry a reason long enough to be a reason', () => {
