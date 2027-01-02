@@ -26,13 +26,16 @@ phone's time went.
 - **Portraits and name plates were painted one at a time**: write one, measure
   it, write the next. Each measurement laid the table out again.
 - **A table behind another tab** was still walked twice for every action on it.
+  Brought back, it drew its bets beside their places for about a second: the tab
+  starts the cards' entrances again, and the pass waited for them to land.
 
 ## Fix
 
 The badge is reached as the portrait's sibling. A portrait's style and box are
 read once and every row projected from them. All portraits are read, then all
 written, then all measured. The table's own scale is read once a pass. A hidden
-table reads nothing. A pass over two frames long (it was 100 ms) marks a phone
+table reads nothing, and is placed in the very frame that shows it, as if its
+cards had landed; their entrances still play in full. A pass over two frames long (it was 100 ms) marks a phone
 as too slow for one pass per small event; otherwise phones spent the time saved
 on more passes.
 
@@ -61,11 +64,21 @@ run to run. On a 1280 by 800 desktop, six seats are identical; nine seats differ
 between two runs of the old code too (an unplaced ring the live page does not
 draw), and two of the new code's runs equal the old code's exactly.
 
+## What is left
+
+The first deal (330 ms) and the showdown (224 ms) fell least. The deal is not
+mostly placement: portraits are decoded into outlines, the one size that fits
+every chair is searched for once, and the page mounts in the same second. At the
+showdown four tenths of a pass is finding a lane for each shown hand
+(`placeRows`), which this change does not touch. Both happen once a hand or less.
+
 ## What stops it coming back
 
 - `tests/a-style-write-never-wakes-has.law.test.ts`: no stylesheet may look at a
   `style` or `class` attribute inside `:has()`.
 - `tests/e2e/support/tableLayoutWorkCases.ts`: counts the passes, forced layouts
   and style reads of a call, a raise and an all-in. It fails on the old code
-  (3,816 style reads against a limit of 700). It counts work, not time.
+  (3,816 style reads against a limit of 700). It counts work, not time. The same
+  file holds that a tab brought back is right in its first painted frame, and that
+  a player leaving, a player joining and shown hands each place the table again.
 - `tests/unit/protectedCardLayoutRevision.test.tsx`: a hidden table reads nothing.

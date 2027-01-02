@@ -72,6 +72,38 @@ export const countTableWork = (page: Page) =>
       });
   });
 
+/** Where every chair, card and bet stands. */
+const standing = () =>
+  Array.from(
+    document.querySelectorAll(
+      '.table-scaler :is(.seat,.seat__avatar-img,.seat__info,.seat__cards,.seat__card,.seat__bet-chips,.dealer-button)'
+    ),
+    (element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return `${element.className} ${[left, top, width, height].map((n) => n.toFixed(1)).join(',')}`;
+    }
+  );
+
+/** Waits until nothing on the table has moved for a second. */
+const atRest = async (page: Page) => {
+  let last = '';
+  let same = 0;
+  for (let look = 0; look < 80 && same < 5; look++) {
+    await page.waitForTimeout(200);
+    const now = (await page.evaluate(standing)).join('|');
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+  expect(same, 'the table comes to rest').toBeGreaterThanOrEqual(5);
+  return last.split('|');
+};
+
+const change = (page: Page, next: Record<string, string>) =>
+  page.evaluate((next) => {
+    Object.assign(document.documentElement.dataset, next);
+    document.dispatchEvent(new CustomEvent('fixture-runout'));
+  }, next);
+
 export function registerTableLayoutWorkCases(
   open: (page: Page) => Promise<void>,
   wagers: (bets: Record<number, number>, allIn?: number) => string
@@ -128,4 +160,98 @@ export function registerTableLayoutWorkCases(
     });
     expect(rest, 'a table at rest is not laid out again').toBe(0);
   });
+
+  /* A hidden table does no work, so it is owed all of it: a hand that moved on
+     behind another tab stands finished in the first frame the player sees. */
+  test('a table brought back to the front is placed in its first painted frame', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 600, height: 1080 });
+    await open(page);
+    // Seen once, so every chip picture is loaded before the table is hidden.
+    await change(page, { wagers: wagers({ 1: 1900, 4: 1900, 6: 723 }) });
+    await atRest(page);
+    await change(page, { wagers: wagers({ 1: 723 }) });
+    await atRest(page);
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('.multi-table-page__table-slot')!.style.display = 'none';
+    });
+    await change(page, { wagers: wagers({ 1: 1900, 4: 1900, 6: 723 }) });
+    // The chips land on the hidden felt by their own clock.
+    await page.waitForTimeout(2500);
+    const first = await page.evaluate(
+      (read) =>
+        new Promise<string[]>((resolve) => {
+          const look = new Function(`return (${read})()`) as () => string[];
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>('.multi-table-page__table-slot')!.style.display =
+              '';
+            // Created after the table's own, so it is called after the table's
+            // own, in this same frame, before anything is painted.
+            const painted = new ResizeObserver(() => {
+              painted.disconnect();
+              // The entrances the tab restarts are still playing: none was cut.
+              const playing = document
+                .querySelector('.table-scaler')!
+                .getAnimations({ subtree: true })
+                .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime));
+              (window as unknown as { __entrances: number }).__entrances = playing.filter(
+                (a) => a.playState === 'running'
+              ).length;
+              resolve(look());
+            });
+            painted.observe(document.querySelector('.table-scaler')!);
+          });
+        }),
+      standing.toString()
+    );
+    expect(
+      await page.evaluate(() => (window as unknown as { __entrances: number }).__entrances),
+      'the cards still play their entrance'
+    ).toBeGreaterThan(0);
+    const bets = (boxes: string[]) => boxes.filter((box) => box.startsWith('seat__bet-chips'));
+    const chairs = (boxes: string[]) => boxes.filter((box) => /^seat(?:__info)? /.test(box));
+    const settled = await atRest(page);
+    expect(bets(first), 'three bets are on the felt').toHaveLength(3);
+    expect(bets(first), 'every bet is in its place at once').toEqual(bets(settled));
+    expect(chairs(first), 'every chair is in its place at once').toEqual(chairs(settled));
+  });
+
+  /* Whatever changes the table's shape is placed afresh: the passes saved are
+     the ones that change nothing. Each shape must equal the one a table that
+     was opened that way draws. */
+  for (const [label, next] of [
+    ['a player leaves', { occupiedSeats: '0,1,2,3,5,6,7,8' }],
+    ['a player joins', { occupiedSeats: '0,1,2,3,4,5,6,7,8' }],
+    ['the hands are shown', { revealed: 'true', showAll: 'true', villainCards: '4' }],
+  ] as const)
+    test(`${label}: the table is placed again`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await countTableWork(page);
+      await page.setViewportSize({ width: 600, height: 1080 });
+      await open(page);
+      if (label === 'a player joins') {
+        await atRest(page);
+        await change(page, { occupiedSeats: '0,1,2,3,5,6,7,8' });
+      }
+      const before = await atRest(page);
+      await page.evaluate(() => {
+        (window as unknown as { __tablePasses: Pass[] }).__tablePasses.length = 0;
+      });
+      await change(page, next);
+      const after = await atRest(page);
+      expect(after, `${label}: the table changed`).not.toEqual(before);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __tablePasses: Pass[] }).__tablePasses.length
+        ),
+        `${label}: a pass ran`
+      ).toBeGreaterThan(0);
+      // Asking again from outside moves nothing: the last pass was the whole job.
+      await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+      expect(await atRest(page), `${label}: nothing was left unplaced`).toEqual(after);
+    });
 }

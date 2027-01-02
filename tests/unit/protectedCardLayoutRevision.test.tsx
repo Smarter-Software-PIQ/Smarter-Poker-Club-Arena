@@ -131,9 +131,9 @@ it('a table behind another tab reads nothing, and is placed when it is shown', (
   expect(read).not.toHaveBeenCalled();
   expect(layout.prepare).toHaveBeenCalledTimes(1);
   view.container.style.display = '';
-  // Showing it gives it a size again, and that asks for the pass it is owed.
+  // Showing it gives it a size again. The browser reports that before it paints,
+  // so the pass it is owed runs there and then, never a frame later.
   act(() => resized());
-  act(() => frames.shift()!(0));
   expect(layout.prepare).toHaveBeenCalledTimes(2);
   read.mockRestore();
 });

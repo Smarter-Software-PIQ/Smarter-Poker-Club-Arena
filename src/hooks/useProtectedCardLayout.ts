@@ -139,6 +139,8 @@ export function useProtectedCardLayout(
     /** The next pass was asked for by something the table's picture cannot show. */
     let mustPlace = false;
     const fixedPoint = createFixedPoint();
+    /** Something asked for a pass while this table was behind another tab. */
+    let owed = false;
     const observedCardAnimations = new WeakSet<Animation>();
     const tournamentSideCaptions = new Set<HTMLElement>();
     const clearTournamentSideCaptions = () => {
@@ -3583,24 +3585,49 @@ export function useProtectedCardLayout(
     // (layoutPassBudget.ts); outside events clear the hold at once.
     const budget = createLayoutPassBudget();
     let heldTimer: ReturnType<typeof setTimeout> | null = null;
+    const runPass = () => {
+      // A table behind another tab reads nothing at all. It is owed a pass, and
+      // pays it in the frame that shows it again (the ResizeObserver below).
+      if (isHiddenByDisplayNone()) {
+        owed = true;
+        return;
+      }
+      if (owed) fixedPoint.learn(null, '');
+      owed = false;
+      const before = tablePicture(page);
+      // A pass from this very picture already ran and changed nothing.
+      if (!mustPlace && fixedPoint.known(before)) return;
+      mustPlace = false;
+      budget.ran(performance.now());
+      place();
+      budget.finished(performance.now());
+      // A pass that stopped early (art, a slot or a landing card still
+      // missing) proves nothing.
+      fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
+    };
+    /** Runs `pass` with every finite animation on the table at its end, then puts
+     *  each back where it was, all before the browser paints: nothing skips and
+     *  nothing stops. Showing a tab starts its cards' entrances again, and a pass
+     *  that waits for them left every bet beside its place for a second. */
+    const asLanded = (pass: () => void) => {
+      const moving = (scaler.getAnimations?.({ subtree: true }) ?? []).flatMap((animation) => {
+        const end = animation.effect?.getComputedTiming().endTime;
+        return animation.playState === 'running' && typeof end === 'number' && Number.isFinite(end)
+          ? [{ animation, end, at: animation.currentTime }]
+          : [];
+      });
+      for (const { animation, end } of moving) animation.currentTime = end;
+      try {
+        pass();
+      } finally {
+        for (const { animation, at } of moving) animation.currentTime = at ?? 0;
+      }
+    };
     const runFrame = () => {
       if (frame !== null) return;
       frame = requestAnimationFrame(() => {
         frame = null;
-        // A table behind another tab reads nothing at all: what asked for this
-        // pass is kept (mustPlace), and showing the table asks again, because
-        // its size goes from nothing to something.
-        if (isHiddenByDisplayNone()) return;
-        const before = tablePicture(page);
-        // A pass from this very picture already ran and changed nothing.
-        if (!mustPlace && fixedPoint.known(before)) return;
-        mustPlace = false;
-        budget.ran(performance.now());
-        place();
-        budget.finished(performance.now());
-        // A pass that stopped early (art, a slot or a landing card still
-        // missing) proves nothing.
-        fixedPoint.learn(ranToItsEnd ? before : null, tablePicture(page));
+        runPass();
       });
     };
     const runLater = (wait: number) => {
@@ -3658,6 +3685,7 @@ export function useProtectedCardLayout(
     const scheduleExternal = () => request(true);
     // prepare() can synchronously request another pass when retained portrait
     // metadata changes the ring. Initialize the scheduler before the first pass.
+    owed = isHiddenByDisplayNone();
     place();
     // Revision commits share the observer frame instead of synchronously
     // repeating the expensive initial allocation during the same commit.
@@ -3673,6 +3701,10 @@ export function useProtectedCardLayout(
       if (!isDecorativeAnimation(event)) schedule();
     };
     const observer = new ResizeObserver((entries) => {
+      // Shown again with a pass owed: this callback runs before the frame is
+      // painted and a requested one after it, so place the table here. The
+      // first frame the player sees is the finished table.
+      if (owed) asLanded(runPass);
       if (
         page.hasAttribute('data-boards') &&
         entries.some(({ target }) =>
@@ -3702,7 +3734,11 @@ export function useProtectedCardLayout(
     // SeatSlot reveals on its own animation clock, after the parent's commit.
     // React's child insertion/class change is the layout event to consume.
     const mutations = new MutationObserver((records) => {
-      if (isHiddenByDisplayNone()) return;
+      // Nothing to measure behind another tab; runPass keeps what is owed.
+      if (isHiddenByDisplayNone()) {
+        runPass();
+        return;
+      }
       // React can remove the chips a frame before the scheduled layout.
       // Compensate only the changed row before the browser paints it.
       for (const { target, type } of records) {
