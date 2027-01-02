@@ -9,7 +9,8 @@
 // stage moves from the certificate's own clubs to every club
 // (smarter_private.club_horse_stage, migration 20270101202711).
 //
-// The player only ever checks or folds, so a run costs a few blinds.
+// The player checks when it owes nothing, calls one big blind at most and folds
+// to more, so no run of cards can empty its chair before the hands are dealt.
 import { randomUUID } from 'node:crypto';
 
 export const HORSE_LIMITS = Object.freeze({ horses: 2, chips: 30 });
@@ -26,6 +27,33 @@ const cents = (value) => {
     throw Error(`Unreadable amount ${value}`);
   return Math.round(n * 100);
 };
+
+/**
+ * The limit this run turns Horses on with: what the run needs, plus what Horses already lost this club in the last seven
+ * days. Those losses count against any limit (20270102062114), and this club is played many times a day, so without them
+ * the certificate would one day be stopped by its own earlier runs. Nought before that migration is installed.
+ */
+export function runLimit(state) {
+  return (cents(HORSE_LIMITS.chips) + cents(state?.lost_7_days ?? 0)) / 100;
+}
+
+/**
+ * What the player does with a hand: check, call up to one big blind, fold to more. Until 2027-01-02 it was given
+ * ['check', 'fold'], and the engine turns a check that owes chips into a call: on the night of January 2 it called a
+ * Horse's aces down with three-deuce, lost its five chips in the first hand, and the run waited for hands nobody was left
+ * to play. A hand it cannot read is folded.
+ */
+export function smallCaller(bb) {
+  return (state, userId) => {
+    const me = state?.players?.find((player) => player.user_id === userId);
+    const owes = me ? cents(state.current_bet) - cents(me.bet ?? 0) : Infinity;
+    if (owes <= 0) return ['check'];
+    return owes <= cents(bb) ? ['call', 'fold'] : ['fold'];
+  };
+}
+
+/** The most that player can lose in one hand against one other: two big blinds before the flop and one on each street. */
+export const WORST_HAND_BB = 5;
 
 /** Null, or why the case was not tried: the doors are not installed, or this club is not offered them. */
 export function horsesRefusal(answer) {
@@ -105,12 +133,13 @@ export async function runHorsesCase({
     worstRisk = Math.max(worstRisk, cents(body.at_risk));
     return body;
   };
+  let limit = HORSE_LIMITS.chips;
   const set = (enabled) =>
     rpc(owner.token, 'fn_club_horses_set', {
       p_club_id: clubId,
       p_enabled: enabled,
       p_max_horses: HORSE_LIMITS.horses,
-      p_max_chips: HORSE_LIMITS.chips,
+      p_max_chips: limit,
     });
   const wallet = async () =>
     (await one(`club_members?club_id=eq.${clubId}&user_id=eq.${alone.userId}&select=chip_balance`))
@@ -133,6 +162,7 @@ export async function runHorsesCase({
     let game = null;
     let dealt = false;
     const first = await state();
+    limit = runLimit(first);
     const walletBefore = await wallet();
     // Whatever happens below, Horses end off, the player ends out of the chair and the game ends closed.
     const putAway = async () => {
@@ -194,7 +224,7 @@ export async function runHorsesCase({
         'horses: the owner turned them on with a small limit',
         on.body?.success === true &&
           on.body.enabled === true &&
-          cents(on.body.max_chips) === cents(HORSE_LIMITS.chips),
+          cents(on.body.max_chips) === cents(limit),
         on.body
       );
       if (on.body?.enabled !== true) return;
@@ -214,7 +244,13 @@ export async function runHorsesCase({
         seat.status < 300 ? null : seat.body
       );
       if (seat.status >= 300) return;
-      game = play({ tableId, players: [alone], engine, patch, actions: ['check', 'fold'] });
+      game = play({
+        tableId,
+        players: [alone],
+        engine,
+        patch,
+        actions: smallCaller(HORSE_GAME.bb),
+      });
 
       const came = await until(
         'a Horse to join',
@@ -309,11 +345,12 @@ export async function runHorsesCase({
         ...(await read(`category=eq.club_bank_claim&from_entity_id=in.(${ids.join(',')})`)),
       ].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     }
-    const limit = cents(HORSE_LIMITS.chips);
+    // Two promises: this run never had more out than it asked for, and what counts never passed the limit as set.
+    const needed = cents(HORSE_LIMITS.chips);
     step(
       'horses: the limit was never passed',
-      dealt && legs.length > 0 && worstLent(legs) <= limit && worstRisk <= limit,
-      { limit, worstLent: worstLent(legs), worstRisk, legs: legs.length }
+      dealt && legs.length > 0 && worstLent(legs) <= needed && worstRisk <= cents(limit),
+      { needed, limit: cents(limit), worstLent: worstLent(legs), worstRisk, legs: legs.length }
     );
   });
   return null;

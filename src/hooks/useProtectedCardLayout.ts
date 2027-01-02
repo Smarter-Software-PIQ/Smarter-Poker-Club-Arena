@@ -1851,7 +1851,8 @@ export function useProtectedCardLayout(
             };
             const pucks = some(puck, puck);
             lanes = [];
-            for (const chips of some(1.15 * puck + 38 * scale, 1.13 * puck))
+            // A tower with its total under it.
+            for (const chips of some(58 * scale, 0.75 * puck + 19 * scale))
               for (const marker of pucks)
                 if (!wagerBoxesOverlap(chips, marker)) lanes.push([chips, marker]);
             return lanes;

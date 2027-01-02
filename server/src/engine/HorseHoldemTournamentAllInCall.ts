@@ -92,6 +92,7 @@ import {
   scoreHoldemPlus2Ids,
   type HoldemBoardBits,
 } from './HorseEval.js';
+import { HOLDEM_PREFLOP_CLASS_EQUITY_U16_BASE64 } from './HorseHoldemPreflopClassEquity.data.js';
 import { NASH_PUSH_FOLD_V2 } from './HorseNashPushFoldV2.data.js';
 import {
   nashV2CallProbabilities,
@@ -231,6 +232,9 @@ const lerp = (x: number, x0: number, x1: number, y0: number, y1: number): number
   x <= x0 ? y0 : x >= x1 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
 
 export function rejamWidth(depthBB: number): number {
+  if (isoFrameActive && Number.isFinite(depthBB) && depthBB > 0) {
+    isoCtx.pendingBehindDepthBB = depthBB;
+  }
   return lerp(depthBB, 8, 25, REJAM_WIDTH_SHORT, REJAM_WIDTH_DEEP);
 }
 export function overThreeBetJamWidth(depthBB: number): number {
@@ -262,6 +266,9 @@ export function holdemFirstCallerRange(
   depthBB: number,
   anteBB: number
 ): HoldemClassRange {
+  if (isoFrameActive && Number.isFinite(depthBB) && depthBB > 0) {
+    isoCtx.pendingBehindDepthBB = depthBB;
+  }
   const out = new Float64Array(169);
   const depth = clampDepth(depthBB);
   for (let i = 0; i < 169; i++)
@@ -287,6 +294,9 @@ export function holdemFirstCallerRangeKept(
   depthBB: number,
   anteBB: number
 ): HoldemClassRange {
+  if (isoFrameActive && Number.isFinite(depthBB) && depthBB > 0) {
+    isoCtx.pendingBehindDepthBB = depthBB;
+  }
   const probs = nashV2CallProbabilities({
     jammerBehind: Math.max(1, jammerBehind),
     callerKind,
@@ -299,6 +309,14 @@ export function holdemFirstCallerRangeKept(
 
 /** The strongest `share` of a range's own combos, in STRENGTH_ORDER. */
 export function holdemTopOfRange(range: HoldemClassRange, share: number): HoldemClassRange {
+  if (
+    isoFrameActive &&
+    isoCtx.pendingBehindDepthBB !== null &&
+    Math.abs(share - OVERCALL_SHARE) < 1e-9
+  ) {
+    isoCtx.overcallBehindDepthsBB.push(isoCtx.pendingBehindDepthBB);
+    isoCtx.pendingBehindDepthBB = null;
+  }
   const out = new Float64Array(169);
   let left = holdemRangeWidth(range) * TOTAL_COMBOS * Math.max(0, Math.min(1, share));
   for (const i of STRENGTH_ORDER) {
@@ -310,6 +328,128 @@ export function holdemTopOfRange(range: HoldemClassRange, share: number): Holdem
     left -= take;
   }
   return out;
+}
+
+// ── Precomputed 169 x 169 class equity table & multiway isolation-hazard frame ──
+const PREFLOP_CLASS_EQ_U16: Uint16Array = (() => {
+  const bytes = Buffer.from(HOLDEM_PREFLOP_CLASS_EQUITY_U16_BASE64, 'base64');
+  const out = new Uint16Array(169 * 169);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = bytes[2 * i] | (bytes[2 * i + 1] << 8);
+  }
+  return out;
+})();
+
+export function holdemClassVsClassEquity(heroClassIdx: number, villainClassIdx: number): number {
+  return PREFLOP_CLASS_EQ_U16[heroClassIdx * 169 + villainClassIdx] / 65535;
+}
+
+/** Canonical ~top-9% isolation re-jam range (`88+, ATs+, AQo+, KQs` in STRENGTH_ORDER). */
+const ISO_JAM_TOP_9_RANGE: HoldemClassRange = holdemTopRange(0.09);
+
+const CLASS_EQ_VS_ISO_JAM_RANGE: Float64Array = (() => {
+  const out = new Float64Array(169);
+  for (let h = 0; h < 169; h++) {
+    let num = 0;
+    let den = 0;
+    for (let v = 0; v < 169; v++) {
+      const w = ISO_JAM_TOP_9_RANGE[v] * holdemClassComboCount(HOLDEM_CLASSES[v]);
+      if (!(w > 0)) continue;
+      num += w * holdemClassVsClassEquity(h, v);
+      den += w;
+    }
+    out[h] = den > 0 ? num / den : 0.35;
+  }
+  return out;
+})();
+
+export function holdemClassEquityVsIsoJamRange(heroClassIdx: number): number {
+  if (!Number.isInteger(heroClassIdx) || heroClassIdx < 0 || heroClassIdx >= 169) return 0.35;
+  return CLASS_EQ_VS_ISO_JAM_RANGE[heroClassIdx];
+}
+
+interface AllInCallIsoEvalContext {
+  bigBlind: number;
+  currentBetChips: number;
+  pendingBehindDepthBB: number | null;
+  overcallBehindDepthsBB: number[];
+  heroTotalChips: number | null;
+  heroClassIdx: number | null;
+  wakeUncappedBehind: number | null;
+  wakeHeroAllInByCall: boolean | null;
+  jammerEquityRatio: number;
+  loneLowerRecorded: number | null;
+  perSeatIsoRates: readonly number[] | null;
+}
+
+const freshIsoCtx = (): AllInCallIsoEvalContext => ({
+  bigBlind: 1,
+  currentBetChips: 0,
+  pendingBehindDepthBB: null,
+  overcallBehindDepthsBB: [],
+  heroTotalChips: null,
+  heroClassIdx: null,
+  wakeUncappedBehind: null,
+  wakeHeroAllInByCall: null,
+  jammerEquityRatio: 1,
+  loneLowerRecorded: null,
+  perSeatIsoRates: null,
+});
+
+let isoFrameActive = false;
+let isoCtx: AllInCallIsoEvalContext = freshIsoCtx();
+
+export function setHoldemAllInCallIsoFrame(active: boolean): boolean {
+  const prev = isoFrameActive;
+  isoFrameActive = active;
+  isoCtx = freshIsoCtx();
+  return prev;
+}
+
+export function isHoldemAllInCallIsoFrameActive(): boolean {
+  return isoFrameActive;
+}
+
+export function noteAllInCallExactHeadContext(input: {
+  readonly heroTotalChips?: number;
+  readonly jammerEquityRatio?: number;
+  readonly loneLower?: number | null;
+}): void {
+  if (!isoFrameActive) return;
+  if (typeof input.heroTotalChips === 'number' && Number.isFinite(input.heroTotalChips)) {
+    isoCtx.heroTotalChips = input.heroTotalChips;
+  }
+  if (
+    typeof input.jammerEquityRatio === 'number' &&
+    Number.isFinite(input.jammerEquityRatio) &&
+    input.jammerEquityRatio > 0
+  ) {
+    isoCtx.jammerEquityRatio = input.jammerEquityRatio;
+  }
+  if (input.loneLower !== undefined) {
+    isoCtx.loneLowerRecorded = input.loneLower;
+  }
+}
+
+export function noteAllInCallHeroClass(heroClassIdx: number): void {
+  if (!isoFrameActive) return;
+  if (Number.isInteger(heroClassIdx) && heroClassIdx >= 0 && heroClassIdx < 169) {
+    isoCtx.heroClassIdx = heroClassIdx;
+  }
+}
+
+export function noteAllInCallWakeContext(input: {
+  readonly uncappedBehindCount: number;
+  readonly heroAllInByCall: boolean;
+}): void {
+  if (!isoFrameActive) return;
+  isoCtx.wakeUncappedBehind = Math.max(0, Math.floor(input.uncappedBehindCount));
+  isoCtx.wakeHeroAllInByCall = input.heroAllInByCall;
+}
+
+export function noteAllInCallPerSeatIsoRates(rates: readonly number[] | null): void {
+  if (!isoFrameActive) return;
+  isoCtx.perSeatIsoRates = rates && rates.length > 0 ? rates.slice() : null;
 }
 
 const cardId = (c: Card): number => {
@@ -423,6 +563,13 @@ export function holdemRangeEquity(
   iterations: number
 ): number | null {
   if (hero.length !== 2 || ranges.length === 0 || board.length > 5) return null;
+  if (isoFrameActive && board.length === 0) {
+    const cls = holdemClassOf(hero[0], hero[1]);
+    if (cls) {
+      const idx = HOLDEM_CLASSES.indexOf(cls);
+      if (idx >= 0) isoCtx.heroClassIdx = idx;
+    }
+  }
   const deadFlags = new Uint8Array(52);
   const deadList = new Uint8Array(7);
   let deadCount = 0;
@@ -670,28 +817,140 @@ export function priceAllInCall(args: {
   if (!(call > 0) || !Number.isFinite(call) || scenarios.length === 0) return null;
   const first = scenarios[0];
   if (!(first.winnable > 0) || !Number.isFinite(first.winnable)) return null;
+
+  const isAlreadyRoleAdjusted =
+    isoCtx.loneLowerRecorded !== null && Math.abs(first.equity - isoCtx.loneLowerRecorded) < 1e-9;
+  const eqScale =
+    isoFrameActive && !isAlreadyRoleAdjusted && isoCtx.jammerEquityRatio < 0.999
+      ? isoCtx.jammerEquityRatio
+      : 1;
+
+  const bb = isoCtx.bigBlind > 0 ? isoCtx.bigBlind : 1;
+  const matchedStreetChips = Math.max(isoCtx.currentBetChips, call);
+  let isoBehindFromDepths = 0;
+  let uncappedFromDepths = 0;
+  if (isoFrameActive) {
+    for (const d of isoCtx.overcallBehindDepthsBB) {
+      if (d >= 8) {
+        uncappedFromDepths++;
+        if (d * bb > matchedStreetChips + 0.5 * bb) {
+          isoBehindFromDepths++;
+        }
+      }
+    }
+  }
+  const uncappedOvercallers =
+    isoFrameActive && scenarios.length >= 2
+      ? Math.max(uncappedFromDepths, isoCtx.wakeUncappedBehind ?? 0)
+      : 0;
+  const heroCommittedByCall =
+    isoCtx.wakeHeroAllInByCall === true ||
+    (isoCtx.heroTotalChips !== null &&
+      isoCtx.heroTotalChips > 0 &&
+      matchedStreetChips > 0.505 * isoCtx.heroTotalChips);
+
+  const multiwayBountyDivisor =
+    !heroCommittedByCall &&
+    (uncappedOvercallers >= 3 || (uncappedOvercallers >= 1 && matchedStreetChips > 8.5 * bb))
+      ? 1 + 0.5 * Math.min(3, uncappedOvercallers)
+      : 1;
+
   let ev = 0;
   let mass = 0;
-  for (const s of scenarios) {
+  for (let idx = 0; idx < scenarios.length; idx++) {
+    const s = scenarios[idx];
     if (!(s.probability > 0)) continue;
-    const eq = Math.max(0, Math.min(1, s.equity));
-    const bounty =
+    const eq = Math.max(0, Math.min(1, s.equity * eqScale));
+    const rawBounty =
       typeof s.bountyChipValue === 'number' &&
       Number.isFinite(s.bountyChipValue) &&
       s.bountyChipValue > 0
         ? s.bountyChipValue
         : 0;
+    const bounty =
+      idx >= 1 && multiwayBountyDivisor > 1 ? rawBounty / multiwayBountyDivisor : rawBounty;
     ev += s.probability * (eq * (s.winnable + bounty) - bf * (1 - eq) * call);
     mass += s.probability;
   }
   if (!(mass > 0)) return null;
   ev /= mass;
+
   const firstBounty =
     typeof first.bountyChipValue === 'number' &&
     Number.isFinite(first.bountyChipValue) &&
     first.bountyChipValue > 0
       ? first.bountyChipValue
       : 0;
+
+  // Multi-player isolation re-shove hazard when Hero makes a non-closing cold-call (`heroStackAfterCall > 0`)
+  // with `>= 1` uncapped stack(s) behind able to isolate over Hero's flat-call (including 14-21bb early-position
+  // jams where individual flat-overcall share is < OVERCALL_MIN_PROBABILITY so `scenarios.length === 1`, while
+  // `overcallBehindDepthsBB` / `wakeUncappedBehind` recorded the live uncapped players behind Hero):
+  if (isoFrameActive) {
+    const extraUncappedFromWake =
+      isoCtx.wakeUncappedBehind !== null && isoCtx.wakeUncappedBehind > uncappedFromDepths
+        ? matchedStreetChips <= 8 * bb
+          ? isoCtx.wakeUncappedBehind - uncappedFromDepths
+          : 0
+        : 0;
+    const isoCapableBehind =
+      isoCtx.overcallBehindDepthsBB.length > 0
+        ? isoBehindFromDepths + extraUncappedFromWake
+        : (isoCtx.wakeUncappedBehind ?? 0);
+    const heroStackAfterCall =
+      isoCtx.wakeHeroAllInByCall === true
+        ? 0
+        : isoCtx.heroTotalChips !== null
+          ? Math.max(0, isoCtx.heroTotalChips - matchedStreetChips)
+          : isoCtx.wakeHeroAllInByCall === false
+            ? Math.max(bb, call * 0.5)
+            : 0;
+
+    if (!heroCommittedByCall && isoCapableBehind >= 1 && heroStackAfterCall > 0.25 * bb) {
+      // On <= 8.5bb short jams with only 1-2 blinds behind where `scenarios[1]` already priced flat overcalls,
+      // avoid double-counting the blinds' wake-up share (`0` extra charge); with 3+ uncapped players behind,
+      // > 8.5bb jams, or unmodeled overcalls, price the full `0.065` per-seat isolation re-shove rate:
+      const overcallAlreadyPriced = scenarios.length >= 2 && 1 - first.probability >= 0.06;
+      const defaultPerSeatIso =
+        isoCapableBehind <= 2 && matchedStreetChips <= 8.5 * bb && overcallAlreadyPriced
+          ? 0
+          : 0.065;
+      let noIsoProb = 1;
+      for (let k = 0; k < isoCapableBehind; k++) {
+        const seatRate =
+          isoCtx.perSeatIsoRates && k < isoCtx.perSeatIsoRates.length
+            ? Math.max(0.02, Math.min(0.22, isoCtx.perSeatIsoRates[k]))
+            : defaultPerSeatIso;
+        noIsoProb *= 1 - seatRate;
+      }
+      const pIso = Math.max(0, Math.min(0.85, 1 - noIsoProb));
+      if (pIso > 0) {
+        const eqVsIso =
+          isoCtx.heroClassIdx !== null
+            ? CLASS_EQ_VS_ISO_JAM_RANGE[isoCtx.heroClassIdx]
+            : Math.max(0, Math.min(1, first.equity * 0.72));
+        // Facing a covering isolation re-jam, the isolator matches `matchedStreetChips` into the main pot
+        // and shoves `heroStackAfterCall` into the side pot; also require a 3-way main-pot equity discount
+        // when calling off:
+        const isoPotOdds =
+          heroStackAfterCall /
+          Math.max(
+            1e-6,
+            first.winnable + firstBounty + matchedStreetChips + 2 * heroStackAfterCall
+          );
+        const reqEqIso = Math.min(0.95, (isoPotOdds * bf) / (1 + isoPotOdds * (bf - 1)) + 0.045);
+        if (eqVsIso < reqEqIso) {
+          ev = (1 - pIso) * ev - pIso * bf * call;
+        } else {
+          const isoCallEv =
+            eqVsIso * (first.winnable + firstBounty + matchedStreetChips + heroStackAfterCall) -
+            bf * (1 - eqVsIso) * (call + heroStackAfterCall);
+          ev = (1 - pIso) * ev + pIso * Math.max(-bf * call, Math.min(ev, isoCallEv));
+        }
+      }
+    }
+  }
+
   const effectiveWinnable = first.winnable + firstBounty;
   const scale = effectiveWinnable + bf * call;
   const margin = ev / scale;
@@ -758,6 +1017,13 @@ export function preflopRoles(
         raises === 0 ? { kind: 'limper' } : { kind: 'caller', ofJam: lastRaiseWasJam }
       );
     }
+  }
+  if (isoFrameActive) {
+    const preservedPerSeatRates = isoCtx.perSeatIsoRates;
+    isoCtx = freshIsoCtx();
+    isoCtx.bigBlind = Number.isFinite(bigBlind) && bigBlind > 0 ? bigBlind : 1;
+    isoCtx.currentBetChips = Number.isFinite(level) && level > 0 ? level : isoCtx.bigBlind;
+    isoCtx.perSeatIsoRates = preservedPerSeatRates;
   }
   return roles;
 }

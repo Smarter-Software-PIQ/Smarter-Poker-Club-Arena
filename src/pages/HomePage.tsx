@@ -79,6 +79,7 @@ import PendingInviteForward from '../components/home/PendingInviteForward';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   buildRainoutRescueClubDefaults,
+  buildWorldHubRescueReturnUrl,
   parseRainoutRescueParams,
   stripRainoutRescueParams,
   type CreatedRescueClubReceipt,
@@ -332,7 +333,7 @@ function HomePageInner() {
     [searchParams]
   );
   const isWaitlistPlayerWarmupOnly =
-    waitlistWarmupContext.active &&
+    (waitlistWarmupContext.active || searchParams.has('return_clock')) &&
     !rescueContext.autoOpenModal &&
     searchParams.get('rescue') == null &&
     searchParams.get('rainout') == null &&
@@ -357,6 +358,14 @@ function HomePageInner() {
     createdRescueReceipt !== null;
   const effectiveArrivalMode = createdRescueReceipt?.mode ?? rescueContext.mode;
   const isWarmupArrival = effectiveArrivalMode === 'warmup';
+  const rescueBroadcastUrl =
+    createdRescueReceipt &&
+    (createdRescueReceipt.broadcastUrl ??
+      buildWorldHubRescueReturnUrl(
+        createdRescueReceipt.tableCode,
+        createdRescueReceipt.inviteUrl,
+        createdRescueReceipt.mode ?? rescueContext.mode
+      ));
 
   const handleDismissRainoutRescue = useCallback(() => {
     haptic.light();
@@ -1686,9 +1695,9 @@ function HomePageInner() {
             <div className={styles.rainoutRescueActions}>
               {createdRescueReceipt && !showCreateClubModal ? (
                 <>
-                  {createdRescueReceipt.broadcastUrl && createdRescueReceipt.tableCode && (
+                  {rescueBroadcastUrl && createdRescueReceipt.tableCode && (
                     <a
-                      href={createdRescueReceipt.broadcastUrl}
+                      href={rescueBroadcastUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className={styles.rainoutRescuePrimaryBtn}
@@ -1700,7 +1709,7 @@ function HomePageInner() {
                   <button
                     type="button"
                     className={
-                      createdRescueReceipt.broadcastUrl
+                      rescueBroadcastUrl
                         ? styles.rainoutRescueSecondaryBtn
                         : styles.rainoutRescuePrimaryBtn
                     }

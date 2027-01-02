@@ -122,6 +122,10 @@ import ClubOpeningWizard from '../components/club/ClubOpeningWizard';
 import ClubNamePrompt from '../components/club/ClubNamePrompt';
 import ClubFirstSteps from '../components/club/ClubFirstSteps';
 import { useClubFirstSteps } from '../hooks/useClubFirstSteps';
+import { useClubFirstPlayers } from '../hooks/useClubFirstPlayers';
+import { useOneTapClubInvite } from '../hooks/useOneTapClubInvite';
+import ClubHorsesNews from '../components/club/ClubHorsesNews';
+import { useClubHorsesNews } from '../hooks/useClubHorsesNews';
 import { isGeneratedClubName } from '../utils/clubName';
 import ClubWelcomePackage from '../components/club/ClubWelcomePackage';
 import { clubOpeningSetupService } from '../services/ClubOpeningSetupService';
@@ -1431,7 +1435,39 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       : null,
     `${currentUserId}:${isVisible}:${club?.member_count}:${Boolean(playersPlaying)}`
   );
+  /* A club outside every union may have Horses. Its owner is told once; the
+     server says whether this club and this person may. */
+  const horsesNews = useClubHorsesNews(
+    club &&
+      club.is_union !== true &&
+      !isAutomaticArena &&
+      !clubNeedsName &&
+      (isOwner || userRole === 'co_owner')
+      ? club.id
+      : null,
+    currentUserId || '',
+    String(isVisible)
+  );
   const toast = useToast();
+  const stepsLeft =
+    firstSteps && !(firstSteps.invited && firstSteps.chipsSent && firstSteps.gamePlayed);
+  const firstPlayers = useClubFirstPlayers(
+    stepsLeft && club ? club.id : null,
+    `${currentUserId}:${isVisible}:${club?.member_count}:${Boolean(playersPlaying)}`
+  );
+  const openShareSheet = useCallback(() => setShowShareSheet(true), []);
+  const sayShared = useCallback(
+    (line: string, outcome: 'done' | 'nothing') =>
+      outcome === 'done' ? toast.success(line) : toast.info(line),
+    [toast]
+  );
+  const inviteInOneTap = useOneTapClubInvite({
+    clubId: firstSteps && !firstSteps.invited && club ? club.id : null,
+    clubName: club?.name ?? '',
+    inviterAlias: playerDisplayName(currentUser, 'arena'),
+    openSheet: openShareSheet,
+    say: sayShared,
+  });
   useEffect(() => {
     if (!club?.id || !currentUserId || club.owner_id !== currentUserId) {
       setWelcomePackageState(null);
@@ -6594,10 +6630,20 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           )}
           <ClubFirstSteps
             steps={firstSteps}
-            onInvite={() => setShowShareSheet(true)}
+            players={firstPlayers}
+            onInvite={() => void inviteInOneTap()}
             onSendChips={() => navigate(`/clubs/${clubId}/cashier`)}
             onStartGame={startFirstGame}
           />
+          {horsesNews.show && (
+            <ClubHorsesNews
+              onOpen={() => {
+                horsesNews.told();
+                navigate(`/clubs/${clubId}/settings#settings-horses`);
+              }}
+              onNotNow={horsesNews.told}
+            />
+          )}
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
             Dan 2026-08-25 asked for the search-by-name field to be removed

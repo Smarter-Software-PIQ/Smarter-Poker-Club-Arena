@@ -975,7 +975,7 @@ test('a phone table strip puts the scene above the game name, and desktop keeps 
           <span class="member-avatar"></span>
           <span class="member-main"><span class="member-subline">
             <button class="member-seated member-seated--table" data-table-scene="mtt">
-              <strong class="player-game">5 Chip Bounty (NLH) - Table 2 \u00b7 125/250</strong>
+              <strong class="player-game">5 Chip Bounty<span class="player-term">Buy-In: 5</span><span class="player-term">Level 8</span></strong>
               <b class="player-field">${['Stack', 'Avg Stack', 'Players Left', 'Players Paid'].map(figure).join('')}</b>
             </button>
           </span></span>

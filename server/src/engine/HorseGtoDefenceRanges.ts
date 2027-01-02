@@ -66,6 +66,7 @@ import {
   v85DepthWeight,
 } from './HorseGtoOpeningRanges.js';
 import { holdemPreflopScore } from './HorseEval.js';
+import { isW4cLifetimeHudActive } from './HorseSmallProbeValueRaise.js';
 
 export type DefenderGroup = 'bb' | 'sb' | 'ip';
 
@@ -421,14 +422,22 @@ export function defenceTargets(spot: DefenceSpot): { cont: number; value: number
 }
 
 function baseDefenceTargets(spot: DefenceSpot): { cont: number; value: number; bluff: number } {
+  const w10 = isW4cLifetimeHudActive();
   const key = spot.ante ? 'ante' : 'cash';
   const k = clampIndex(spot.openerBehind);
   let w: Width;
   if (spot.defender === 'ip') {
     const base = DEFEND_TARGET_IP[key][Math.max(3, k)];
     const extra = Math.max(0, spot.defenderBehind - 2);
-    const threeBet = Math.max(2, base.threeBet - 0.4 * extra);
-    w = { cont: Math.max(threeBet + 1.5, base.cont - 2 * extra), threeBet };
+    const threeBet = w10
+      ? Math.max(spot.ante ? 4.2 : 3.5, base.threeBet - 0.3 * extra)
+      : Math.max(2, base.threeBet - 0.4 * extra);
+    w = {
+      cont: w10
+        ? Math.max(spot.ante ? 7.5 : 6.5, threeBet + 2.5, base.cont - 1.1 * extra)
+        : Math.max(threeBet + 1.5, base.cont - 2 * extra),
+      threeBet,
+    };
   } else {
     const table = DEFEND_TARGET[key][spot.defender];
     w = table[spot.defender === 'sb' ? Math.max(2, k) : k];
@@ -444,6 +453,15 @@ function baseDefenceTargets(spot: DefenceSpot): { cont: number; value: number; b
   const contF = Math.max(0.8, Math.min(1.2, Math.pow(ratio, contExp)));
   const tbF = Math.max(0.85, Math.min(1.1, Math.pow(ratio, 0.15)));
   const callers = Math.max(0, Math.min(V85_MULTIWAY.maxCallers, Math.floor(spot.callers ?? 0)));
+  const anteTourneyDeepValueBoost =
+    w10 &&
+    spot.ante &&
+    spot.cashAction !== true &&
+    (spot.depthBB === undefined || spot.depthBB >= 28)
+      ? k >= 6
+        ? 2.2
+        : 3.0
+      : 0;
   if (callers > 0) {
     const squeezeF = V85_MULTIWAY.squeezeWidth[Math.min(callers, 2) - 1];
     const threeBet = w.threeBet * tbF * squeezeF;
@@ -455,9 +473,12 @@ function baseDefenceTargets(spot: DefenceSpot): { cont: number; value: number; b
       0.9,
       valueFrac + (actionProfile ? 0.15 * (1 - vw) : 0) + V85_MULTIWAY.squeezeValueShift
     );
-    const value = threeBet * shifted;
+    const value = threeBet * shifted + anteTourneyDeepValueBoost * 0.75;
     const solverBluff = threeBet * (1 - valueFrac);
-    const bluff = Math.min(threeBet - value, solverBluff * V72_BLUFF_TRIM);
+    const bluff = Math.min(
+      Math.max(0, threeBet - threeBet * shifted),
+      solverBluff * V72_BLUFF_TRIM
+    );
     const trimmed = spot.defender === 'bb' ? 0 : Math.max(0, solverBluff - bluff);
     const multiF =
       1 +
@@ -475,13 +496,22 @@ function baseDefenceTargets(spot: DefenceSpot): { cont: number; value: number; b
   // component supplies action with stronger hands instead.
   const actionProfile = spot.dealt === 6 || spot.dealt === 9;
   const valueFrac = vf.late + (vf.early - vf.late) * vw;
-  const value = threeBet * (valueFrac + (actionProfile ? 0.15 * (1 - vw) : 0));
+  const baseValue = threeBet * (valueFrac + (actionProfile ? 0.15 * (1 - vw) : 0));
+  const value = baseValue + anteTourneyDeepValueBoost;
   const solverBluff = threeBet * (1 - valueFrac);
   const bluff = solverBluff * V72_BLUFF_TRIM;
   // The blinds' and in-position seats' trimmed bluffs fold rather than flat
   // (3-bet-or-fold hands); the big blind's call them, as the solver's do.
   const trimmed = spot.defender === 'bb' ? 0 : solverBluff - bluff;
-  const cont = Math.max(value + bluff + 1, w.cont * contF - trimmed);
+  if (w10 && !spot.ante && spot.defender === 'sb' && (spot.dealt ?? 6) >= 3) {
+    const sbValue = Math.max(value, k >= 6 ? 5.8 : k >= 4 ? 7.0 : 8.5);
+    return { cont: sbValue + bluff, value: sbValue, bluff };
+  }
+  const bbRakeShrink =
+    w10 && !spot.ante && spot.defender === 'bb' && (spot.dealt ?? 6) >= 3
+      ? Math.min(14, Math.max(0, (spot.openToBB - 2.3) * 6.5))
+      : 0;
+  const cont = Math.max(value + bluff + 1, w.cont * contF - trimmed - bbRakeShrink);
   return { cont, value, bluff };
 }
 
@@ -559,7 +589,27 @@ function v85DefenceTargets(spot: DefenceSpot): { cont: number; value: number; bl
     1 +
     callers *
       (spot.defender === 'bb' ? V85_MULTIWAY.bbContPerCaller : V85_MULTIWAY.otherContPerCaller);
-  const cont = Math.max(value + bluff + 1, Math.min(85, w.cont * contF * multiF) - trimmed);
+  const w10 = isW4cLifetimeHudActive();
+  if (
+    w10 &&
+    !spot.ante &&
+    !headsUp &&
+    spot.defender === 'sb' &&
+    callers === 0 &&
+    (spot.dealt ?? 6) >= 3
+  ) {
+    const sbValue = Math.max(value, k >= 6 ? 6.2 : k >= 4 ? 7.5 : 9.2);
+    const sbBluff = Math.max(0, bluff);
+    return { cont: sbValue + sbBluff, value: sbValue, bluff: sbBluff };
+  }
+  const bbRakeShrink =
+    w10 && !spot.ante && !headsUp && spot.defender === 'bb' && callers === 0
+      ? Math.min(18, 6 + Math.max(0, spot.openToBB - 2.2) * 6.5)
+      : 0;
+  const cont = Math.max(
+    value + bluff + 1,
+    Math.min(85, w.cont * contF * multiF) - trimmed - bbRakeShrink
+  );
   if (spot.trimColdCalls !== true || headsUp || spot.defender !== 'ip') {
     return { cont, value, bluff: Math.max(0, bluff) };
   }
@@ -628,18 +678,73 @@ function continueStrengthMap(
   return CONT_STRENGTH.get(`${defender}|${clampIndex(openerBehind)}`)!;
 }
 
+const EP_MP_BLOCKED_OFFSUIT_BLUFFS = new Set<string>([
+  'K9o',
+  'KTo',
+  'KJo',
+  'Q9o',
+  'QTo',
+  'QJo',
+  'J9o',
+  'JTo',
+  'A5o',
+  'A6o',
+  'A7o',
+  'A8o',
+  'A9o',
+  'ATo',
+]);
+
+function isDominatedOffsuitColdCallVsNineMaxEp(cls: string): boolean {
+  if (cls.length !== 3 || cls[2] !== 'o') return false;
+  return cls !== 'AKo' && cls !== 'AQo' && cls !== 'AJo' && cls !== 'KQo';
+}
+
+const RANK_VAL_DEF: Readonly<Record<string, number>> = {
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  T: 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+  A: 14,
+};
+
+function isRakedOopBlockedBluffVsSizedOpen(cls: string): boolean {
+  if (cls.length !== 3) return false;
+  const hi = RANK_VAL_DEF[cls[0]] ?? 0;
+  const lo = RANK_VAL_DEF[cls[1]] ?? 0;
+  if (cls[2] === 'o') return !(hi === 14 && lo >= 12); // block all offsuit < AQo
+  // Suited: block K2s-K6s, Q2s-Q6s, and low disconnected suited trash (84s, 73s, 95s, 62s)
+  if ((hi === 13 || hi === 12) && lo <= 6) return true;
+  if (hi <= 11 && hi - lo >= 3 && lo <= 5) return true;
+  if (hi <= 8 && hi - lo >= 2 && lo <= 4) return true;
+  return false;
+}
+
 /** Blended bluff weight for a class (0..1, before the budget scaling). */
 function bluffWeight(defender: DefenderGroup, openerBehind: number, cls: string): number {
+  const k = clampIndex(openerBehind);
+  if (isW4cLifetimeHudActive() && k >= 4 && EP_MP_BLOCKED_OFFSUIT_BLUFFS.has(cls)) {
+    return 0;
+  }
   const charts = DEFEND_BLUFF_CHARTS[defender];
-  const w = earlyWeight(clampIndex(openerBehind));
+  const w = earlyWeight(k);
   return (1 - w) * (charts.late[cls] ?? 0) + w * (charts.early[cls] ?? 0);
 }
 
 const BLUFF_MASS = new Map<string, number>();
 function bluffMass(defender: DefenderGroup, openerBehind: number, valueBar: number): number {
   const k = clampIndex(openerBehind);
+  const w10Flag = isW4cLifetimeHudActive() ? '1' : '0';
   // Value hands never bluff: the mass counts only classes under the value bar.
-  const key = `${defender}|${k}|${valueBar.toFixed(4)}`;
+  const key = `${defender}|${k}|${valueBar.toFixed(4)}|${w10Flag}`;
   const hit = BLUFF_MASS.get(key);
   if (hit !== undefined) return hit;
   let m = 0;
@@ -666,14 +771,39 @@ export interface GtoDefence {
 export function gtoDefence(c1: Card, c2: Card, spot: DefenceSpot): GtoDefence | null {
   const cls = holdemClass(c1, c2);
   if (!cls) return null;
+  const w10 = isW4cLifetimeHudActive();
   const t = defenceTargets(spot);
   const continueBar = scoreAtShare(t.cont / 100);
-  const valueBar = scoreAtShare(t.value / 100);
+  let valueBar = scoreAtShare(t.value / 100);
   const mass = bluffMass(spot.defender, spot.openerBehind, valueBar);
   const scale = mass > 0 ? ((t.bluff / 100) * 1326) / mass : 0;
-  const bluffProb = Math.min(1, bluffWeight(spot.defender, spot.openerBehind, cls) * scale);
-  const strength = continueStrengthMap(spot.defender, spot.openerBehind)[cls];
+  let bluffProb = Math.min(1, bluffWeight(spot.defender, spot.openerBehind, cls) * scale);
+  let strength = continueStrengthMap(spot.defender, spot.openerBehind)[cls];
   if (strength === undefined) return null;
+  if (w10 && !spot.ante && spot.defender !== 'ip' && spot.openToBB >= 3.5 - 1e-6) {
+    if (isRakedOopBlockedBluffVsSizedOpen(cls)) {
+      bluffProb = 0;
+    }
+    if (isDominatedOffsuitColdCallVsNineMaxEp(cls)) {
+      valueBar = Math.max(valueBar, Math.min(0.96, legacyScore(cls) + 0.08));
+    }
+  }
+  if (w10 && spot.openerBehind >= 3 && isDominatedOffsuitColdCallVsNineMaxEp(cls)) {
+    valueBar = Math.max(valueBar, Math.min(0.96, legacyScore(cls) + 0.08));
+  }
+  if (w10 && spot.openerBehind >= 6) {
+    if (cls.length === 3 && cls[2] === 'o' && cls !== 'AKo' && cls !== 'AQo') {
+      valueBar = Math.max(valueBar, Math.min(0.96, legacyScore(cls) + 0.08));
+      bluffProb = 0;
+    }
+    if (
+      spot.defender !== 'bb' &&
+      (spot.callers ?? 0) === 0 &&
+      isDominatedOffsuitColdCallVsNineMaxEp(cls)
+    ) {
+      strength = Math.min(strength, Math.max(0, continueBar - 0.14));
+    }
+  }
   return { continueStrength: strength, continueBar, valueBar, bluffProb };
 }
 
@@ -788,10 +918,11 @@ export function v87WidenDefence(
     // BTN (defenderBehind <= 2) so 9-max cash action stays in Dan's 25-30% VPIP
     // band, while removing V87's double-stacked multiway perCaller widening
     // everywhere and V87's flatting bloat for non-BTN IP seats (CO..UTG+1).
+    const w10RakedCash = isW4cLifetimeHudActive() && ls > 0;
     const keepHuBase =
       callers === 0 &&
-      (spot.defender === 'bb' ||
-        spot.defender === 'sb' ||
+      ((spot.defender === 'bb' && !w10RakedCash) ||
+        (spot.defender === 'sb' && !w10RakedCash) ||
         (spot.defender === 'ip' && spot.defenderBehind !== undefined && spot.defenderBehind <= 2));
     const huAdd = keepHuBase
       ? (c.contBase[spot.defender] + c.contLowStakes[spot.defender] * ls) * w + (newValue - value)
@@ -803,12 +934,24 @@ export function v87WidenDefence(
       bluffProb: Math.min(1, bars.bluffProb * m3 * ring),
     };
   }
+  const w10RakedCash = isW4cLifetimeHudActive() && ls > 0;
+  if (w10RakedCash && spot.defender === 'sb' && callers === 0 && (spot.dealt ?? 6) >= 3) {
+    const newValue = Math.min(c.maxCont, value * m3);
+    const finalValue = Math.min(c.maxCont, newValue * ring);
+    const sbCont = Math.min(c.maxCont, Math.max(cont, finalValue));
+    return {
+      continueBar: Math.min(bars.continueBar, scoreAtShare(sbCont / 100)),
+      valueBar: Math.min(bars.valueBar, scoreAtShare(finalValue / 100)),
+      bluffProb: Math.min(1, bars.bluffProb * m3 * ring),
+    };
+  }
   const newValue = Math.min(cont, value * m3);
-  const contAdd =
+  const rawContAdd =
     (c.contBase[spot.defender] +
       c.contLowStakes[spot.defender] * ls +
       callers * (c.perCaller[spot.defender] + c.perCallerLowStakes * ls)) *
     w;
+  const contAdd = w10RakedCash && spot.defender === 'bb' && callers === 0 ? 0 : rawContAdd;
   const newCont = Math.min(c.maxCont, Math.max(cont, cont + contAdd + (newValue - value)));
   return {
     continueBar: Math.min(bars.continueBar, scoreAtShare(newCont / 100)),

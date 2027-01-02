@@ -40,7 +40,8 @@ vi.mock('../../src/lib/supabase', () => {
   };
   const chainFor = (table: string) => {
     const chain: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'order', 'in', 'limit', 'abortSignal']) chain[m] = () => chain;
+    for (const m of ['select', 'eq', 'or', 'order', 'in', 'limit', 'abortSignal'])
+      chain[m] = () => chain;
     chain.then = (resolve: (v: unknown) => void) => resolve(answer(table));
     return chain;
   };

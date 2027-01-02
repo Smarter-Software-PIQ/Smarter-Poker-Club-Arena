@@ -503,6 +503,85 @@
       "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/maniac3bet29/BARS.md",
       "status": "found",
       "verifiedOn": "2026-12-29"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "server/src/engine/opponentKnowledge/holdemThinViewBandReadsThePlatformRecord.law.t",
+      "status": "found",
+      "verifiedOn": "2027-01-02",
+      "where": "column-truncated prefix of server/src/engine/opponentKnowledge/holdemThinViewBandReadsThePlatformRecord.law.test.ts in verbatim score.py verdict.txt output"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/BARS-PLATFORM-BAND.md",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/BARS-PLATFORM-BAND-AMEND-1.md",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/LEAD16-STATE.md",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/WATCH-BARS-MEMREAD28.md",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/grade-2026-12-30.out",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/job/BUILD",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/shared-capacity/memread28/grade/end-2026-12-30/verdict.txt",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/shared-capacity/memread28/grade/end-2026-12-30/predict.txt",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/shared-capacity/memread28/grade/end-2026-12-30/chips/guard.txt",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/job/P0.txt",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/memread28/job/LAW.txt",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
+    },
+    {
+      "doc": "holdemThinViewBandReadsThePlatformRecord.md",
+      "path": "/Volumes/SmarterArchives/agent-evidence/extreme-archive/plo-lead29-memread28-replay-20270102/",
+      "status": "found",
+      "verifiedOn": "2027-01-02"
     }
   ]
 }

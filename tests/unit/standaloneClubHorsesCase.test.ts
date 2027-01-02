@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  HORSE_GAME,
+  HORSE_HANDS,
   HORSE_LIMITS,
+  WORST_HAND_BB,
   horseBooks,
   horsesRefusal,
   putHorsesAway,
   runHorsesCase,
+  runLimit,
+  smallCaller,
   worstLent,
 } from '../../scripts/ci/standalone-club-horses-case.mjs';
 
@@ -22,6 +27,7 @@ interface Faults {
   staysMember?: boolean;
   handsNever?: boolean;
   notInstalled?: boolean;
+  lostBefore?: number;
 }
 
 function club(faults: Faults = {}) {
@@ -36,6 +42,7 @@ function club(faults: Faults = {}) {
     hands: 0,
     lent: 0,
     result: 0,
+    limit: 0,
     closed: [] as string[],
     legs: [] as { category: string; amount: number; created_at: string }[],
   };
@@ -52,10 +59,11 @@ function club(faults: Faults = {}) {
     success: true,
     available: true,
     enabled: c.on,
-    max_chips: HORSE_LIMITS.chips,
+    max_chips: c.limit,
     playing: c.horse ? 1 : 0,
     chips_out: c.lent,
-    at_risk: c.lent,
+    at_risk: c.lent + (faults.lostBefore ?? 0),
+    ...(faults.lostBefore === undefined ? {} : { lost_7_days: faults.lostBefore }),
     result: c.result,
     bank: c.bank,
   });
@@ -66,6 +74,7 @@ function club(faults: Faults = {}) {
         : { status: 200, body: state() };
     if (fn === 'fn_club_horses_set') {
       c.on = args.p_enabled as boolean;
+      c.limit = Number(args.p_max_chips);
       if (!c.on) stand();
       return { status: 200, body: state() };
     }
@@ -115,6 +124,7 @@ function club(faults: Faults = {}) {
   const steps: { name: string; ok: boolean; detail?: unknown }[] = [];
   const step = (name: string, ok: boolean, detail?: unknown) => steps.push({ name, ok, detail });
   const stop = vi.fn();
+  const play = vi.fn((_game: unknown) => ({ check: () => {}, stop, hands: [] }));
   const run = () =>
     runHorsesCase({
       clubId: CLUB,
@@ -127,7 +137,7 @@ function club(faults: Faults = {}) {
         return { status: 200, body: { success: true } };
       }),
       patch: {},
-      play: vi.fn(() => ({ check: () => {}, stop, hands: [] })),
+      play,
       part: async (name: string, body: () => Promise<void>) => {
         try {
           await body();
@@ -146,7 +156,15 @@ function club(faults: Faults = {}) {
       },
       closeGame: async (_kind: string, id: string) => void c.closed.push(id),
     });
-  return { c, run, steps, rpc, stop, failed: () => steps.filter((s) => !s.ok).map((s) => s.name) };
+  return {
+    c,
+    run,
+    steps,
+    rpc,
+    stop,
+    play,
+    failed: () => steps.filter((s) => !s.ok).map((s) => s.name),
+  };
 }
 
 describe('the live proof of Horses in a club outside a union', () => {
@@ -157,6 +175,19 @@ describe('the live proof of Horses in a club outside a union', () => {
     expect(t.steps).toHaveLength(8);
     expect(t.c).toMatchObject({ on: false, horse: false, me: false, closed: [TABLE] });
     expect(t.stop).toHaveBeenCalled();
+  });
+
+  it('is never stopped by what its own earlier runs lost: the limit is what it needs on top of that', async () => {
+    const t = club({ lostBefore: 41.35 });
+    await t.run();
+    expect(t.failed()).toEqual([]);
+    expect(t.c.limit).toBe(HORSE_LIMITS.chips + 41.35);
+    // Before the seven-day count is installed the limit is the run's own.
+    expect(runLimit({ max_chips: 30 })).toBe(HORSE_LIMITS.chips);
+    // And more out than the run asked for is still a failure, however large the limit.
+    const over = club({ lostBefore: 41.35, overLimit: true });
+    await over.run();
+    expect(over.failed()).toContain('horses: the limit was never passed');
   });
 
   it('is not tried, and says so, before the doors are installed', async () => {
@@ -243,4 +274,77 @@ it('a run that died with Horses on is put away before the club is emptied', asyn
   );
   const before = club({ notInstalled: true });
   expect(await putHorsesAway({ ...away, rpc: before.rpc })).toBe(true);
+});
+
+describe('the player cannot be played out of its chair', () => {
+  const answers = smallCaller(HORSE_GAME.bb);
+  const facing = (current_bet: unknown, bet: unknown = 0) =>
+    answers(
+      {
+        current_bet,
+        players: [
+          { user_id: 'u-h', bet: current_bet },
+          { user_id: 'u-a', bet },
+        ],
+      },
+      'u-a'
+    );
+
+  it('folds to the bet that emptied it, calls a big blind and checks when it owes nothing', () => {
+    expect(facing(5.65)[0]).toBe('fold');
+    expect(facing(0.44)[0]).toBe('fold');
+    expect(facing(0.11)[0]).toBe('fold');
+    expect(facing(0.3, 0.2)[0]).toBe('call');
+    expect(facing(0.1, 0.05)[0]).toBe('call');
+    expect(facing(0.1, 0.1)).toEqual(['check']);
+    expect(facing(0)).toEqual(['check']);
+  });
+
+  it('never sends a check while it owes, because the engine reads that as a call', () => {
+    for (let owes = 1; owes <= 2000; owes += 1) expect(facing(owes / 100)).not.toContain('check');
+  });
+
+  it('folds a hand it is not in', () => {
+    expect(answers({ current_bet: 0.1, players: [] }, 'u-a')).toEqual(['fold']);
+    expect(answers({ current_bet: 0.1 }, 'u-a')).toEqual(['fold']);
+  });
+
+  it('keeps chips through every hand the case needs, and twice over, whatever it is dealt and whatever is bet', () => {
+    // The dearest hand there is: whoever plays it bets exactly one big blind more at every chance and always wins.
+    for (const blind of [HORSE_GAME.sb, HORSE_GAME.bb]) {
+      let lost = 0;
+      for (let street = 0; street < 4; street += 1) {
+        let mine = street ? 0 : blind;
+        let bet = street ? 0 : HORSE_GAME.bb;
+        const answer = () => facing(bet, mine)[0];
+        if (answer() === 'call') mine = bet; // completes the small blind
+        bet = Number((bet + HORSE_GAME.bb).toFixed(2));
+        expect(answer()).toBe('call');
+        mine = bet;
+        lost += mine;
+      }
+      expect(lost).toBeCloseTo(WORST_HAND_BB * HORSE_GAME.bb, 5);
+    }
+    const buyIn = 50 * HORSE_GAME.bb; // the least a player may sit down with at this table
+    expect(2 * HORSE_HANDS * WORST_HAND_BB * HORSE_GAME.bb).toBeLessThan(buyIn);
+  });
+
+  it('is the player the case plays, and a hand without rake balances', async () => {
+    const run = club();
+    await run.run();
+    expect(run.failed()).toEqual([]);
+    const { actions } = run.play.mock.calls[0][0] as { actions: typeof answers };
+    expect(actions({ current_bet: 5.65, players: [{ user_id: 'u-a', bet: 0 }] }, 'u-a')).toEqual([
+      'fold',
+    ]);
+    const books = {
+      bankBefore: 1000,
+      walletBefore: 8,
+      state: { bank: 1000.15, result: 0.15 },
+      walletAfter: 7.85,
+    };
+    expect(
+      horseBooks({ ...books, hands: [{ rake_amount: 0, bbj_amount: 0 }], horseWallets: [] }).ok
+    ).toBe(true);
+  });
 });

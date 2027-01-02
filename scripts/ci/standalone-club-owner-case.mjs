@@ -17,13 +17,7 @@
 //                club carries it, and it is taken off again
 import { randomUUID } from 'node:crypto';
 import { readMidwayCashKinds, runMidwayTournaments } from './standalone-club-midway-case.mjs';
-import {
-  ENTRY_CENTS,
-  FEE_CENTS,
-  cents,
-  chicagoHour,
-  standaloneTournament,
-} from './standalone-club-case.mjs';
+import { ENTRY_CENTS, FEE_CENTS, cents, standaloneTournament } from './standalone-club-case.mjs';
 
 /** What a player cashes out, then asks for and is refused. Each player is funded 8. */
 export const CASH_OUT = 2;
@@ -103,6 +97,7 @@ export async function runStandaloneOwnerCases({
   publicBase,
   sleep,
   until,
+  open,
   enter,
   playToTheEnd,
 }) {
@@ -255,8 +250,8 @@ export async function runStandaloneOwnerCases({
   }
 
   await part("Midway's tournaments", async () => {
-    // They would start within the hour, and none may start after 11 PM.
-    if (chicagoHour() >= 21) return;
+    // A run after 9 PM used to leave these out without a word and call itself whole.
+    if (!open('hourAhead', "Midway's tournaments")) return;
     await runMidwayTournaments({
       clubId,
       svc,
@@ -268,6 +263,7 @@ export async function runStandaloneOwnerCases({
   });
 
   await part('recurring tournament', async () => {
+    if (!open('timed', 'the recurring tournament')) return;
     const { schedule, start } = standaloneSchedule(clubId);
     const created = await rpc(players.owner.token, 'fn_create_tournament_schedule_request', {
       p_schedule: schedule,
@@ -349,6 +345,50 @@ export async function runStandaloneOwnerCases({
     }
     const last = await read();
     step('recurring tournament: it ended the run turned off', last?.active === false, last);
+  });
+
+  await part('opened again', async () => {
+    const mine = (id) =>
+      one(
+        `tables?id=eq.${id}&select=club_id,cluster_id,status,name,game_variant,small_blind,big_blind,min_buy_in,max_buy_in,max_players,is_private,action_time_seconds`
+      );
+    const again = (kind, id) =>
+      rpc(players.owner.token, 'fn_open_game_again', { p_kind: kind, p_game_id: id });
+    const made = await rpc(players.owner.token, 'fn_cash_game_create', {
+      p_club_id: clubId,
+      p_template: 'classic',
+      p_variant: 'NLH',
+      p_sb: 2,
+      p_bb: 5,
+      p_handedness: 6,
+      // Nothing here is what the form would fill in by itself.
+      p_overrides: { max_buyin_bb: 150, options: { is_private: true, action_time_seconds: 20 } },
+      p_name: 'Cert RH Again',
+      p_must_move: false,
+    });
+    const first = made.body?.table_id;
+    if (!first) throw Error(`the game was not made: ${JSON.stringify(made.body)}`);
+    const was = await mine(first);
+    await owner.closeGame('table', first);
+    const opened = (await again('table', first)).body;
+    const second = (await again('table', first)).body;
+    const is = opened?.id ? await mine(opened.id) : null;
+    const settings = ({ cluster_id: _game, status: _status, ...rest }) => JSON.stringify(rest);
+    step(
+      'opened again: a cash game closed by accident is back in one tap, with every setting, once',
+      opened?.ok === true &&
+        opened.id !== first &&
+        second?.already_open === true &&
+        second.id === opened.id &&
+        !!is &&
+        is.status !== 'closed' &&
+        settings(is) === settings(was),
+      { opened, second, was, is }
+    );
+    if (opened?.id) {
+      const closed = await owner.closeGame('table', opened.id);
+      step('opened again: it was closed for good', closed.body?.ok === true, closed.body);
+    }
   });
 
   await part('images', async () => {

@@ -1140,11 +1140,9 @@ describe('Phase 7 action-specific utility', () => {
     };
 
     const active = bountyFor('active');
-    // Pending-stage knockouts pay the configured flat bounty.  With 60%
-    // equity, a 4,000c target head and 3,000c hero head in a 20,000c funded
-    // pool produce 0.6*20 - 0.4*15 = 6 pool-percentage points.  Active mystery
-    // chests use 10,000c for both heads: 0.6*50 - 0.4*50 = 10.
-    expect(bountyFor('pending')).toBeCloseTo(6, 8);
+    // Pending-stage Mystery Bounty knockouts pay $0 before the bounty stage opens;
+    // active mystery chests use 10,000c for both heads: 0.6*50 - 0.4*50 = 10.
+    expect(bountyFor('pending')).toBe(0);
     expect(active).toBeCloseTo(10, 8);
     expect(bountyFor('complete')).toBe(0);
   });

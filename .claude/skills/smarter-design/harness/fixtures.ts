@@ -284,7 +284,81 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
     dates: [{ date: '2026-12-20', source: 'shield' }],
   },
 });
+/** Table Management: one table that can be closed, and opened again. */
+let managedTable = { closed: false, name: 'friday night game' };
+const managedGame = (id: string, more: Record<string, unknown>) => ({
+  id,
+  club_id: CLUB_UUID,
+  sort_at: '2027-01-02T02:00:00Z',
+  start_time: null,
+  small_blind: 1,
+  big_blind: 2,
+  min_buy_in: 100,
+  max_buy_in: 400,
+  buy_in: 0,
+  players: 0,
+  max_players: 6,
+  variant: 'nlh',
+  contract: {
+    game_id: id,
+    version: 1,
+    contract_hash: '5f3a91c2e0',
+    published_at: '2027-01-02T02:00:00Z',
+    published_by: null,
+    change_reason: 'created',
+    contract_locked: false,
+    readiness: { state: 'ready', can_start: true },
+  },
+  ...more,
+});
+
 export const rpcFixtures: Record<string, unknown> = {
+  fn_list_managed_games: (args: unknown) => {
+    const bucket = (args as { p_bucket?: number | null })?.p_bucket ?? null;
+    const items = [
+      managedGame('10000000-0000-4000-8000-000000000001', {
+        kind: 'table',
+        name: managedTable.name,
+        status: managedTable.closed ? 'closed' : 'waiting',
+        bucket: managedTable.closed ? 2 : 0,
+      }),
+      managedGame('10000000-0000-4000-8000-000000000002', {
+        kind: 'tournament',
+        name: 'sunday freezeout',
+        status: 'CANCELLED',
+        bucket: 2,
+        buy_in: 10,
+        max_players: null,
+        start_time: '2027-01-03T20:00:00Z',
+      }),
+    ].filter((game) => bucket === null || game.bucket === bucket);
+    return {
+      ok: true,
+      items,
+      counts: {
+        ...{ total: 2, live: managedTable.closed ? 0 : 1, scheduled: 0 },
+        ...{
+          closed: managedTable.closed ? 2 : 1,
+          closed_within_horizon: managedTable.closed ? 2 : 1,
+        },
+        closed_horizon_days: 7,
+      },
+      next_cursor: null,
+    };
+  },
+  fn_execute_managed_game_command: (args: unknown) => {
+    managedTable = { ...managedTable, closed: true };
+    return {
+      ok: true,
+      command_id: (args as { p_command_id: string }).p_command_id,
+      command_status: 'succeeded',
+      ...{ expected_version: 1, current_version: 1, version_before: 1, version_after: 1 },
+    };
+  },
+  fn_open_game_again: () => {
+    managedTable = { ...managedTable, closed: false };
+    return { ok: true, already_open: false, kind: 'table', id: 'again', name: managedTable.name };
+  },
   fn_ca_new_club_progress: {
     ok: true,
     weeks_shown: 12,
@@ -800,6 +874,32 @@ export const rpcFixtures: Record<string, unknown> = {
   })),
   /* Club Settings, Show Where Members Are (owner switch). */
   fn_ca_club_show_locations: true,
+  fn_club_private_details: (args: unknown) =>
+    ((args as { p_club_ids?: string[] }).p_club_ids ?? []).map((club_id) => ({
+      club_id,
+      lobby_message: 'Welcome To Kings Club.',
+      settings: {},
+      updated_at: '2027-01-01T18:00:00Z',
+    })),
+  fn_club_horses_state: {
+    success: true,
+    available: true,
+    refusal: null,
+    enabled: true,
+    max_horses: 3,
+    max_chips: 1000,
+    stopped_reason: null,
+    playing: 2,
+    chips_out: 400,
+    at_risk: 460,
+    result: -60,
+    bank: 124940,
+    waiting_for: null,
+    lost_7_days: 60,
+    limit_days: 7,
+    owner_max_chips: 1000,
+    may_raise: true,
+  },
   fn_ca_set_club_show_locations: (args: unknown) => ({
     ok: true,
     show_locations: (args as { p_on?: boolean } | undefined)?.p_on === true,
@@ -1185,6 +1285,9 @@ export const rpcFixtures: Record<string, unknown> = {
     enforce: false,
   },
   fn_is_union_operator: true,
+  /* The dashboard's member panel (2027-01-02): staff remove a player and bring him back. */
+  fn_remove_settled_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'departed'),
+  fn_bring_back_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'active'),
   ca_can_oversee_union: true,
   fn_union_online_count: 87,
   fn_can_i_create_a_union: true,
@@ -1280,8 +1383,27 @@ export const fixtures = {
         status: 'active',
         user_id: 'member-06',
         club_id: CLUB_UUID,
-        chip_balance: 920,
+        chip_balance: 0,
         clubs: { name: 'Kings Club' },
+      },
+    ],
+    ca_listed_profiles: [
+      { id: 'member-05', username: 'RiverRat', avatar_url: null },
+      { id: 'member-06', username: 'ButtonClicker', avatar_url: null },
+    ],
+    /* Club Settings, Last Changes (2027-01-02): a name and a rake saved a while ago. */
+    audit_trail: [
+      {
+        id: 'audit-save-2',
+        created_at: now,
+        before_state: { name: 'Kings Club Texas', requires_approval: false },
+        after_state: { name: 'Kings Club', requires_approval: true },
+      },
+      {
+        id: 'audit-save-1',
+        created_at: '2026-12-30T18:05:00Z',
+        before_state: { description: 'The Home Of Every Nightly Turbo In Texas' },
+        after_state: { description: 'Home Of The Nightly Kings Turbo' },
       },
     ],
     /* The Union pages (batch U1): one union of three clubs. */
@@ -1774,3 +1896,11 @@ export const fixtures = {
     ],
   } as Record<string, unknown>,
 };
+
+function standing(userId: string, lifecycle: string) {
+  const rows = fixtures.tables.club_members as Record<string, unknown>[];
+  Object.assign(rows.find((m) => m.user_id === userId)!, {
+    membership_lifecycle_status: lifecycle,
+  });
+  return { success: true };
+}

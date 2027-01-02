@@ -31,31 +31,61 @@ export const cents = (value) => {
   return Math.round(n * 100);
 };
 
-export const chicagoHour = (now = new Date()) =>
-  Number(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/Chicago',
-      hour: 'numeric',
-      hourCycle: 'h23',
-    }).format(now)
-  );
+const chicagoClock = (now) =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(now);
+
+/**
+ * WHEN EACH KIND OF GAME MAY BE OPENED AND PLAYED TO ITS END, on the Chicago
+ * clock, from the first time to the last. The database decides this
+ * (smarter_private.daily_window_policy, server/src/maintenance/dailyWindow.ts):
+ * a timed event starts from 6:00 AM to 11:00 PM, nobody enters a Heads Up or a
+ * Spin from 3:00 to 6:00 AM, and the last hand is at 3:58. Each time here leaves
+ * room for the start to come and for the game to end. Cash, chips, roles,
+ * screens and everything else has no hours.
+ */
+export const OPEN_HOURS = Object.freeze({
+  // It starts a few minutes after it is made.
+  timed: ['06:00', '22:45'],
+  // Midway's kinds are made to start within the hour, and closed unplayed.
+  hourAhead: ['06:00', '22:00'],
+  // Through midnight: 40 minutes are left before the last hand.
+  seat: ['06:00', '02:30'],
+});
+
+export function isOpen(kind, now = new Date()) {
+  const [first, last] = OPEN_HOURS[kind];
+  const at = chicagoClock(now);
+  return first < last ? at >= first && at < last : at >= first || at < last;
+}
+
+/**
+ * What a run says that left something out for the hour. It is no certificate of
+ * the whole club: nothing is kept as passed and no alert is closed by it.
+ */
+export const partialReason = (leftOut) =>
+  leftOut.length
+    ? `every part that can run at this hour passed; tournaments are closed (left out: ${leftOut.join(', ')})`
+    : null;
 
 /** A run asked for one part says so, and is never counted as a certificate of the whole club. */
 export const ONLY_HORSES = 'horses';
 
 /**
- * Whether this run may start: null, or the reason it creates nothing. Horses play cash games, which are open
- * all night, so a run of them alone does not wait for the tournaments.
+ * Whether this run may start: null, or the reason it creates nothing. No hour is one. Until 2027-01-02 every
+ * run from 10 PM to 6 AM stood down whole because tournaments are closed, so the engine updates of 10 PM,
+ * 1 AM and 4 AM were certified by nothing.
  */
-export async function standaloneRefusal(svcRpc, now = new Date(), only = '') {
+export async function standaloneRefusal(svcRpc) {
   const rules = await standingRefusal(svcRpc);
   if (rules) return rules;
   if ((await svcRpc('fn_platform_frozen', {})) !== false)
     return 'the platform is frozen, or its freeze could not be read';
-  if (only === ONLY_HORSES) return null;
-  const hour = chicagoHour(now);
-  // Tournaments start from 6:00 AM to 11:00 PM Chicago.
-  return hour >= 6 && hour < 22 ? null : 'tournaments are closed at this hour (Chicago)';
+  return null;
 }
 
 /** What the owner's Create Event form sends for a small one-table freezeout. */
@@ -179,7 +209,11 @@ export function tournamentBooks({
   };
 }
 
-/** Every reserved player answers its own turn, over its own connection, until stopped. */
+/**
+ * Every reserved player answers its own turn, over its own connection, until stopped. actions is what it tries in order,
+ * or a function of the published hand and the player. The engine reads a 'check' that owes chips as a call, so a list
+ * with 'check' in it is a player that calls everything.
+ */
 export function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
   const sockets = [];
   const hands = [];
@@ -221,7 +255,7 @@ export function play({ tableId, players, engine, patch, actions, beforeAct = asy
         const hand = Number(state.hand_number);
         if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
         if (!(await beforeAct(hands))) return;
-        for (const action of actions) {
+        for (const action of typeof actions === 'function' ? actions(state, who.userId) : actions) {
           // The engine takes one action from a player each quarter second, and answers
           // 429 for "not processed, ask again". The app does, with the same key. Until
           // 2027-01-01 this player fell silent instead: whoever closed one street and
@@ -335,6 +369,16 @@ export async function runStandaloneClubCase({
     } catch (error) {
       step(name, false, String(error?.message || error).slice(0, 400));
     }
+  };
+
+  // Asked when the part is reached, not when the run began: a run that passes 11 PM
+  // leaves out what it can no longer play.
+  const leftOut = [];
+  const open = (kind, name) => {
+    if (isOpen(kind)) return true;
+    leftOut.push(name);
+    console.log(`[standalone-club] left out at this hour: ${name}`);
+    return false;
   };
 
   const inABrowser = async (run) => {
@@ -576,6 +620,7 @@ export async function runStandaloneClubCase({
     publicBase,
     sleep,
     until,
+    open,
     enter,
     playToTheEnd,
     owner: {
@@ -585,6 +630,7 @@ export async function runStandaloneClubCase({
   });
 
   await part('tournament', async () => {
+    if (!open('timed', 'the tournament')) return;
     const id = await createEvent('tournament', standaloneTournament());
     if (!id) return;
 
@@ -596,7 +642,7 @@ export async function runStandaloneClubCase({
   let unknown = null;
   await part('heads up', async () => {
     unknown = await seatGameRefusal(svcRpc);
-    if (unknown) return;
+    if (unknown || !open('seat', 'the Heads Up')) return;
     const id = await createEvent('heads up', standaloneSeatGame('sng'));
     if (!id) return;
     const tables = await svc(`tables?tournament_id=eq.${id}&select=id,status,max_players`);
@@ -625,7 +671,7 @@ export async function runStandaloneClubCase({
     if (paid) await playToTheEnd('heads up', id, seated, HEADS_UP_FEE_CENTS, before);
   });
 
-  if (!unknown)
+  if (!unknown && open('seat', 'the Spin'))
     await part('spin', async () => {
       const id = await createEvent('spin', standaloneSeatGame('spin'));
       if (!id) return;
@@ -646,7 +692,8 @@ export async function runStandaloneClubCase({
       );
     });
 
-  if (!unknown) {
+  // The club it closes is one that has played, and what is played in it is a Heads Up.
+  if (!unknown && open('seat', 'closing a club')) {
     const { runClosingCase } = await import('./standalone-club-close-case.mjs');
     const openClub = ({ owner, name, description }) =>
       inABrowser(async (browser) => {
@@ -782,7 +829,7 @@ export async function runStandaloneClubCase({
       });
     });
   });
-  return { unknown };
+  return { unknown, partial: partialReason(leftOut) };
 }
 
 /** The owner closes one event or cash game through the game manager's own command. */
