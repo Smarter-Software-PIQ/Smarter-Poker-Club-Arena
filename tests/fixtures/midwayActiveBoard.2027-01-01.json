@@ -6665,5 +6665,385 @@
     "description": "Late Night Turbo, 11:00 PM Central",
     "days_of_week": [0, 2, 3, 4, 5, 6],
     "start_times_utc": ["23:00"]
+  },
+  {
+    "id": "99f44299-9b4e-488b-b4e8-5dc066115b1b",
+    "name": "10 Chip Rebuy + Add-On (PLO5)",
+    "active": true,
+    "config": {
+      "name": "10 Chip Rebuy + Add-On (PLO5)",
+      "type": "rebuy",
+      "buyIn": 10,
+      "banChat": true,
+      "isRebuy": true,
+      "addOnCost": 10,
+      "addonCost": 10,
+      "isReentry": true,
+      "maxRebuys": null,
+      "rebuyCost": 10,
+      "tableSize": 9,
+      "addOnChips": 5000,
+      "addonChips": 5000,
+      "maxPlayers": 500,
+      "minPlayers": 4,
+      "rebuyChips": 5000,
+      "addonLevels": 1,
+      "blindPreset": "TURBO",
+      "gameVariant": "plo5",
+      "rebuyLevels": 12,
+      "bigBlindAnte": false,
+      "bountyAmount": 0,
+      "maxReentries": null,
+      "payoutPreset": "NINE",
+      "startingStack": 5000,
+      "addOnAvailable": true,
+      "addonFromStart": false,
+      "guaranteedPrize": 500,
+      "horsesToRegister": 0,
+      "addonBreakMinutes": 1,
+      "midwayWeeklyTerms": {
+        "name": "10 Chip Rebuy + Add-On (PLO5)",
+        "is_pko": false,
+        "variant": "freezeout",
+        "ban_chat": true,
+        "free_buy": false,
+        "is_rebuy": true,
+        "is_turbo": false,
+        "game_type": "PLO5",
+        "is_bounty": false,
+        "is_pinned": false,
+        "addon_cost": 10,
+        "buy_in_fee": 1,
+        "is_reentry": true,
+        "max_rebuys": null,
+        "rebuy_cost": 10,
+        "table_size": 9,
+        "addon_chips": 5000,
+        "blind_speed": "standard",
+        "rebuy_chips": 5000,
+        "addon_levels": 1,
+        "rebuy_levels": 12,
+        "bounty_amount": 0,
+        "buy_in_amount": 9,
+        "late_reg_mins": 0,
+        "max_reentries": null,
+        "all_in_or_fold": false,
+        "big_blind_ante": false,
+        "starting_chips": 5000,
+        "accelerated_mtt": false,
+        "late_reg_levels": 12,
+        "satellite_seats": null,
+        "tournament_type": "MTT",
+        "add_on_available": true,
+        "addon_from_start": false,
+        "guaranteed_prize": 500,
+        "is_mystery_bounty": false,
+        "short_description": "500 Chip Guarantee. Rebuys And Add-On. 5,000 Starting Chips. 8 Minute Levels. Late Registration Through Level 12.",
+        "mystery_bounty_max": 0,
+        "mystery_bounty_min": 0,
+        "addon_break_minutes": 1,
+        "synchronized_breaks": true,
+        "mystery_bounty_profile": "classic",
+        "mystery_bounty_activation": "at_the_money",
+        "mystery_bounty_top_percent": 20,
+        "mystery_bounty_pool_percent": 50,
+        "mystery_bounty_activation_value": null,
+        "mystery_bounty_regular_pool_percent": 50,
+        "blind_structure": "[{\"ante\": 0, \"level\": 1, \"bigBlind\": 100, \"smallBlind\": 50, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 2, \"bigBlind\": 200, \"smallBlind\": 100, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 3, \"bigBlind\": 400, \"smallBlind\": 200, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 4, \"bigBlind\": 600, \"smallBlind\": 300, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 5, \"bigBlind\": 800, \"smallBlind\": 400, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 6, \"bigBlind\": 1000, \"smallBlind\": 500, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 7, \"bigBlind\": 1200, \"smallBlind\": 600, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 8, \"bigBlind\": 1600, \"smallBlind\": 800, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 9, \"bigBlind\": 2000, \"smallBlind\": 1000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 10, \"bigBlind\": 2400, \"smallBlind\": 1200, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 11, \"bigBlind\": 3200, \"smallBlind\": 1600, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 12, \"bigBlind\": 4000, \"smallBlind\": 2000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 13, \"bigBlind\": 4800, \"smallBlind\": 2400, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 14, \"bigBlind\": 6400, \"smallBlind\": 3200, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 15, \"bigBlind\": 8000, \"smallBlind\": 4000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 16, \"bigBlind\": 10000, \"smallBlind\": 5000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 17, \"bigBlind\": 12000, \"smallBlind\": 6000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 18, \"bigBlind\": 16000, \"smallBlind\": 8000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 19, \"bigBlind\": 20000, \"smallBlind\": 10000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 20, \"bigBlind\": 24000, \"smallBlind\": 12000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 21, \"bigBlind\": 32000, \"smallBlind\": 16000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 22, \"bigBlind\": 40000, \"smallBlind\": 20000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 23, \"bigBlind\": 48000, \"smallBlind\": 24000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 24, \"bigBlind\": 64000, \"smallBlind\": 32000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 25, \"bigBlind\": 80000, \"smallBlind\": 40000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 26, \"bigBlind\": 100000, \"smallBlind\": 50000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 27, \"bigBlind\": 120000, \"smallBlind\": 60000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 28, \"bigBlind\": 160000, \"smallBlind\": 80000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 29, \"bigBlind\": 200000, \"smallBlind\": 100000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 30, \"bigBlind\": 240000, \"smallBlind\": 120000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 31, \"bigBlind\": 320000, \"smallBlind\": 160000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 32, \"bigBlind\": 400000, \"smallBlind\": 200000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 33, \"bigBlind\": 480000, \"smallBlind\": 240000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 34, \"bigBlind\": 640000, \"smallBlind\": 320000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 35, \"bigBlind\": 800000, \"smallBlind\": 400000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 36, \"bigBlind\": 1000000, \"smallBlind\": 500000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 37, \"bigBlind\": 1200000, \"smallBlind\": 600000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 38, \"bigBlind\": 1600000, \"smallBlind\": 800000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 39, \"bigBlind\": 2000000, \"smallBlind\": 1000000, \"durationMinutes\": 8}, {\"ante\": 0, \"level\": 40, \"bigBlind\": 2400000, \"smallBlind\": 1200000, \"durationMinutes\": 8}]"
+      },
+      "lateRegistrationMode": "levels",
+      "midwayWeeklyRevision": "owner-sheet-2026-11-07-v1",
+      "lateRegistrationLevels": 12,
+      "midwaySourceScheduleId": "99f44299-9b4e-488b-b4e8-5dc066115b1b",
+      "lateRegistrationMinutes": 0,
+      "blindStructure": [
+        {
+          "ante": 0,
+          "level": 1,
+          "bigBlind": 100,
+          "smallBlind": 50,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 2,
+          "bigBlind": 200,
+          "smallBlind": 100,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 3,
+          "bigBlind": 400,
+          "smallBlind": 200,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 4,
+          "bigBlind": 600,
+          "smallBlind": 300,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 5,
+          "bigBlind": 800,
+          "smallBlind": 400,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 6,
+          "bigBlind": 1000,
+          "smallBlind": 500,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 7,
+          "bigBlind": 1200,
+          "smallBlind": 600,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 8,
+          "bigBlind": 1600,
+          "smallBlind": 800,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 9,
+          "bigBlind": 2000,
+          "smallBlind": 1000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 10,
+          "bigBlind": 2400,
+          "smallBlind": 1200,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 11,
+          "bigBlind": 3200,
+          "smallBlind": 1600,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 12,
+          "bigBlind": 4000,
+          "smallBlind": 2000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 13,
+          "bigBlind": 4800,
+          "smallBlind": 2400,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 14,
+          "bigBlind": 6400,
+          "smallBlind": 3200,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 15,
+          "bigBlind": 8000,
+          "smallBlind": 4000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 16,
+          "bigBlind": 10000,
+          "smallBlind": 5000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 17,
+          "bigBlind": 12000,
+          "smallBlind": 6000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 18,
+          "bigBlind": 16000,
+          "smallBlind": 8000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 19,
+          "bigBlind": 20000,
+          "smallBlind": 10000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 20,
+          "bigBlind": 24000,
+          "smallBlind": 12000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 21,
+          "bigBlind": 32000,
+          "smallBlind": 16000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 22,
+          "bigBlind": 40000,
+          "smallBlind": 20000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 23,
+          "bigBlind": 48000,
+          "smallBlind": 24000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 24,
+          "bigBlind": 64000,
+          "smallBlind": 32000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 25,
+          "bigBlind": 80000,
+          "smallBlind": 40000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 26,
+          "bigBlind": 100000,
+          "smallBlind": 50000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 27,
+          "bigBlind": 120000,
+          "smallBlind": 60000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 28,
+          "bigBlind": 160000,
+          "smallBlind": 80000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 29,
+          "bigBlind": 200000,
+          "smallBlind": 100000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 30,
+          "bigBlind": 240000,
+          "smallBlind": 120000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 31,
+          "bigBlind": 320000,
+          "smallBlind": 160000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 32,
+          "bigBlind": 400000,
+          "smallBlind": 200000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 33,
+          "bigBlind": 480000,
+          "smallBlind": 240000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 34,
+          "bigBlind": 640000,
+          "smallBlind": 320000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 35,
+          "bigBlind": 800000,
+          "smallBlind": 400000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 36,
+          "bigBlind": 1000000,
+          "smallBlind": 500000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 37,
+          "bigBlind": 1200000,
+          "smallBlind": 600000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 38,
+          "bigBlind": 1600000,
+          "smallBlind": 800000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 39,
+          "bigBlind": 2000000,
+          "smallBlind": 1000000,
+          "durationMinutes": 8
+        },
+        {
+          "ante": 0,
+          "level": 40,
+          "bigBlind": 2400000,
+          "smallBlind": 1200000,
+          "durationMinutes": 8
+        }
+      ]
+    },
+    "club_id": "fade0000-0000-0000-0000-000000000001",
+    "union_id": "fade0000-0000-0000-0000-000000000001",
+    "time_zone": "America/Chicago",
+    "description": "Nightly PLO5 Rebuy, 11:30 PM Central",
+    "days_of_week": [0, 1, 2, 3, 4, 5, 6],
+    "start_times_utc": ["23:30"]
   }
 ]

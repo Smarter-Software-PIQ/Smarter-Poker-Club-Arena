@@ -47,7 +47,8 @@ export function tournamentStartAllowed(at: Date): boolean {
  * AM Chicago Midnight Free Buy starts after 11:00 PM, every day. No other
  * room's event of the same name does: the Diamond Arena keeps the close. The
  * database carve-out (smarter_private.daily_window_start_carveout) holds the
- * same exception. The Nightly 35K satellites below are the only other one.
+ * same exception. The Nightly 35K satellites and the 11:30 PM PLO5 rebuy below
+ * are the only others.
  */
 export const DAILY_WINDOW_CARVE_OUT = {
   unionId: 'fade0000-0000-0000-0000-000000000001',
@@ -72,6 +73,19 @@ export const NIGHTLY_35K_SATELLITE_CARVE_OUT = {
   lastStart: '01:30',
 } as const;
 
+/**
+ * THE 11:30 PM PLO5 REBUY (owner 2027-01-02: "11:30pm should have a 10 chip PLO5
+ * rebuy add on tournament"). The Midway Union's event of this name starts at
+ * exactly 11:30 PM Chicago. Its predecessor ran 200 minutes at most, so it ends
+ * by about 2:50 AM, before the 3:58 last hand. The database carve-out holds the
+ * same start.
+ */
+export const LATE_PLO5_CARVE_OUT = {
+  unionId: 'fade0000-0000-0000-0000-000000000001',
+  name: '10 Chip Rebuy + Add-On (PLO5)',
+  start: '23:30',
+} as const;
+
 function nightly35kSatelliteCarveOut(
   event: { clubId?: string | null; unionId?: string | null; name?: unknown },
   at: Date
@@ -84,20 +98,22 @@ function nightly35kSatelliteCarveOut(
 }
 
 /**
- * True for the Midway Union's Midnight Free Buy starting at 00:30 Chicago and
- * for its Nightly 35K Satellite 5 starting after 11:00 PM up to 1:30 AM. Never
+ * True for the Midway Union's Midnight Free Buy starting at 00:30 Chicago, its
+ * 10 chip PLO5 rebuy starting at 23:30 and its Nightly 35K Satellite 5 starting
+ * after 11:00 PM up to 1:30 AM. Never
  * inside the 4:00 to 6:00 AM close.
  */
 export function dailyWindowCarveOut(
   event: { clubId?: string | null; unionId?: string | null; name?: unknown },
   at: Date
 ): boolean {
-  const c = DAILY_WINDOW_CARVE_OUT;
   return (
-    ((event.unionId === c.unionId || event.clubId === c.unionId) &&
-      String(event.name ?? '').trim() === c.name &&
-      chicagoClock(at) === c.start) ||
-    nightly35kSatelliteCarveOut(event, at)
+    [DAILY_WINDOW_CARVE_OUT, LATE_PLO5_CARVE_OUT].some(
+      (c) =>
+        (event.unionId === c.unionId || event.clubId === c.unionId) &&
+        String(event.name ?? '').trim() === c.name &&
+        chicagoClock(at) === c.start
+    ) || nightly35kSatelliteCarveOut(event, at)
   );
 }
 

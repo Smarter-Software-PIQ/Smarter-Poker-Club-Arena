@@ -32,6 +32,7 @@ const REFUNDS = [
   '20270102171935_tonights_20_chip_bounty_returns_every_entry.sql',
   '20270102171938_tonights_715_five_chip_bounty_returns_every_entry.sql',
 ].map((f) => join(MIG_DIR, f));
+const LATE = join(MIG_DIR, '20270102172737_midway_runs_a_10_chip_plo5_rebuy_at_1130_pm.sql');
 const CATALOG = readFileSync(
   join(ROOT, 'tests/fixtures/midwayWeeklyCatalog.2027-01-01.json'),
   'utf8'
@@ -39,6 +40,7 @@ const CATALOG = readFileSync(
 const TWENTY = 'e173571f-7b5e-46f7-9634-a5094f8cd45b';
 const FIVE = 'cda8347f-912c-4e2c-a2ba-c46b9fc624fd';
 const DEEP = '5f0c7a1e-3b64-4d0a-9c15-7e2d5a90c415';
+const PLO5 = '99f44299-9b4e-488b-b4e8-5dc066115b1b';
 const BOUNTY_ROWS = [
   'b258c808-eecd-4340-be5d-f02ebcb519c0',
   'dc5ea9a8-3629-4e63-910b-2737fe677196',
@@ -101,6 +103,11 @@ suite('6:30 PM is a 5 chip bounty and 7:15 PM a 5 chip deep stack (native Postgr
       schedule_id uuid NOT NULL, spawn_key text UNIQUE NOT NULL, tournament_id uuid);
     CREATE FUNCTION public.fn_ca_midway_weekly_catalog() RETURNS jsonb LANGUAGE sql STABLE
       SET search_path TO 'pg_catalog', 'public' AS $f$ SELECT $cat$__CATALOG__$cat$::jsonb $f$;
+    CREATE SCHEMA smarter_private;
+    CREATE FUNCTION smarter_private.daily_window_start_carveout(p_union_id uuid, p_club_id uuid, p_name text,
+      p_local_start time without time zone) RETURNS boolean LANGUAGE sql IMMUTABLE AS $f$
+      SELECT (p_name = 'Midnight Free Buy (NLH)' AND p_local_start = '00:30')
+          OR (p_name = 'Nightly 35K Satellite 5' AND (p_local_start > '23:00' OR p_local_start <= '01:30')) $f$;
     CREATE FUNCTION public.trg_copy_catalog() RETURNS trigger LANGUAGE plpgsql AS $$
     DECLARE owned jsonb;
     BEGIN
@@ -248,5 +255,32 @@ suite('6:30 PM is a 5 chip bounty and 7:15 PM a 5 chip deep stack (native Postgr
     const again = psqlFile('board', MIG);
     expect(again.status).not.toBe(0);
     expect(again.out).toContain('MIDWAY_CATALOG_PREIMAGE_CHANGED');
+  });
+
+  it('then adds a 10 chip PLO5 rebuy and add-on at 11:30 PM with 500 guaranteed (20270102172737)', () => {
+    for (const db of ['board', 'empty_board']) {
+      const r = psqlFile(db, LATE);
+      expect(r.out, db).not.toMatch(/ERROR/);
+      expect(r.status, db).toBe(0);
+    }
+    expect(
+      ok(
+        'board',
+        `SELECT concat_ws('|', name, active, array_to_string(days_of_week, ''), array_to_string(start_times_utc, ','),
+                  config->>'gameVariant', config->>'buyIn', config->>'rebuyCost', config->>'addOnCost',
+                  config->>'guaranteedPrize', t->>'name', t->>'game_type', t->>'is_rebuy', t->>'add_on_available',
+                  t->>'buy_in_amount', t->>'buy_in_fee', t->>'guaranteed_prize')
+           FROM public.tournament_schedules, LATERAL (SELECT config->'midwayWeeklyTerms' AS t) x WHERE id = '${PLO5}'`
+      )
+    ).toBe(
+      '10 Chip Rebuy + Add-On (PLO5)|t|0123456|23:30|plo5|10|10|10|500|10 Chip Rebuy + Add-On (PLO5)|PLO5|true|true|9|1|500'
+    );
+    expect(
+      ok(
+        'board',
+        `SELECT active FROM public.tournament_schedules WHERE name = 'Five-Card Last Chance'`
+      )
+    ).toBe('f');
+    expect(psqlFile('board', LATE).out).toContain('DAILY_WINDOW_CARVEOUT_PREIMAGE_CHANGED');
   });
 });
