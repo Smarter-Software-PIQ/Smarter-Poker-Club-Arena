@@ -76,6 +76,9 @@ const SESSION_STORAGE_KEY = 'smarter-poker-auth';
  */
 export const PRERENDER_LANDING_SCRIPT = `try{var t=document.getElementById("prerender-landing-template");var l=location.pathname.replace(/\\/+$/,"");var s=null;try{s=window.localStorage.getItem(${JSON.stringify(SESSION_STORAGE_KEY)})}catch(e){}if(!s&&(l===${JSON.stringify(WEB_BASE)}||l==="")){var p=document.createElement("div");p.id="prerender-landing";p.setAttribute("data-prerender","landing");p.appendChild(t.content);t.parentNode.insertBefore(p,t)}t.remove()}catch(e){}`;
 
+/** The pages everyone reads the same, signed in or not: the only ones painted before the app starts. */
+const PAINTED_DOCUMENTS = /^\/(help|legal)(\/|$)/;
+
 function escapeAttr(value) {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -290,8 +293,10 @@ export function composeDocument({ shell, page, css, fonts = null }) {
       `<noscript><div id="prerender-landing" data-prerender="landing">${body}</div></noscript>` +
       `<div id="root"></div>`;
     doc = doc.replace(rootPattern, landing);
-  } else if (seo.brandedShare) {
-    // No new first-paint UI or layout shift on signed-in app deep links.
+  } else if (seo.brandedShare || !PAINTED_DOCUMENTS.test(route)) {
+    // No new first-paint UI or layout shift on signed-in app deep links. /play, /cashier and the
+    // other app pages have a public page for signed-out visitors, with a Sign In button: painted
+    // here, every signed-in player would see it flash before the game lobby or cashier opened.
     doc = doc.replace(rootPattern, `<div id="root"><noscript>${body}</noscript></div>`);
   } else {
     doc = doc.replace(

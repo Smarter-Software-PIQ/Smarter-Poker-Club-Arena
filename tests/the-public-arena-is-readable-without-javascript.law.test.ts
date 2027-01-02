@@ -120,6 +120,19 @@ describe('the public arena is readable without JavaScript', () => {
     expect(doc).not.toContain('prerender-landing');
     expect(verifyDocument('/legal/tos', doc)).toBeGreaterThanOrEqual(130);
 
+    // An app page's public words are there for a reader without JavaScript and never painted for a
+    // signed-in player, who would see "Sign In" flash before the lobby or the cashier (2027-01-01).
+    for (const path of ['/play', '/cashier', '/tournaments', '/stats']) {
+      const app = composeDocument({
+        shell,
+        page: { ...page, path, seo: { ...page.seo, canonicalPath: path } },
+        css: '',
+      });
+      expect(app).toContain('<div id="root"><noscript><main><h1>Terms Of Service</h1>');
+      expect(app).not.toContain(`data-prerender="${path}"`);
+      expect(verifyDocument(path, app)).toBeGreaterThanOrEqual(130);
+    }
+
     const landing = composeDocument({
       shell,
       page: { ...page, path: '/', seo: { ...page.seo, canonicalPath: '/' } },
