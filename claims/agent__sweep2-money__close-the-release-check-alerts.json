@@ -1,0 +1,8 @@
+{
+  "branch": "agent/sweep2-money/close-the-release-check-alerts",
+  "feature": "close the 13 alerts a release check filed about itself",
+  "holder": "sweep2-money",
+  "claimedAt": "2027-01-02T16:09:53.307Z",
+  "renewedAt": "2027-01-02T16:09:53.307Z",
+  "expiresAt": "2027-01-02T20:09:53.307Z"
+}
