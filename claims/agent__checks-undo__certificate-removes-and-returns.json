@@ -1,0 +1,8 @@
+{
+  "branch": "agent/checks-undo/certificate-removes-and-returns",
+  "feature": "the certificate removes a player and brings him back",
+  "holder": "checks-undo",
+  "claimedAt": "2027-01-02T07:59:14.548Z",
+  "renewedAt": "2027-01-02T07:59:14.548Z",
+  "expiresAt": "2027-01-02T11:59:14.548Z"
+}
