@@ -6,6 +6,7 @@ import {
   privateReads,
   readRefused,
   runIsolationCase,
+  strangerInvite,
 } from '../../scripts/ci/standalone-club-isolation-case.mjs';
 
 const CLUB = 'c1';
@@ -115,5 +116,14 @@ describe('the live check that one club cannot see into another', () => {
     expect(fetchImpl).toHaveBeenCalledWith('https://db/rest/v1/tables?select=id', {
       headers: { apikey: 'anon', Authorization: 'Bearer tok' },
     });
+  });
+});
+
+it('a stranger is invited to a game that is open, never to a tournament that may be over', async () => {
+  // 2027-01-01: a finished tournament is refused for being finished, so the refusal said nothing of strangers.
+  expect(strangerInvite({ outsiderId: 'u-out', table: { id: 'open-table' } })).toEqual({
+    p_recipient_id: 'u-out',
+    p_kind: 'cash',
+    p_table_id: 'open-table',
   });
 });
