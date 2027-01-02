@@ -1025,6 +1025,7 @@ describe('every part of the certificate is run by it', () => {
     ['runClosingCase', './standalone-club-close-case.mjs'],
     ['runMessengerChipsCase', './standalone-club-messenger-case.mjs'],
     ['runHorsesCase', './standalone-club-horses-case.mjs'],
+    ['runHorseEventsCase', './standalone-club-horse-events-case.mjs'],
   ])('%s', (name, file) => {
     expect(caseSource).toContain(`import('${file}')`);
     expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
@@ -1100,9 +1101,9 @@ describe('a run of the Horses alone', () => {
 
   it('always answers that the whole club was not certified', () => {
     expect(source).toMatch(
-      /if \(only === ONLY_HORSES\)\s+return \{ unknown: \(await horses\(\)\) \?\? 'this run was asked for the Horses alone' \};/
+      /if \(only === ONLY_HORSES\) \{[^}]*await horses\(\), await horseEvents\(\)[^}]*\|\| 'this run was asked for the Horses alone' \}/
     );
-    expect(source).toMatch(/const untried = await horses\(\);/);
+    expect(source).toMatch(/for \(const run of \[horses, horseEvents\]\)/);
     expect(
       verdict({
         gate: { carries: true },

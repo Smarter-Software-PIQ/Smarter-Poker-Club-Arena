@@ -83,8 +83,10 @@ describe('wallets can send, receive and earn - wired to the real doors', () => {
     expect(PAGE).toContain("'/api/store/diamond-transfer'");
     expect(PAGE).toContain('body: { recipientId, amount }');
     // Friends only: the picker is the friend list, both directions.
-    expect(PAGE).toContain(".from('friendships')");
-    expect(PAGE).toContain(".eq('status', 'accepted')");
+    expect(PAGE).toContain('readWalletFriends(user.id)');
+    const friends = readFileSync(resolve(__dirname, '../src/services/walletFriends.ts'), 'utf8');
+    expect(friends).toContain(".from('friendships')");
+    expect(friends).toContain(".eq('status', 'accepted')");
     /* The floor is ONE diamond: send_wallet_diamond_transfer refuses only
        p_amount <= 0 (read on production 2026-09-13). The 10 this pinned was
        an invention that refused sends the platform allows. */

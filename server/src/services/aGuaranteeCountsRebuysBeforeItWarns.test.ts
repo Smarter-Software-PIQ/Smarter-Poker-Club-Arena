@@ -44,7 +44,10 @@ const row = (over: Record<string, unknown>) => ({
 
 let host = 0;
 /** Returns only the columns the check asked for, as the database does. */
-async function warnedAbout(board: Array<Record<string, unknown>>): Promise<unknown[]> {
+async function warnedAbout(
+  board: Array<Record<string, unknown>>,
+  clubUnion: string | null = null
+): Promise<unknown[]> {
   mocks.from.mockImplementation((table: string) => {
     let columns: string[] = [];
     const query: Record<string, unknown> = {};
@@ -53,7 +56,7 @@ async function warnedAbout(board: Array<Record<string, unknown>>): Promise<unkno
       columns = list.split(',').map((c) => c.trim());
       return query;
     };
-    query.or = async () => ({ data: [{ id: 'club' }], error: null });
+    query.or = async () => ({ data: [{ id: 'club', union_id: clubUnion }], error: null });
     query.limit = async () => ({
       data: board.map((r) => Object.fromEntries(columns.map((c) => [c, r[c]]))),
       error: null,
@@ -80,5 +83,26 @@ describe('the hourly supply check counts what rebuys and add-ons pay', () => {
 
   it('still warns about a guarantee too large even with them', async () => {
     expect(await warnedAbout([row({ guaranteed_prize: 50_000 })])).toEqual(['nightly']);
+  });
+});
+
+describe('a count of Horses is asked only of a club Horses can enter', () => {
+  beforeEach(() => mocks.raise.mockClear());
+  const short = [row({ is_rebuy: false, add_on_available: false })];
+  const none = { fleet: 0, free: 0 };
+
+  it('says nothing about a club outside every union that has no Horses (Alaska Aces, 2027-01-01)', async () => {
+    mocks.supply.mockResolvedValueOnce(none);
+    expect(await warnedAbout(short)).toEqual([]);
+  });
+
+  it('still warns when a union has none left', async () => {
+    mocks.supply.mockResolvedValueOnce(none);
+    expect(await warnedAbout(short, 'union')).toEqual(['nightly']);
+  });
+
+  it('still warns a club outside every union that has some, and too few', async () => {
+    mocks.supply.mockResolvedValueOnce({ fleet: 10, free: 10 });
+    expect(await warnedAbout(short)).toEqual(['nightly']);
   });
 });

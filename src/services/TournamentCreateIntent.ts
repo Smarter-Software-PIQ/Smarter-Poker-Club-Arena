@@ -22,7 +22,12 @@ const prefix = 'ca:tournament-create:v1:';
 const running = new Map<string, Promise<unknown[]>>();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class TournamentCreateRetiredError extends Error {}
-export class TournamentCreateRefusedError extends Error {}
+export class TournamentCreateRefusedError extends Error {
+  constructor(message?: string) {
+    super(message);
+    this.name = 'TournamentCreateRefusedError';
+  }
+}
 
 function decode(raw: string | null, actorId: string, clubId: string): Bundle | null {
   if (raw === null) return null;

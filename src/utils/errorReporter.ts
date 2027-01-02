@@ -200,6 +200,27 @@ function buildReport(error: unknown, context: string): Error {
   return reported;
 }
 
+const EXPECTED_USER_REFUSAL_NAMES = new Set([
+  'TournamentConfigRefusedError',
+  'TournamentCreateRefusedError',
+  'ScheduleCreateRefusedError',
+  'CashoutRefusedError',
+  'SpinCommandRefusedError',
+]);
+
+/**
+ * True for typed user/form/policy refusals where the server or client validator
+ * rejected the input cleanly and rolled back (never a crash or platform freeze).
+ * Freeze refusals (isPlatformFrozenError) intentionally return false so
+ * fn_client_error_health continues counting PLATFORM_FROZEN on its dedicated gauge.
+ */
+export function isExpectedUserRefusal(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  if (isPlatformFrozenError(error)) return false;
+  const name = safeReadString(error, 'name');
+  return name !== null && EXPECTED_USER_REFUSAL_NAMES.has(name);
+}
+
 /**
  * Report an error to the local console.
  * @param error - The error object or message string
@@ -222,6 +243,9 @@ export function reportError(error: unknown, context: string, extra?: Record<stri
     if (wasCancelledByLeavingPage(error)) return;
     if (isTransientBackgroundTransportError(error)) {
       console.warn(`[${context}] (suppressed offline/background transport failure)`, error);
+      return;
+    }
+    if (isExpectedUserRefusal(error)) {
       return;
     }
     // Always log to console for dev visibility

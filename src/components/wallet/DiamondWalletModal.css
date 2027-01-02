@@ -184,6 +184,12 @@
   font-size: 16px;
 }
 
+/* The friend search, spaced like the form's other fields. */
+.diamond-wallet-transfer .friend-search {
+  display: grid;
+  gap: 1.6cqw;
+}
+
 /* The transfer's own buttons and the Send Diamonds toggle: lit words. */
 .diamond-wallet-transfer button,
 .diamond-wallet-modal__buy-btn,
