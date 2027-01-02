@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/client-wiring-20270102 - runningDeadline is the clock inside requestDeadline, which every first read at boot already goes through from the entry. 60 lines, no imports. Loading it lazily would leave the first requests of a frozen phone on the old timer, which is the fault it fixes.",
+  "modules": ["src/utils/runningDeadline.ts"]
+}
