@@ -53,6 +53,7 @@ import {
 import { describeError, describeErrorCauses, reportError } from './services/errorReporter.js';
 import { installProcessFaultHandlers } from './engine/TableFaultBoundary.js';
 import { startGcPauseMonitor } from './observability/gcPauseMonitor.js';
+import { startLoopHoldMonitor } from './observability/loopHoldMonitor.js';
 import {
   flushEngineLifecycleLogs,
   recordEngineLifecycleLog,
@@ -893,3 +894,5 @@ installProcessFaultHandlers(process, fatal);
 // A long V8 GC pause stops every table at once; name it when it happens
 // (observability/gcPauseMonitor.ts). Observes only; changes no heap flag.
 startGcPauseMonitor();
+// What held the one event loop, with the marking the number above leaves out.
+startLoopHoldMonitor();

@@ -36,8 +36,12 @@ tests:
                 percentile over the last minute and averaged over five, has been
                 above 80 ms for ten minutes outside a break. Cash hands then start
                 late even while the database answers at its usual speed. Agents:
-                find what fills the thread (CPU profile, garbage collection share,
-                Horse turns prepared per second) before looking at the database.
+                read what held the thread first: engine_lifecycle_logs where
+                event = 'event_loop_hold' (one row a minute: garbage-collection
+                cycle, named work, the rest). Do not take
+                poker_engine_gc_pause_* for what collection cost: it leaves out the
+                marking. Never profile the serving engine at a busy hour: starting
+                the profile stops every table for about 4 seconds.
               runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
       - alertname: EngineMainThreadFull
         eval_time: 70m
@@ -54,8 +58,12 @@ tests:
                 percentile over the last minute and averaged over five, has been
                 above 80 ms for ten minutes outside a break. Cash hands then start
                 late even while the database answers at its usual speed. Agents:
-                find what fills the thread (CPU profile, garbage collection share,
-                Horse turns prepared per second) before looking at the database.
+                read what held the thread first: engine_lifecycle_logs where
+                event = 'event_loop_hold' (one row a minute: garbage-collection
+                cycle, named work, the rest). Do not take
+                poker_engine_gc_pause_* for what collection cost: it leaves out the
+                marking. Never profile the serving engine at a busy hour: starting
+                the profile stops every table for about 4 seconds.
               runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
       - alertname: EngineMainThreadFull
         eval_time: 78m
@@ -78,8 +86,12 @@ tests:
                 percentile over the last minute and averaged over five, has been
                 above 80 ms for ten minutes outside a break. Cash hands then start
                 late even while the database answers at its usual speed. Agents:
-                find what fills the thread (CPU profile, garbage collection share,
-                Horse turns prepared per second) before looking at the database.
+                read what held the thread first: engine_lifecycle_logs where
+                event = 'event_loop_hold' (one row a minute: garbage-collection
+                cycle, named work, the rest). Do not take
+                poker_engine_gc_pause_* for what collection cost: it leaves out the
+                marking. Never profile the serving engine at a busy hour: starting
+                the profile stops every table for about 4 seconds.
               runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
       - alertname: EngineMainThreadFull
         eval_time: 105m
@@ -96,8 +108,12 @@ tests:
                 percentile over the last minute and averaged over five, has been
                 above 80 ms for ten minutes outside a break. Cash hands then start
                 late even while the database answers at its usual speed. Agents:
-                find what fills the thread (CPU profile, garbage collection share,
-                Horse turns prepared per second) before looking at the database.
+                read what held the thread first: engine_lifecycle_logs where
+                event = 'event_loop_hold' (one row a minute: garbage-collection
+                cycle, named work, the rest). Do not take
+                poker_engine_gc_pause_* for what collection cost: it leaves out the
+                marking. Never profile the serving engine at a busy hour: starting
+                the profile stops every table for about 4 seconds.
               runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
       - alertname: EngineMainThreadFull
         eval_time: 120m

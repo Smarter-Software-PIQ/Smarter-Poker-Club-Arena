@@ -166,7 +166,13 @@ delay was first put down to the database.
 
 1. Compare the database's own time per call with the time the engine records for the
    same call. If only the engine's is long, the thread is the cause.
-2. Read `rate(poker_engine_gc_pause_duration_ms_total[5m]) / 10`: the percentage of
-   the thread spent on garbage collection. About 5 is usual; December 31 showed 9 to 11
-   for minor collections alone.
-3. Take a CPU profile while it lasts, and reduce the largest share.
+2. Read what held the thread: `select created_at, message, detail from
+engine_lifecycle_logs where event = 'event_loop_hold' order by created_at desc`, or
+   `rate(poker_engine_loop_hold_ms_total[5m])` by `part`. `in_gc_cycle` is the time
+   held inside a full garbage-collection cycle, marking included.
+   `poker_engine_gc_pause_duration_ms_total` leaves the marking out: on January 1, 2027
+   it said 68 ms where the tables waited 432 ms, and garbage collection was ruled out
+   because of it. It is still right for minor collections (about 5% of the thread is
+   usual; December 31 showed 9 to 11).
+3. Do not profile the serving engine at a busy hour. Starting a CPU profile stops every
+   table for about 4 seconds; the four runs of December 31 are its four highest peaks.

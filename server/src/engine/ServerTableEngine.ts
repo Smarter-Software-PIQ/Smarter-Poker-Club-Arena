@@ -23,6 +23,7 @@
  * declarations for the hooks each layer calls on the layer below.
  */
 
+import { inLoopSection } from '../observability/loopSections.js';
 import * as EngineMetrics from '../observability/engineInstruments.js';
 import { reportError } from '../services/errorReporter.js';
 import { ServerTableEngineHandEvents } from './ServerTableEngineHandEvents.js';
@@ -775,7 +776,8 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     // All game-state delivery now flows through the native WS hub.
     if (this.hub) {
       if (typeof this.hub.publishLazy === 'function') {
-        this.hub.publishLazy(this.tableId, buildPayload);
+        const lazyHub = this.hub;
+        inLoopSection('table_broadcast', () => lazyHub.publishLazy(this.tableId, buildPayload));
       } else {
         const payload = buildPayload();
         if (payload) this.hub.publish(this.tableId, payload);

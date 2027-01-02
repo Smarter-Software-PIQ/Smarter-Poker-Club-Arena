@@ -1,4 +1,5 @@
 import { ownTurnArmRefusal } from './PreActionOnOwnTurn.js';
+import { inLoopSection } from '../observability/loopSections.js';
 import { horseDecisionShard } from './horseDecision/shard.js';
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import {
@@ -4099,7 +4100,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // A horse account whose own client is driving the seat plays on the
     // human clock above (isOwnClientControlling); the brain stays out.
     if (player.is_horse && !this.isOwnClientControlling(player.user_id)) {
-      this.scheduleHorseAction(player, seat, enginePlayer, state);
+      inLoopSection('horse_turn', () =>
+        this.scheduleHorseAction(player, seat, enginePlayer, state)
+      );
     }
   }
 
@@ -5086,8 +5089,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       })(),
       // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD, option omahaOpponentLifetimeHud): every live opponent's lifetime
       // public profile while armed for PLO4/PLO5 cash; {} otherwise (the snapshot and its key are unchanged).
-      ...opponentHudSnapshotField(gameState, decisionPlayer.user_id, Date.now()),
-      ...opponentRecordSnapshotField(gameState, decisionPlayer.user_id),
+      ...inLoopSection('opponent_record', () =>
+        opponentHudSnapshotField(gameState, decisionPlayer.user_id, Date.now())
+      ),
+      ...inLoopSection('opponent_record', () =>
+        opponentRecordSnapshotField(gameState, decisionPlayer.user_id)
+      ),
       // THE JAMMER'S SHOWN RE-JAM RECORD (holdemTournamentFoldToAJamIsPricedOnTheJammersOwnShownJams, default off): the
       // one all-in opponent's 18 counts at that option's node; {} otherwise (the snapshot and its key are unchanged).
       ...shownJamsSnapshotField(gameState, decisionPlayer.user_id),

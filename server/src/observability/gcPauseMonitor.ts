@@ -25,10 +25,18 @@
  * throttled.
  *
  * It changes no heap size or GC flag; it only observes.
+ *
+ * WHAT THESE NUMBERS LEAVE OUT (2027-01-02). V8 times the last stop of a full
+ * collection here and not the marking the main thread does before it. On
+ * January 1 the median full collection was reported as 68 ms and held the loop
+ * for 432 ms, and a check that read this number ruled garbage collection out.
+ * For what a collection cost the tables read loopHoldMonitor.ts
+ * (`poker_engine_loop_hold_ms_total{part="in_gc_cycle"}`), never these.
  */
 import { PerformanceObserver, constants } from 'node:perf_hooks';
 import { recordEngineLifecycleLog } from '../services/engineLifecycleLog.js';
 import { alwaysOnRegistry } from './engineInstruments.js';
+import { noteLoopGc } from './loopHoldMonitor.js';
 
 export const GC_PAUSE_THRESHOLD_MS = 500;
 export const GC_PAUSE_REPORT_WINDOW_MS = 60_000;
@@ -73,6 +81,7 @@ export interface GcPauseReport {
 /** Minimal shape of a perf_hooks `gc` entry (Node 22: kind is in `detail`). */
 export interface GcEntryLike {
   duration: number;
+  startTime?: number;
   detail?: unknown;
 }
 
@@ -81,7 +90,7 @@ export interface GcPauseMonitorOptions {
   windowMs?: number;
   now?: () => number;
   /** Optional observer invoked for every valid GC pause, including pauses below thresholdMs. */
-  onAny?: (kind: GcKind, durationMs: number) => void;
+  onAny?: (kind: GcKind, durationMs: number, startTimeMs?: number) => void;
   /** Every long pause, never throttled (metrics). */
   count: (kind: GcKind, durationMs: number) => void;
   /** At most one per window (durable log + console). */
@@ -109,7 +118,7 @@ export class GcPauseMonitor {
       const detail = entry.detail as { kind?: unknown } | undefined;
       const kind = gcKindName(typeof detail?.kind === 'number' ? detail.kind : undefined);
       if (Number.isFinite(durationMs) && durationMs >= 0) {
-        this.options.onAny?.(kind, durationMs);
+        this.options.onAny?.(kind, durationMs, entry.startTime);
       }
       if (!isLongGcPause(durationMs, this.thresholdMs)) return false;
       this.options.count(kind, durationMs);
@@ -153,7 +162,7 @@ const observedPauses = alwaysOnRegistry.counter(
 );
 const observedPauseDurationMs = alwaysOnRegistry.counter(
   'poker_engine_gc_pause_duration_ms_total',
-  'Cumulative V8 garbage-collection pause milliseconds observed since boot (label: kind)'
+  'Cumulative V8 garbage-collection stops in ms since boot (label: kind). Leaves out main-thread marking: read poker_engine_loop_hold_ms_total{part="in_gc_cycle"}'
 );
 const maxObservedPauseMs = alwaysOnRegistry.gauge(
   'poker_engine_gc_pause_max_observed_ms',
@@ -177,7 +186,9 @@ export function startGcPauseMonitor(thresholdMs = GC_PAUSE_THRESHOLD_MS): void {
   if (observer) return;
   const monitor = new GcPauseMonitor({
     thresholdMs,
-    onAny: (kind, durationMs) => {
+    onAny: (kind, durationMs, startTimeMs) => {
+      if (startTimeMs !== undefined)
+        noteLoopGc({ kind, startTime: startTimeMs, duration: durationMs });
       observedPauses.inc(1, { kind });
       observedPauseDurationMs.inc(durationMs, { kind });
       if (durationMs > maxObservedSeenMs) {
