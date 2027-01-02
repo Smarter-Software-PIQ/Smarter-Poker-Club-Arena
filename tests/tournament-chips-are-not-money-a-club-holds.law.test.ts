@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { newestFunction } from './helpers/promoRulesToday';
 import type { PromoStory } from './helpers/promoStory';
 import {
   ask,
@@ -119,6 +120,15 @@ describe('what a club holds before it joins a union', () => {
   it('an event nobody has entered is not in the way, and the join closes it', () => {
     expect(list(s, event('REGISTERING', false))).toMatchObject({ is_empty: true, steps: [] });
     expect(route(s, event('REGISTERING', false))).toBe('joined');
+  });
+
+  it('names the states that are not over, so no ended event is read to find them', () => {
+    // NOT IN ('COMPLETED', 'CANCELLED') has no index: on a full-size copy the list went from 125,018 to 326,556 pages.
+    const body = newestFunction('public.fn_club_union_join_blockers');
+    expect(body).toMatch(
+      /t\.status IN \('ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'COMPLETING', 'BAGGED'\)/
+    );
+    expect(body).not.toMatch(/status\s+NOT\s+IN/i);
   });
 
   it('what an event owes is still counted as chips', () => {

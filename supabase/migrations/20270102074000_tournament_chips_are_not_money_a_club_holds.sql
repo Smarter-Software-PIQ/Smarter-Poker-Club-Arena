@@ -21,7 +21,7 @@
 --
 -- @standalone-clubs: only a club outside every union is asked this, and its list becomes true.
 -- @replaces-md5: public.fn_club_union_join_blockers(uuid)=bd081aa20964e11d39704bcc3d66eed5
--- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = '4b0efd15834b980bb74cf237a8e580e1'
+-- @live-proof: md5(pg_get_functiondef('public.fn_club_union_join_blockers(uuid)'::regprocedure)) = 'a7a7555d3e192e88246a7fffb114099a'
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_club_union_join_blockers(uuid)', 'EXECUTE')
 
 BEGIN;
@@ -168,7 +168,9 @@ BEGIN
   -- not wait for anybody: the join cancels it.
   SELECT COUNT(*) INTO v_events
     FROM tournaments t
-   WHERE t.club_id = p_club_id AND t.status NOT IN ('COMPLETED', 'CANCELLED')
+   WHERE t.club_id = p_club_id
+     -- Every state that is not over, named, so the index on state answers and no ended event is read.
+     AND t.status IN ('ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'COMPLETING', 'BAGGED')
      AND (t.started_at IS NOT NULL OR t.status IN ('RUNNING', 'COMPLETING', 'BAGGED')
        OR EXISTS (SELECT 1 FROM tournament_players p WHERE p.tournament_id = t.id));
 
