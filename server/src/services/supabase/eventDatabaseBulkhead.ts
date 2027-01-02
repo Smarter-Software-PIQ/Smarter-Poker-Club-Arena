@@ -528,6 +528,9 @@ export const EVENT_DB_SERIALIZED_REBUY_RPCS: ReadonlySet<string> = new Set([
   'fn_register_horse_for_tournament',
   'fn_register_horse_for_tournament_to_target',
   'fn_seat_horse_in_seat_first_game',
+  // A borrowed Horse's entry, asked for by the Horse floor for no one event: it has no event to queue under, runs in the
+  // background lane, one at a time, and waits at most 250 ms for any lock (20270102073255).
+  'fn_club_horses_arrive_at_events',
   'fn_execute_tournament_terminal_request',
   'fn_execute_capped_satellite_terminal_request',
   'fn_settle_satellite_qualifiers',
@@ -546,6 +549,7 @@ export const EVENT_DB_LANE_PURCHASE_RPCS: ReadonlySet<string> = new Set([
   'fn_register_horse_for_tournament',
   'fn_register_horse_for_tournament_to_target',
   'fn_seat_horse_in_seat_first_game',
+  'fn_club_horses_arrive_at_events',
 ]);
 
 /** The priority one event-scoped request is admitted with. */

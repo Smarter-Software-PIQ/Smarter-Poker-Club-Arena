@@ -34,6 +34,7 @@ const DOORS = ['checks', 'doors']
 const ONE_DOOR = [
   '20270102063111_a_union_has_one_open_leave_request_from_a_club',
   '20270102063118_one_door_into_and_out_of_a_union',
+  '20270102071114_a_union_membership_ends_only_at_its_door',
 ].map((name) => read(`supabase/migrations/${name}.sql`));
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const [OWNER, HOST, PLAYER, HORSE, AGENT, OTHER] = [1, 2, 3, 4, 5, 6].map(id);
@@ -752,5 +753,33 @@ describe('one door in, one door out', () => {
     db.sql(`UPDATE auth.users SET email = 'cert@example.invalid' WHERE id = '${HOST}'`);
     apply(db);
     expect(told(db)).toEqual([]);
+  });
+});
+
+describe('a membership ends only at its door', () => {
+  it('refuses a membership deleted or moved by hand, and lets a deleted club take its own', () => {
+    const db = inside('now');
+    const inUnion = () =>
+      db.one(
+        `SELECT count(*) FROM public.union_clubs WHERE club_id='${CLUB}' AND union_id='${UNION}'`
+      );
+    // By the service key's hand, which is how both routes did it.
+    for (const statement of [
+      `DELETE FROM public.union_clubs WHERE club_id = '${CLUB}'`,
+      `UPDATE public.union_clubs SET union_id = '${id(12)}' WHERE club_id = '${CLUB}'`,
+    ])
+      expect(() => db.sql(statement)).toThrow(/A Club Leaves A Union Through Its Own Door/);
+    // Naming another membership opens nothing.
+    expect(() =>
+      db.sql(`BEGIN; SELECT set_config('app.club_leaves_union', (SELECT id::text FROM public.union_clubs WHERE club_id='${SIBLING}'), true);
+        DELETE FROM public.union_clubs WHERE club_id = '${CLUB}'; COMMIT;`)
+    ).toThrow(/Its Own Door/);
+    expect(inUnion()).toBe('1');
+    db.sql(`UPDATE public.union_clubs SET club_commission_rate = 0.8 WHERE club_id = '${CLUB}'`);
+    expect(release(db).success).toBe(true);
+    expect(inUnion()).toBe('0');
+    db.sql(`SET session_replication_role = replica; DELETE FROM public.clubs WHERE id = '${SIBLING}';
+      SET session_replication_role = origin; DELETE FROM public.union_clubs WHERE club_id = '${SIBLING}';`);
+    expect(db.one(`SELECT count(*) FROM public.union_clubs`)).toBe('0');
   });
 });
