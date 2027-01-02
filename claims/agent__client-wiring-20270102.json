@@ -1,0 +1,8 @@
+{
+  "branch": "agent/client-wiring-20270102",
+  "feature": "Request deadlines survive a frozen page; dead admin switches; failed reads are not none",
+  "holder": "sw2-client",
+  "claimedAt": "2027-01-02T15:10:15.798Z",
+  "renewedAt": "2027-01-02T15:10:15.798Z",
+  "expiresAt": "2027-01-02T19:10:15.798Z"
+}
