@@ -687,8 +687,6 @@ export default function MicroTasksMenu({
       offer={{ ...offer, ...ratingOverrides[offer.id] }}
       saved={savedIdSet.has(offer.id)}
       onToggleSave={handleToggleSave}
-      player={userId}
-      clickTime={new Date().toISOString()}
       onStart={(item) => {
         setRatingFeedback('');
         void handleSelectOffer(item);
@@ -888,12 +886,12 @@ export default function MicroTasksMenu({
           {dailyStillListed && (
             <section className="micro-featured-daily" aria-label="Featured Offer Of The Day">
               <h3 className="micro-subhead">Featured Offer Of The Day</h3>
-              {card(dailyStillListed.offer)}
               {dailyStillListed.bonusDiamonds !== undefined && (
                 <p className="micro-line">
                   Bonus {dailyStillListed.bonusDiamonds.toLocaleString('en-US')} Diamonds
                 </p>
               )}
+              {card(dailyStillListed.offer)}
             </section>
           )}
 
@@ -1147,13 +1145,7 @@ export default function MicroTasksMenu({
                   {ratingFeedback && <small role="status">{ratingFeedback}</small>}
                 </div>
 
-                <MicroTaskProblem
-                  offer={modal.offer}
-                  player={userId}
-                  clickTime={new Date().toISOString()}
-                  inProgressItem={modal.inProgressItem}
-                  onMissingCredit={(item) => void handleMissingClaim(item)}
-                />
+                <MicroTaskProblem offer={modal.offer} />
 
                 {modal.offer.milestones.length > 0 && (
                   <div className="micro-task-modal__milestones">

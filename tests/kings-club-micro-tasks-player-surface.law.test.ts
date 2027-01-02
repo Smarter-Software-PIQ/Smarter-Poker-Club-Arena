@@ -13,6 +13,7 @@ import {
 } from '../src/lib/microTasksFeedCache';
 import {
   OFFERWALL_CHIP_MILESTONES_PATH,
+  OFFER_PROBLEMS,
   claimMicroTasksChipMilestone,
 } from '../src/lib/microTasksPlayer';
 import type { EarnFeedState } from '../src/lib/earnDiamondsFeed';
@@ -39,6 +40,7 @@ const card = readFileSync('src/components/lobby/MicroTaskCard.tsx', 'utf8');
 const menu = readFileSync('src/components/lobby/MicroTasksMenu.tsx', 'utf8');
 const section = readFileSync('src/components/lobby/MicroTasksSection.tsx', 'utf8');
 const panel = readFileSync('src/components/lobby/MicroTasksPlayerPanel.tsx', 'utf8');
+const reminders = readFileSync('src/components/lobby/MicroTasksReminders.tsx', 'utf8');
 const problem = readFileSync('src/components/lobby/MicroTaskProblem.tsx', 'utf8');
 const app = readFileSync('src/App.tsx', 'utf8');
 const purge = readFileSync('src/utils/clearUserCaches.ts', 'utf8');
@@ -130,17 +132,26 @@ describe('LAW: Kings Club Micro Tasks player surface', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).not.toContain('/claim');
   });
 
-  it('puts Problem With This Offer on every card and links missing credit', () => {
+  it('puts the tasks first, and Problem With This Offer on every card', () => {
     expect(card).toContain('MicroTaskProblem');
     expect(menu).toContain('MicroTaskProblem');
     expect(problem).toContain('Problem With This Offer?');
-    expect(problem).toContain('MISSING_CREDIT_BUTTON');
-    expect(problem).toContain('clickTime');
-    expect(section).toContain('MicroTasksPlayerPanel');
+    // World Hub refuses a report with no reason, and links "not paid" to the missing credit.
+    expect(OFFER_PROBLEMS.map((row) => row.id)).toEqual([
+      'wont_open',
+      'not_paid',
+      'wrong_reward',
+      'wrong_steps',
+      'other',
+    ]);
+    // The tasks come first. What to do with the Diamonds is under them.
+    expect(section.indexOf('<MicroTasksPlayerPanel')).toBeGreaterThan(
+      section.indexOf('<MicroTasksMenu')
+    );
     expect(panel).toContain('Hide My Name On This Board');
     expect(panel).toContain('playerDisplayName');
     expect(panel).not.toMatch(/\{\s*row\.username\s*\}/);
-    expect(panel).toContain('Stop These Reminders');
+    expect(reminders).toContain('Stop Task Reminders');
     expect(panel).not.toMatch(/sms|text message/i);
   });
 

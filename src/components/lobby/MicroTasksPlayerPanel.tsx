@@ -2,289 +2,251 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   claimMicroTasksChipMilestone,
   readMicroTasksChipMilestones,
-  readMicroTasksComeback,
   readMicroTasksLeaderboard,
   readMicroTasksSpendOptions,
-  setMicroTasksComebackOptOut,
   setMicroTasksLeaderboardPrivacy,
   spendMicroTasksDiamonds,
-  type ChipMilestone,
-  type ComebackNudge,
-  type LeaderboardRow,
-  type SpendOption,
+  type ChipMilestonesRead,
+  type LeaderboardRead,
+  type PlayerReadStatus,
+  type SpendRead,
 } from '../../lib/microTasksPlayer';
 import { playerDisplayName } from '../../utils/playerDisplayName';
+import { ArenaRow, ArenaState } from '../ops/ArenaOps';
 import './ClubPromotions.css';
 
-function Retry({ words, onRetry }: { words: string; onRetry: () => void }) {
+const figure = (amount: number) => amount.toLocaleString('en-US');
+
+/** A list that has no rows to draw: still reading, nothing there, or not read. */
+function ListState({
+  status,
+  reading,
+  empty,
+  error,
+  onRetry,
+}: {
+  status: PlayerReadStatus | undefined;
+  reading: string;
+  empty: string;
+  error?: string;
+  onRetry: () => void;
+}) {
+  if (!status) return <ArenaState tone="loading" title={reading} />;
+  if (status === 'empty') return <ArenaState tone="empty" title={empty} />;
+  if (status === 'signed_out') return <ArenaState tone="empty" title="Sign In Again To See This" />;
   return (
-    <div className="club-offers-retry">
-      {words}
-      <button type="button" onClick={onRetry}>
-        Retry This List
-      </button>
-    </div>
+    <ArenaState
+      tone="error"
+      title={error || 'This List Could Not Be Loaded'}
+      actions={
+        <button type="button" onClick={onRetry}>
+          Retry This List
+        </button>
+      }
+    />
   );
 }
 
-export default function MicroTasksPlayerPanel({
-  userId,
-  onOpenOffer,
-}: {
-  userId: string;
-  onOpenOffer?: (offerId: string) => void;
-}) {
-  const [leaders, setLeaders] = useState<LeaderboardRow[]>([]);
-  const [optOut, setOptOut] = useState(false);
-  const [leaderStatus, setLeaderStatus] = useState('loading');
-  const [leaderError, setLeaderError] = useState('');
-  const [spend, setSpend] = useState<SpendOption[]>([]);
-  const [spendStatus, setSpendStatus] = useState('loading');
-  const [spendError, setSpendError] = useState('');
-  const [spendNote, setSpendNote] = useState('');
-  const [spendHref, setSpendHref] = useState('');
-  const [milestones, setMilestones] = useState<ChipMilestone[]>([]);
-  const [mileStatus, setMileStatus] = useState('loading');
-  const [mileError, setMileError] = useState('');
-  const [mileNote, setMileNote] = useState('');
-  const [nudge, setNudge] = useState<ComebackNudge | null>(null);
-  const [comeStatus, setComeStatus] = useState('loading');
-  const [comeError, setComeError] = useState('');
-  const [comeOptOut, setComeOptOut] = useState(false);
+/** What a player does with Diamonds from tasks. It sits under the tasks: the tasks come first. */
+export default function MicroTasksPlayerPanel({ userId }: { userId: string }) {
+  const [board, setBoard] = useState<LeaderboardRead>();
+  const [boardNote, setBoardNote] = useState('');
+  const [spend, setSpend] = useState<SpendRead>();
+  const [miles, setMiles] = useState<ChipMilestonesRead>();
+  // What the last press answered, on the row that was pressed.
+  const [answered, setAnswered] = useState({ id: '', words: '', href: '' });
   // One purchase at a time: every press is a new request, so a second tap would pay twice.
   const [buying, setBuying] = useState(false);
   const buyingNow = useRef(false);
-  const buy = <Answer extends { ok: boolean; error: string }>(
-    ask: () => Promise<Answer>,
-    done: (answer: Answer) => void
+
+  const loadBoard = useCallback(async () => setBoard(await readMicroTasksLeaderboard()), []);
+  const loadSpend = useCallback(async () => setSpend(await readMicroTasksSpendOptions()), []);
+  const loadMiles = useCallback(async () => setMiles(await readMicroTasksChipMilestones()), []);
+
+  useEffect(() => {
+    void loadBoard();
+    void loadSpend();
+    void loadMiles();
+  }, [userId, loadBoard, loadSpend, loadMiles]);
+
+  const buy = async (
+    id: string,
+    ask: () => Promise<{ ok: boolean; error: string; href?: string; note?: string }>,
+    done: string
   ) => {
     if (buyingNow.current) return;
     buyingNow.current = true;
     setBuying(true);
-    void ask()
-      .then(done)
-      .finally(() => {
-        buyingNow.current = false;
-        setBuying(false);
+    setAnswered({ id: '', words: '', href: '' });
+    try {
+      const answer = await ask();
+      setAnswered({
+        id,
+        words: answer.ok ? answer.note || done : answer.error || 'Try Again.',
+        href: answer.href ?? '',
       });
+      if (answer.ok) void loadMiles();
+    } finally {
+      buyingNow.current = false;
+      setBuying(false);
+    }
   };
-
-  const loadLeaders = useCallback(async () => {
-    setLeaderStatus('loading');
-    const answer = await readMicroTasksLeaderboard();
-    setLeaders(answer.rows);
-    setOptOut(answer.optOut);
-    setLeaderStatus(answer.status);
-    setLeaderError(answer.error);
-  }, []);
-
-  const loadSpend = useCallback(async () => {
-    setSpendStatus('loading');
-    const answer = await readMicroTasksSpendOptions();
-    setSpend(answer.options);
-    setSpendStatus(answer.status);
-    setSpendError(answer.error);
-  }, []);
-
-  const loadMiles = useCallback(async () => {
-    setMileStatus('loading');
-    const answer = await readMicroTasksChipMilestones();
-    setMilestones(answer.milestones);
-    setMileStatus(answer.status);
-    setMileError(answer.error);
-  }, []);
-
-  const loadComeback = useCallback(async () => {
-    setComeStatus('loading');
-    const answer = await readMicroTasksComeback();
-    setNudge(answer.nudge);
-    setComeOptOut(answer.optOut);
-    setComeStatus(answer.status);
-    setComeError(answer.error);
-  }, []);
-
-  useEffect(() => {
-    void loadLeaders();
-    void loadSpend();
-    void loadMiles();
-    void loadComeback();
-  }, [userId, loadLeaders, loadSpend, loadMiles, loadComeback]);
+  const answerOn = (id: string) =>
+    answered.id === id ? (
+      <span role="status">
+        {answered.words} {answered.href && <a href={answered.href}>Open That Page</a>}
+      </span>
+    ) : null;
 
   return (
-    <div className="micro-player-panel">
-      {comeStatus === 'ready' && nudge && !comeOptOut && (
-        <section className="micro-comeback" aria-label="Comeback Reminder">
-          <p>
-            {nudge.words ||
-              (nudge.diamondsRemaining !== null
-                ? `You're 1 Step From ${nudge.diamondsRemaining.toLocaleString('en-US')} Diamonds`
-                : nudge.title)}
-          </p>
-          {nudge.offerId && onOpenOffer && (
-            <button type="button" onClick={() => onOpenOffer(nudge.offerId)}>
-              Continue Task
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              void setMicroTasksComebackOptOut(true).then((answer) => {
-                if (answer.ok) {
-                  setComeOptOut(true);
-                  setNudge(null);
-                } else setComeError(answer.error);
-              });
-            }}
-          >
-            Stop These Reminders
-          </button>
-        </section>
-      )}
-      {(comeStatus === 'unavailable' || comeStatus === 'error') && comeError && (
-        <Retry words={comeError} onRetry={() => void loadComeback()} />
-      )}
-
-      <section className="micro-leaders" aria-label="Weekly Top Earners">
-        <h3 className="micro-subhead">Weekly Top Earners</h3>
-        <p>Diamonds Earned From Micro Tasks. Usernames Only.</p>
-        <label className="micro-leaders__opt">
-          <input
-            type="checkbox"
-            checked={optOut}
-            onChange={(event) => {
-              const next = event.target.checked;
-              void setMicroTasksLeaderboardPrivacy(next).then((answer) => {
-                if (answer.ok) {
-                  setOptOut(answer.optOut);
-                  void loadLeaders();
-                } else setLeaderError(answer.error);
-              });
-            }}
-          />
-          Hide My Name On This Board
-        </label>
-        {leaderStatus === 'loading' && <div role="status">Reading Weekly Top Earners</div>}
-        {(leaderStatus === 'unavailable' || leaderStatus === 'error') && (
-          <Retry
-            words={leaderError || 'Weekly Top Earners Could Not Be Loaded'}
-            onRetry={() => void loadLeaders()}
-          />
-        )}
-        {leaderStatus === 'empty' && <div role="status">No Weekly Top Earners Yet</div>}
-        {leaderStatus === 'ready' && (
-          <ol className="micro-leaders__list">
-            {leaders.map((row) => {
-              const name = playerDisplayName(row);
-              return (
-                <li key={`${row.rank}-${name}`}>
-                  <span>
-                    {row.rank}. {name}
-                  </span>
-                  <b>{row.diamonds.toLocaleString('en-US')} Diamonds</b>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </section>
-
-      <section className="micro-spend" aria-label="Spend Diamonds">
-        <h3 className="micro-subhead">Spend Diamonds</h3>
-        <p>Chips, Kings Club Perks And Prize Tournament Entries.</p>
-        {spendStatus === 'loading' && <div role="status">Reading Diamond Spending Options</div>}
-        {(spendStatus === 'unavailable' || spendStatus === 'error') && (
-          <Retry
-            words={spendError || 'Diamond Spending Options Could Not Be Loaded'}
-            onRetry={() => void loadSpend()}
-          />
-        )}
-        {spendStatus === 'empty' && <div role="status">No Diamond Spending Options Right Now</div>}
-        {spendNote && (
-          <p role="status">
-            {spendNote} {spendHref && <a href={spendHref}>Open That Page</a>}
-          </p>
-        )}
-        {spendStatus === 'ready' && (
-          <ul className="micro-spend__list">
-            {spend.map((option) => (
-              <li key={option.id}>
-                <span>
-                  {option.title} · {option.diamonds.toLocaleString('en-US')} Diamonds
-                  {option.chips !== undefined
-                    ? ` · ${option.chips.toLocaleString('en-US')} Chips`
-                    : ''}
-                </span>
-                <button
-                  type="button"
-                  disabled={buying}
-                  onClick={() =>
-                    buy(
-                      () => spendMicroTasksDiamonds(option.id),
-                      (answer) => {
-                        setSpendNote(
-                          answer.ok
-                            ? answer.note || 'Your Diamonds Were Spent.'
-                            : answer.error || 'Try Again.'
-                        );
-                        setSpendHref(answer.href);
-                        if (answer.ok) void loadSpend();
-                      }
-                    )
-                  }
-                >
-                  Spend {option.diamonds.toLocaleString('en-US')} Diamonds
-                </button>
+    <>
+      <section className="arena-case arena-ops-case" aria-label="Weekly Top Earners">
+        <h2 className="arena-section-title">
+          Weekly Top Earners<small>From Tasks This Week</small>
+        </h2>
+        {board?.status === 'ready' ? (
+          <ol className="arena-ops-rows">
+            {board.rows.map((row) => (
+              <li key={row.rank}>
+                <ArenaRow
+                  index={row.rank}
+                  title={playerDisplayName(row)}
+                  signal={`${figure(row.diamonds)} Diamonds`}
+                />
               </li>
             ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="micro-chip-miles" aria-label="Diamonds To Chips Milestones">
-        <h3 className="micro-subhead">Diamonds To Chips Milestones</h3>
-        {mileStatus === 'loading' && <div role="status">Reading Chip Milestones</div>}
-        {(mileStatus === 'unavailable' || mileStatus === 'error') && (
-          <Retry
-            words={mileError || 'Chip Milestones Could Not Be Loaded'}
-            onRetry={() => void loadMiles()}
+          </ol>
+        ) : (
+          <ListState
+            status={board?.status}
+            reading="Reading Weekly Top Earners"
+            empty="No Weekly Top Earners Yet"
+            error={board?.error}
+            onRetry={() => void loadBoard()}
           />
         )}
-        {mileStatus === 'empty' && <div role="status">No Chip Milestones Right Now</div>}
-        {mileNote && <p role="status">{mileNote}</p>}
-        {mileStatus === 'ready' && (
-          <ul className="micro-chip-miles__list">
-            {milestones.map((level) => (
-              <li key={level.id}>
-                <span>
-                  {level.title}: {level.diamonds.toLocaleString('en-US')} Diamonds For{' '}
-                  {level.chips.toLocaleString('en-US')} Chips
+        {(board?.status === 'ready' || board?.status === 'empty') && (
+          <div className="arena-switch">
+            <button
+              type="button"
+              aria-pressed={board.optOut}
+              onClick={() => {
+                void setMicroTasksLeaderboardPrivacy(!board.optOut).then((answer) => {
+                  setBoardNote(answer.error);
+                  if (answer.ok) void loadBoard();
+                });
+              }}
+            >
+              {board.optOut ? 'My Name Is Hidden On This Board' : 'Hide My Name On This Board'}
+            </button>
+          </div>
+        )}
+        {boardNote && <div role="alert">{boardNote}</div>}
+      </section>
+
+      <section className="arena-case arena-ops-case" aria-label="Spend Diamonds">
+        <h2 className="arena-section-title">
+          Spend Diamonds<small>Chips, Perks, Entries</small>
+        </h2>
+        {spend?.status === 'ready' ? (
+          <ul className="arena-ops-rows">
+            {spend.options.map((option) => (
+              <li key={option.id} className="arena-ledger-row arena-ops-row">
+                <span className="arena-ops-row__copy">
+                  <strong>{option.title}</strong>
+                  <small>{answerOn(option.id) ?? `${figure(option.diamonds)} Diamonds`}</small>
                 </span>
-                {level.claimed ? (
-                  <b>Claimed</b>
-                ) : (
+                <span className="arena-switch micro-buy">
                   <button
                     type="button"
                     disabled={buying}
+                    aria-label={
+                      option.kind === 'chips'
+                        ? `Spend ${figure(option.diamonds)} Diamonds`
+                        : `See ${option.title}`
+                    }
                     onClick={() =>
-                      buy(
-                        () => claimMicroTasksChipMilestone(level.id),
-                        (answer) => {
-                          setMileNote(
-                            answer.ok ? 'Your Milestone Was Claimed.' : answer.error || 'Try Again.'
-                          );
-                          if (answer.ok) void loadMiles();
-                        }
+                      void buy(
+                        option.id,
+                        () => spendMicroTasksDiamonds(option.id),
+                        'Your Diamonds Were Spent.'
                       )
                     }
                   >
-                    Claim
+                    {/* Only chips are bought here. The rest have their own page. */}
+                    {option.kind === 'chips' ? `Spend ${figure(option.diamonds)}` : 'See It'}
                   </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ListState
+            status={spend?.status}
+            reading="Reading Diamond Spending Options"
+            empty="No Diamond Spending Options Right Now"
+            error={spend?.error}
+            onRetry={() => void loadSpend()}
+          />
+        )}
+      </section>
+
+      <section className="arena-case arena-ops-case" aria-label="Diamonds To Chips Milestones">
+        <h2 className="arena-section-title">
+          Diamonds To Chips Milestones
+          {miles?.earned != null && <small>{figure(miles.earned)} Earned From Tasks</small>}
+        </h2>
+        {miles?.status === 'ready' ? (
+          <ul className="arena-ops-rows">
+            {miles.milestones.map((level) => (
+              <li key={level.id} className="arena-ledger-row arena-ops-row">
+                <span className="arena-ops-row__copy">
+                  <strong>
+                    {figure(level.diamonds)} Diamonds For {figure(level.chips)} Promo{' '}
+                    {level.chips === 1 ? 'Chip' : 'Chips'}
+                  </strong>
+                  <small>
+                    {answerOn(level.id) ??
+                      (level.claimed
+                        ? 'You Used This One'
+                        : level.unlocked
+                          ? 'Open To You, Once'
+                          : `Opens At ${figure(level.earned)} Earned From Tasks`)}
+                  </small>
+                </span>
+                {level.unlocked && !level.claimed ? (
+                  <span className="arena-switch micro-buy">
+                    <button
+                      type="button"
+                      disabled={buying}
+                      aria-label={`Claim ${figure(level.chips)} Promo Chips For ${figure(level.diamonds)} Diamonds`}
+                      onClick={() =>
+                        void buy(
+                          level.id,
+                          () => claimMicroTasksChipMilestone(level.id),
+                          'Your Milestone Was Claimed.'
+                        )
+                      }
+                    >
+                      Claim
+                    </button>
+                  </span>
+                ) : (
+                  <b className="micro-state">{level.claimed ? 'Claimed' : 'Locked'}</b>
                 )}
               </li>
             ))}
           </ul>
+        ) : (
+          <ListState
+            status={miles?.status}
+            reading="Reading Chip Milestones"
+            empty="No Chip Milestones Right Now"
+            error={miles?.error}
+            onRetry={() => void loadMiles()}
+          />
         )}
       </section>
-    </div>
+    </>
   );
 }

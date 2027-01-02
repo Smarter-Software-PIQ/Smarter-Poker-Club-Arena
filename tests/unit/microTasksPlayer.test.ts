@@ -8,7 +8,6 @@ import {
 } from '../../src/lib/microTasksFeedCache';
 import {
   parseChipMilestones,
-  parseComebackNudge,
   parseLeaderboardRows,
   parseSpendOptions,
   claimMicroTasksChipMilestone,
@@ -159,9 +158,9 @@ describe('Kings Club Micro Tasks player extras', () => {
   it('reads leaderboard usernames only and never invents a row', () => {
     expect(
       parseLeaderboardRows({
-        rows: [
+        entries: [
           { username: 'Ace', diamonds: 40, email: 'hidden@example.com', is_horse: true },
-          { name: 'Bee', diamondsEarned: 12 },
+          { username: 'Bee', diamonds: 12 },
           { username: '', diamonds: 9 },
         ],
       })
@@ -171,47 +170,91 @@ describe('Kings Club Micro Tasks player extras', () => {
     ]);
     expect(
       parseLeaderboardRows({
-        rows: [{ username: 'kingfish', alias: 'KingFish', diamonds: 8 }],
+        entries: [{ username: 'kingfish', alias: 'KingFish', diamonds: 8 }],
       })
     ).toEqual([{ username: 'kingfish', alias: 'KingFish', diamonds: 8, rank: 1 }]);
   });
 
-  it('keeps chips, Kings Club perks and prize tournament entries, and refuses VIP', () => {
-    expect(spendKindOf({ kind: 'vip', title: 'VIP Month' })).toBeNull();
-    expect(spendKindOf({ kind: 'chips', title: 'Chip Pack' })).toBe('chips');
+  // The shapes below are what World Hub's routes answer. A field read under another name
+  // left the board empty and printed "chips_100" where the name belongs.
+  it('reads the spend options World Hub sends, by their own names, and refuses VIP', () => {
+    expect(spendKindOf({ kind: 'vip', label: 'VIP Month' })).toBeNull();
     expect(
       parseSpendOptions({
         options: [
-          { id: 'chips-1', kind: 'chips', title: 'Chip Pack', diamonds: 200, chips: 50 },
-          { id: 'vip-1', kind: 'vip', title: 'VIP', diamonds: 100 },
-          { id: 'perk-1', kind: 'kings_club_perk', title: 'Club Perk', diamonds: 80 },
-          { id: 't-1', kind: 'prize_tournament', title: 'Prize Entry', diamonds: 150 },
-          { id: 'no-price', kind: 'chips', title: 'Guessed', chips: 10 },
+          {
+            id: 'chips_500',
+            kind: 'chips',
+            label: '5 Kings Club Promo Chips',
+            diamonds: 500,
+            chips: 5,
+            rate: 100,
+          },
+          { id: 'vip-1', kind: 'vip', label: 'VIP', diamonds: 100 },
+          { id: 'perk_1', kind: 'perk', itemId: '1', label: '30s Time Bank', diamonds: 500 },
+          {
+            id: 'trivia_nightly_entry',
+            kind: 'tournament',
+            label: 'Prize Trivia Tournament Entry',
+            diamonds: 100,
+          },
+          { id: 'no-price', kind: 'chips', label: 'Guessed', chips: 10 },
+          { id: 'no-name', kind: 'chips', diamonds: 10, chips: 1 },
         ],
-      }).map((option) => option.id)
-    ).toEqual(['chips-1', 'perk-1', 't-1']);
-  });
-
-  it('reads chip milestone levels from the server and does not invent a rate', () => {
-    expect(
-      parseChipMilestones({
-        milestones: [
-          { id: 'm1', diamonds: 500, chips: 20 },
-          { id: 'm2', diamondsRequired: 1000, rewardChips: 50, claimed: true },
-        ],
-      })
+      }).map((option) => [option.kind, option.title])
     ).toEqual([
-      { id: 'm1', diamonds: 500, chips: 20, claimed: false, title: '500 Diamonds' },
-      { id: 'm2', diamonds: 1000, chips: 50, claimed: true, title: '1,000 Diamonds' },
+      ['chips', '5 Kings Club Promo Chips'],
+      ['kings_club_perk', '30s Time Bank'],
+      ['prize_tournament', 'Prize Trivia Tournament Entry'],
     ]);
   });
 
-  it('reads a comeback nudge from the server words', () => {
+  it('opens a chip milestone only when the server says it is unlocked', () => {
     expect(
-      parseComebackNudge({
-        nudge: { offerId: 'offery:1', words: "You're 1 Step From 800 Diamonds" },
-      })
-    ).toMatchObject({ offerId: 'offery:1', words: "You're 1 Step From 800 Diamonds" });
+      parseChipMilestones({
+        milestones: [
+          {
+            id: 'milestone_500',
+            earned: 500,
+            diamonds: 500,
+            chips: 5,
+            unlocked: true,
+            claimed: true,
+          },
+          {
+            id: 'milestone_2000',
+            earned: 2000,
+            diamonds: 2000,
+            chips: 20,
+            unlocked: false,
+            claimed: false,
+          },
+        ],
+      }).map((level) => [level.earned, level.unlocked, level.claimed])
+    ).toEqual([
+      [500, true, true],
+      [2000, false, false],
+    ]);
+  });
+
+  it('a week the server could not read is not an empty board, and a hidden name stays hidden', async () => {
+    const answer = (payload: object) =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({ ok: true, status: 200, json: async () => payload }))
+      );
+    answer({ known: false, entries: [], optedOut: false });
+    await expect(readMicroTasksLeaderboard()).resolves.toMatchObject({ status: 'error' });
+    answer({
+      known: true,
+      entries: [{ rank: 1, username: 'Ace', diamonds: 40 }],
+      optedOut: true,
+    });
+    await expect(readMicroTasksLeaderboard()).resolves.toMatchObject({
+      status: 'ready',
+      optOut: true,
+      rows: [{ username: 'Ace' }],
+    });
   });
 
   it('treats a missing World Hub extra as unavailable, never as fake rows', async () => {

@@ -1,32 +1,15 @@
 import { useId, useState } from 'react';
-import {
-  MISSING_CREDIT_BUTTON,
-  partnerLabel,
-  taskWords,
-  type EarnInProgressOffer,
-  type EarnOffer,
-} from '../../lib/earnDiamondsFeed';
-import { submitOfferProblem } from '../../lib/microTasksPlayer';
+import type { EarnOffer } from '../../lib/earnDiamondsFeed';
+import { OFFER_PROBLEMS, submitOfferProblem } from '../../lib/microTasksPlayer';
 import './ClubPromotions.css';
 
 export const PROBLEM_WITH_OFFER = 'Problem With This Offer?';
 
-/** Opens a support ticket prefilled with offer id, click time, provider and player. */
-export default function MicroTaskProblem({
-  offer,
-  player,
-  clickTime,
-  inProgressItem,
-  onMissingCredit,
-}: {
-  offer: Pick<EarnOffer, 'id' | 'provider' | 'title'>;
-  player: string;
-  clickTime: string;
-  inProgressItem?: EarnInProgressOffer | null;
-  onMissingCredit?: (item: EarnInProgressOffer) => void;
-}) {
+/** Opens a Help Ticket about this task. The server adds the player, the click and the partner. */
+export default function MicroTaskProblem({ offer }: { offer: Pick<EarnOffer, 'id' | 'provider'> }) {
   const field = useId();
   const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ ok: boolean; words: string } | null>(null);
@@ -36,64 +19,68 @@ export default function MicroTaskProblem({
     const result = await submitOfferProblem({
       provider: offer.provider,
       offerId: offer.id,
-      clickTime,
+      reason,
       note,
     });
     setBusy(false);
-    if (result.ok) {
-      setAnswer({
-        ok: true,
-        words: result.ticket
+    setAnswer({
+      ok: result.ok,
+      words: !result.ok
+        ? result.error
+        : result.ticket
           ? `Your Ticket Is ${result.ticket}${result.ticketStatusWords ? `. ${result.ticketStatusWords}` : ''}`
           : 'Your Report Was Sent.',
-      });
-    } else {
-      setAnswer({ ok: false, words: result.error });
-    }
+    });
   };
 
   return (
-    <div className="micro-task-problem">
+    <div className="micro-task-problem arena-workspace">
       <button
         type="button"
         className="micro-task-problem__open"
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen((value) => !value);
-        }}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
       >
         {PROBLEM_WITH_OFFER}
       </button>
-      {open && (
+      {open && answer?.ok && <p role="status">{answer.words}</p>}
+      {open && !answer?.ok && (
         <form
-          className="micro-task-problem__form"
-          onClick={(event) => event.stopPropagation()}
           onSubmit={(event) => {
             event.preventDefault();
             void send();
           }}
         >
-          <p>
-            Offer {offer.id} · {partnerLabel(offer.provider)} · {taskWords(offer.title)}
-          </p>
-          <p>Clicked {clickTime}</p>
-          <p>Player {player}</p>
+          <div className="arena-switch arena-ops-keys" role="group" aria-label="What Went Wrong">
+            {OFFER_PROBLEMS.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                aria-pressed={reason === row.id}
+                onClick={() => setReason(row.id)}
+              >
+                {row.label}
+              </button>
+            ))}
+          </div>
           <label htmlFor={field}>What Happened</label>
           <textarea
             id={field}
+            className="arena-ops-well"
             value={note}
-            onChange={(event) => setNote(event.target.value)}
+            maxLength={500}
             rows={3}
+            onChange={(event) => setNote(event.target.value)}
           />
-          <button type="submit" disabled={busy || note.trim().length === 0}>
-            {busy ? 'Sending...' : 'Send Report'}
-          </button>
-          {inProgressItem?.canClaimMissing && onMissingCredit && (
-            <button type="button" onClick={() => onMissingCredit(inProgressItem)}>
-              {MISSING_CREDIT_BUTTON}
+          <div className="arena-switch arena-ops-primary">
+            <button
+              type="submit"
+              disabled={busy || !reason || (reason === 'other' && !note.trim())}
+            >
+              {busy ? 'Sending...' : 'Send Report'}
             </button>
-          )}
-          {answer && <p role={answer.ok ? 'status' : 'alert'}>{answer.words}</p>}
+          </div>
+          {answer && <p role="alert">{answer.words}</p>}
         </form>
       )}
     </div>

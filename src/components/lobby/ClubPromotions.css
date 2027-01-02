@@ -1416,70 +1416,51 @@
   padding: 6px 14px;
 }
 
-.micro-player-panel,
-.micro-featured-slot,
-.micro-featured-daily,
-.micro-comeback,
-.micro-leaders,
-.micro-spend,
-.micro-chip-miles,
-.micro-task-problem {
-  color: #e8f4ff;
+/* One key on the right of a row, as wide as its words. */
+.arena-workspace .arena-switch.micro-buy {
+  flex: 0 0 auto;
+  margin: 0;
 }
-.micro-player-panel h3,
-.micro-featured-daily h3,
-.micro-subhead {
-  color: #f4fbff;
+.arena-workspace .arena-switch.micro-buy > button {
+  min-width: 84px;
+  padding: 6px 12px;
 }
-.micro-leaders__list,
-.micro-spend__list,
-.micro-chip-miles__list {
-  list-style: none;
-  margin: 8px 0 0;
+.micro-state {
+  padding: 0 8px;
+  color: #9fbacc;
+  font:
+    700 13px 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.arena-ops-row__copy a {
+  color: #74dfff;
+}
+/* In the opened task it lines up with the text above it. */
+.micro-task-modal .micro-task-problem.micro-task-problem {
+  padding: 0 10px;
+}
+/* A quiet line under each task, not a second key beside Start. */
+.micro-task-problem.micro-task-problem {
+  min-height: 0;
   padding: 0;
+  color: #dce5ef;
+  background: none;
+  font:
+    500 13px/1.35 Inter,
+    sans-serif;
 }
-.micro-leaders__list li,
-.micro-spend__list li,
-.micro-chip-miles__list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid #335478;
-  color: #e8f4ff;
-}
-.micro-leaders__opt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #d7eeff;
-}
-.micro-task-problem {
-  margin-top: 8px;
-}
-.micro-task-problem__open,
-.micro-task-problem__form button,
-.micro-comeback button,
-.micro-spend button,
-.micro-chip-miles button {
+.micro-task-problem__open {
   min-height: 44px;
-  color: #e8f4ff;
-  background: #0b2744;
-  border: 1px solid #4d8ec8;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #9fbacc;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.micro-task-problem__form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-.micro-task-problem__form textarea {
-  color: #f4fbff;
-  background: #071526;
-  border: 1px solid #335478;
-}
-.micro-comeback {
-  padding: 12px;
-  border: 1px solid #3c7ee0;
-  background: #071d38;
+.micro-task-problem textarea {
+  margin-top: 4px;
+  font-size: 16px;
 }

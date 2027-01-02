@@ -5,16 +5,22 @@ import { expect, it, vi } from 'vitest';
 const spend = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/microTasksPlayer', () => ({
   readMicroTasksLeaderboard: async () => ({ rows: [], optOut: false, status: 'empty', error: '' }),
-  readMicroTasksChipMilestones: async () => ({ milestones: [], status: 'empty', error: '' }),
-  readMicroTasksComeback: async () => ({ nudge: null, optOut: false, status: 'empty', error: '' }),
+  readMicroTasksChipMilestones: async () => ({
+    milestones: [],
+    earned: 0,
+    status: 'empty',
+    error: '',
+  }),
   readMicroTasksSpendOptions: async () => ({
-    options: [{ id: 'chips-1', title: 'Chips', diamonds: 500, chips: 5 }],
+    options: [
+      { id: 'chips-1', kind: 'chips', title: '5 Chips', diamonds: 500, chips: 5 },
+      { id: 'perk-1', kind: 'kings_club_perk', title: 'Time Bank', diamonds: 500 },
+    ],
     status: 'ready',
     error: '',
   }),
   spendMicroTasksDiamonds: spend,
   claimMicroTasksChipMilestone: vi.fn(),
-  setMicroTasksComebackOptOut: vi.fn(),
   setMicroTasksLeaderboardPrivacy: vi.fn(),
 }));
 
@@ -40,7 +46,7 @@ it('a perk bought on its own page is never said to be paid for here', async () =
     note: 'Buy This Kings Club Perk In The Club Shop.',
   });
   render(<MicroTasksPlayerPanel userId="player-1" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Spend 500 Diamonds' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'See Time Bank' }));
   const link = await screen.findByRole('link', { name: 'Open That Page' });
   expect(link).toHaveAttribute('href', '/hub/diamond-store?tab=club-shop');
   expect(screen.queryByText(/Were Spent/)).not.toBeInTheDocument();
