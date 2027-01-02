@@ -284,17 +284,7 @@ const memberRewards = (lane: 'arena' | 'missions') => ({
     dates: [{ date: '2026-12-20', source: 'shield' }],
   },
 });
-/* The dashboard's member panel (2027-01-02): staff remove a player and bring him back. */
-const panelRow = (userId: unknown) =>
-  (fixtures.tables.club_members as Record<string, unknown>[]).find((m) => m.user_id === userId)!;
-const standing = (userId: unknown, lifecycle: string) => {
-  Object.assign(panelRow(userId), { membership_lifecycle_status: lifecycle });
-  return { success: true };
-};
-
 export const rpcFixtures: Record<string, unknown> = {
-  fn_remove_settled_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'departed'),
-  fn_bring_back_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'active'),
   fn_ca_new_club_progress: {
     ok: true,
     weeks_shown: 12,
@@ -1221,6 +1211,9 @@ export const rpcFixtures: Record<string, unknown> = {
     enforce: false,
   },
   fn_is_union_operator: true,
+  /* The dashboard's member panel (2027-01-02): staff remove a player and bring him back. */
+  fn_remove_settled_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'departed'),
+  fn_bring_back_club_member: (a: { p_user_id: string }) => standing(a.p_user_id, 'active'),
   ca_can_oversee_union: true,
   fn_union_online_count: 87,
   fn_can_i_create_a_union: true,
@@ -1829,3 +1822,11 @@ export const fixtures = {
     ],
   } as Record<string, unknown>,
 };
+
+function standing(userId: string, lifecycle: string) {
+  const rows = fixtures.tables.club_members as Record<string, unknown>[];
+  Object.assign(rows.find((m) => m.user_id === userId)!, {
+    membership_lifecycle_status: lifecycle,
+  });
+  return { success: true };
+}
