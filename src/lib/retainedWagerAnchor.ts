@@ -21,15 +21,24 @@ export function wagerRestPoint(bet: HTMLElement): WagerAnchor | undefined {
   // paths must measure the same tower point before and after compensation.
   const tower = layoutOrigin(stacks),
     outer = layoutOrigin(bet);
-  // offsetLeft rounds to an integer. The inboard number on right-side
-  // seats changes width by fractional pixels. Use its flex row's layout
-  // width, independent of any slide-in transform, for the far-edge tower.
+  // offsetLeft rounds to an integer, and the total under a tower changes width
+  // by fractional pixels. Read the tower's place in the seat's column from the
+  // column's own layout, independent of any slide-in transform. Browsers name
+  // the same alignment flex-start or flow-start.
   const row = stacks.parentElement;
-  const reversed = row && getComputedStyle(row).flexDirection === 'row-reverse';
+  const css = row && getComputedStyle(row);
+  const own = getComputedStyle(stacks);
+  const px = (value: string) => parseFloat(value) || 0;
+  const column =
+    css?.flexDirection === 'column'
+      ? css.alignItems.endsWith('start')
+        ? px(own.marginLeft) + px(own.width) / 2
+        : css.alignItems.endsWith('end')
+          ? px(css.width) - px(own.marginRight) - px(own.width) / 2
+          : px(css.width) / 2
+      : undefined;
   return {
-    x: reversed
-      ? parseFloat(getComputedStyle(row).width) - parseFloat(getComputedStyle(stacks).width) / 2
-      : tower.x - outer.x + stacks.offsetWidth / 2,
+    x: column ?? tower.x - outer.x + stacks.offsetWidth / 2,
     y: tower.y - outer.y + stacks.offsetHeight,
   };
 }

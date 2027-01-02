@@ -46,6 +46,8 @@ import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { getTournamentFormatKind } from '../utils/tournamentPresentation';
 import { parseSatelliteAwardPlan } from '../components/tournament/details/useSatelliteAwardPlan';
 import { tournamentPaidPlaces } from './tournamentPaidPlaces';
+import { totalBuyIn } from '../utils/buyIn';
+import { tournamentLevel } from '../components/lobby/tournamentFigures';
 import { readTournamentHudSummary } from '../services/readTournamentHudSummary';
 import { supabase } from './supabase';
 import { PRESENCE_RECHECK_MS } from './profilePresence';
@@ -73,6 +75,10 @@ export interface LiveSeat {
   left?: number;
   paid?: number;
   seatsAwarded?: number;
+  /** Tournament seats: the whole buy-in, fee included; 0 is a Free Buy. */
+  entry?: number;
+  /** Tournament seats: the level being played, counted from 1. */
+  level?: number;
   /** Cash seats: everything bought in this session (buy-in, add-ons, rebuys). */
   buyIn?: number;
   /** Cash seats: when the open session began (ms epoch). */
@@ -337,11 +343,12 @@ async function decorateTournaments(out: LiveSeat[], ids: string[]): Promise<void
   try {
     const formats = new Map<string, TournamentScene>();
     const paid = new Map<string, number>();
+    const terms = new Map<string, Pick<LiveSeat, 'entry' | 'level'>>();
     for (let start = 0; start < ids.length; start += 100) {
       const { data: rows, error: formatError } = await supabase
         .from('tournaments')
         .select(
-          'id,format_contract,variant,tournament_type,satellite_target_id,satellite_target,prize_pool_finalized,payout_structure,spin_multiplier,is_pko,is_mystery_bounty,buy_in_amount,guaranteed_prize,prize_pool'
+          'id,format_contract,variant,tournament_type,satellite_target_id,satellite_target,prize_pool_finalized,payout_structure,spin_multiplier,is_pko,is_mystery_bounty,buy_in_amount,buy_in_fee,guaranteed_prize,prize_pool,name,club_id,union_id,current_level'
         )
         .in('id', ids.slice(start, start + 100));
       if (formatError) throw formatError;
@@ -350,6 +357,12 @@ async function decorateTournaments(out: LiveSeat[], ids: string[]): Promise<void
         if (kind !== 'unknown') formats.set(row.id, kind);
         const places = tournamentPaidPlaces(row);
         if (places !== null) paid.set(row.id, places);
+        terms.set(row.id, {
+          ...(row.buy_in_amount == null
+            ? {}
+            : { entry: totalBuyIn(Number(row.buy_in_amount), row.buy_in_fee, row) }),
+          ...(row.current_level == null ? {} : { level: tournamentLevel(row) }),
+        });
       }
     }
     for (const seat of out) {
@@ -357,6 +370,7 @@ async function decorateTournaments(out: LiveSeat[], ids: string[]): Promise<void
       if (scene) seat.scene = scene;
       if (seat.tournament_id && paid.has(seat.tournament_id))
         seat.paid = paid.get(seat.tournament_id);
+      if (seat.tournament_id) Object.assign(seat, terms.get(seat.tournament_id));
     }
   } catch (cause) {
     // A missed decorative lookup must never hide seats or disable Watch.
@@ -502,7 +516,16 @@ function publish(watch: ClubWatch, live: RosterLive, readAt: number, viewer: str
   for (const listener of watch.listeners) listener(watch.last.answer, watch.last.seats, watch.last);
 }
 
-const TOURNAMENT_FIGURES = ['scene', 'stack', 'average', 'left', 'paid', 'seatsAwarded'] as const;
+const TOURNAMENT_FIGURES = [
+  'scene',
+  'stack',
+  'average',
+  'left',
+  'paid',
+  'seatsAwarded',
+  'entry',
+  'level',
+] as const;
 
 /**
  * Seats just parsed, shown before their tournament figures are read: each
@@ -547,6 +570,8 @@ function heardSeat(v: unknown): LiveSeat | null {
         'left',
         'paid',
         'seatsAwarded',
+        'entry',
+        'level',
         'buyIn',
         'seatedAt',
         'bigBlind',
