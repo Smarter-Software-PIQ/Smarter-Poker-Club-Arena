@@ -60,6 +60,7 @@ const NOT_A_JOIN = new Set([
   'preserve_historical_rakeback_wallet',
   // A Horse the club's own bank lends for one visit: nobody referred it, and the owner is its upline.
   'club_horse_lend',
+  'club_horse_joins',
 ]);
 
 const strip = (s: string) => s.replace(/--[^\n]*/g, ' ');

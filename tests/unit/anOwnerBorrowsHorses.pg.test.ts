@@ -697,7 +697,7 @@ describe("a person's own leave is never refused or held up because of a Horse", 
   }, 60_000);
 });
 
-describe('a union table, the Diamond Arena and a tournament never reach any of it', () => {
+describe('a union table, the Diamond Arena and a person in a tournament never reach any of it', () => {
   const [ARENA, HUB] = [id(110), 'fade0000-0000-0000-0000-000000000001'];
   const [UNION_TABLE, ARENA_TABLE, EVENT_TABLE, EVENT] = [id(210), id(211), id(212), id(310)];
   const estate = () => {
@@ -795,15 +795,16 @@ describe('a union table, the Diamond Arena and a tournament never reach any of i
     }
   });
 
-  it('a tournament, even in a club that has Horses on loan', () => {
+  it('a person in a tournament, even in a club that has Horses on loan', () => {
     const c = estate();
     c.engine(sit(BOB, EVENT_TABLE, 2, CLUB));
     c.engine(sitOut(BOB, EVENT_TABLE));
     c.engine(
       `UPDATE public.table_seats SET left_at = now() WHERE user_id = '${BOB}' AND table_id = '${EVENT_TABLE}';`
     );
+    // Since 2027-01-02 a Horse may be lent for one event, so here alone it is asked whether it was lent for this one.
     expect(c.refusal(sit(HORSES[14], EVENT_TABLE, 3, CLUB))).toContain(
-      'AUTOMATED_PLAYER_HOUSE_BOARD_ONLY'
+      'REACHED club_horse_lent_for'
     );
   });
 });
@@ -818,4 +819,24 @@ it('a browser can neither lend, nor ask for arrivals, nor read the books', () =>
     c.engine(`SELECT bool_or(has_table_privilege(r, 'smarter_private.' || t, 'SELECT')) FROM unnest(ARRAY['anon','authenticated','service_role']) r,
        unnest(ARRAY['club_horse_stage','club_horse_settings','club_horse_visits']) t;`)
   ).toBe('f');
+});
+
+it('a Horse nobody lent for an event is refused its entry and its chair, and a cash loan is not one', () => {
+  const c = club();
+  c.set(true);
+  c.sit(CAT, 1);
+  c.arrive();
+  const [lent] = c.seated();
+  const [event, table] = [id(311), id(213)];
+  c.engine(`SET session_replication_role = replica;
+    INSERT INTO public.tournaments(id, club_id, name, status) VALUES ('${event}','${CLUB}','Nightly','REGISTERING');
+    INSERT INTO public.tables(id, club_id, tournament_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant)
+      VALUES ('${table}','${CLUB}','${event}','Event','running',1,2,80,200,6,'nlh');
+    SET session_replication_role = origin;`);
+  for (const who of [lent, HORSES[14]])
+    expect(
+      c.refusal(
+        `INSERT INTO public.table_seats(table_id, user_id, club_id, seat_number, stack) VALUES ('${table}','${who}','${CLUB}',3,100);`
+      )
+    ).toContain('AUTOMATED_PLAYER_HOUSE_BOARD_ONLY');
 });
