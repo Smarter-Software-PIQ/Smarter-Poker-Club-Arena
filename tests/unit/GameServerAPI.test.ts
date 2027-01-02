@@ -62,6 +62,27 @@ describe('GameServerAPI', () => {
     expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toEqual({ tableId: 'cash' });
   });
 
+  it.each([
+    ['No active Run It Twice offer', true],
+    ['Run It Twice decision is already final', true],
+    ['Weekly Accounting Pause', false],
+    ['Player is not part of this Run It Twice offer', false],
+  ])(
+    'tells an ended Run It offer apart from an answer to send again: %s',
+    async (error, offerOver) => {
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({ success: false, error }),
+      });
+      expect(await GameServerAPI.respondToRIT('cash', { response: 'accept' })).toEqual({
+        success: false,
+        error,
+        offerOver,
+      });
+    }
+  );
+
   it('preserves the already-running Time Bank refusal after an automatic grant wins the race', async () => {
     mockFetch.mockResolvedValue({
       ok: false,
