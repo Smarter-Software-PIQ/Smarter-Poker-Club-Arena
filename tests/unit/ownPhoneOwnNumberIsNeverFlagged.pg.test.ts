@@ -379,6 +379,36 @@ update profiles set phone_verified = true where id='${LATE}';`);
       expect(decision(LATE)).toBe('approved');
     });
 
+    it('when the judging raises, the device is still recorded and the caller keeps its own role', () => {
+      const gate = 'smarter_private.fn_ca_free_signup_bonus_auto_deny(uuid)';
+      const was = psql(`select pg_get_functiondef('${gate}'::regprocedure)`);
+      const raises = (state: string) =>
+        psql(`create or replace function smarter_private.fn_ca_free_signup_bonus_auto_deny(p_user_id uuid)
+ returns jsonb language plpgsql as $$ begin raise exception 'gate down' using errcode = '${state}'; end $$;`);
+      const seen = (device: string) =>
+        psql(`select count(*) from anti_cheat_device_sightings where device_id='${device}'`);
+      psql(
+        `update ca_signup_bonus_reviews set decision='denied', note='auto_denied: again' where user_id='${LATE}'`
+      );
+      raises('P0001');
+      const kept = 'abababab-4444-4444-4444-444444444444';
+      expect(
+        psql(`begin;
+do $$ begin perform set_config('request.jwt.claim.role','authenticated',true); end $$;
+insert into anti_cheat_device_sightings values ('${LATE}','${kept}','2.2.2.2');
+select current_setting('request.jwt.claim.role'); commit;`)
+      ).toBe('authenticated');
+      expect([seen(kept), decision(LATE)]).toEqual(['1', 'denied']);
+      // A passing conflict is the app's to report again: nothing is half kept.
+      raises('40P01');
+      const retried = 'cdcdcdcd-4444-4444-4444-444444444444';
+      expect(() => opens(LATE, retried)).toThrow(/gate down/);
+      expect(seen(retried)).toBe('0');
+      psql(was);
+      opens(LATE, retried);
+      expect([seen(retried), decision(LATE)]).toEqual(['1', 'approved']);
+    });
+
     it('no player or service role can call it', () => {
       expect(
         psql(

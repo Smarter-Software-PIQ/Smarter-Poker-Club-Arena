@@ -34,7 +34,7 @@
 -- @replaces-md5: public.fn_ca_signup_bonus_on_device_sighting()=531982a1935a1900d9cca91aeecfd3e7
 -- @replaces-md5: smarter_private.midway_referral_on_verified()=ebbddd0bb1d7ce76adc8467da00e07af
 -- @live-proof: md5(pg_get_functiondef('smarter_private.fn_ca_judge_automatic_denial_again(uuid,text)'::regprocedure)) = 'd0f16621c58e8c831cacfc2acdfd7872'
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_signup_bonus_on_device_sighting()'::regprocedure)) = 'c87a62a8e74efd629a879e031450eb44'
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_signup_bonus_on_device_sighting()'::regprocedure)) = '77182e3c0e4694e0316feedd60af8a1e'
 -- @live-proof: md5(pg_get_functiondef('smarter_private.midway_referral_on_verified()'::regprocedure)) = 'ea12e96f031d5bef5c4cec91298ecbc1'
 -- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.fn_ca_judge_automatic_denial_again(uuid,text)', 'EXECUTE')
 
@@ -131,7 +131,20 @@ BEGIN
     SELECT 1 FROM public.anti_cheat_device_sightings s
      WHERE s.user_id = NEW.user_id AND s.device_id = NEW.device_id AND s.ip IS DISTINCT FROM NEW.ip
   ) THEN
-    PERFORM smarter_private.fn_ca_judge_automatic_denial_again(NEW.user_id, 'a device not seen before');
+    BEGIN
+      PERFORM smarter_private.fn_ca_judge_automatic_denial_again(NEW.user_id, 'a device not seen before');
+    EXCEPTION WHEN OTHERS THEN
+      -- The device stays recorded. Only a passing conflict goes back to the app,
+      -- which reports again, and the device is then still news.
+      PERFORM set_config('request.jwt.claim.role', COALESCE(v_role, ''), true);
+      PERFORM set_config('request.jwt.claim.sub', COALESCE(v_sub, ''), true);
+      PERFORM set_config('request.jwt.claims', COALESCE(v_claims, ''), true);
+      GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE;
+      IF v_state IN ('40P01', '40001', '55P03', '57014', '53300', '57P01', '57P02', '57P03') THEN
+        RAISE;
+      END IF;
+      RAISE WARNING 'automatic denial of % could not be judged again: %', NEW.user_id, SQLERRM;
+    END;
   END IF;
 
   SELECT EXISTS (
