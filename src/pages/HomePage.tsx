@@ -84,7 +84,10 @@ import {
   stripRainoutRescueParams,
   type CreatedRescueClubReceipt,
 } from '../utils/rainoutRescue';
-import { parseLiveWaitlistWarmupParams } from '../utils/waitlistWarmupBounty';
+import {
+  hasHostRescueQueryContext,
+  parseLiveWaitlistWarmupParams,
+} from '../utils/waitlistWarmupBounty';
 import { CreateClubRescueModeBadge } from '../components/modals/CreateClubRescuePanels';
 
 // Lazy-load heavy components to reduce initial bundle
@@ -334,10 +337,7 @@ function HomePageInner() {
   );
   const isWaitlistPlayerWarmupOnly =
     (waitlistWarmupContext.active || searchParams.has('return_clock')) &&
-    !rescueContext.autoOpenModal &&
-    searchParams.get('rescue') == null &&
-    searchParams.get('rainout') == null &&
-    searchParams.get('table') == null;
+    !hasHostRescueQueryContext(searchParams);
   const rescueDefaults = useMemo(
     () =>
       rescueContext.active && !isWaitlistPlayerWarmupOnly
@@ -349,7 +349,7 @@ function HomePageInner() {
     null
   );
   const [dismissedRescueSearch, setDismissedRescueSearch] = useState<string | null>(null);
-  const autoOpenedRescueSearchRef = useRef<string | null>(null);
+  const hasAutoOpenedRescueModalRef = useRef(false);
   const currentSearchString = searchParams.toString();
   const showRainoutRescueBanner =
     (rescueContext.active &&
@@ -358,14 +358,32 @@ function HomePageInner() {
     createdRescueReceipt !== null;
   const effectiveArrivalMode = createdRescueReceipt?.mode ?? rescueContext.mode;
   const isWarmupArrival = effectiveArrivalMode === 'warmup';
+  const activeBannerTableCode = createdRescueReceipt?.tableCode ?? rescueContext.tableCode;
   const rescueBroadcastUrl =
     createdRescueReceipt &&
     (createdRescueReceipt.broadcastUrl ??
       buildWorldHubRescueReturnUrl(
-        createdRescueReceipt.tableCode,
+        activeBannerTableCode,
         createdRescueReceipt.inviteUrl,
         createdRescueReceipt.mode ?? rescueContext.mode
       ));
+
+  const handleRescueClubCreated = useCallback(
+    (receipt: CreatedRescueClubReceipt) => {
+      setCreatedRescueReceipt(receipt);
+      if (searchParams.has('auto')) {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete('auto');
+            return next;
+          },
+          { replace: true }
+        );
+      }
+    },
+    [searchParams, setSearchParams]
+  );
 
   const handleDismissRainoutRescue = useCallback(() => {
     haptic.light();
@@ -375,11 +393,32 @@ function HomePageInner() {
   }, [currentSearchString, searchParams, setSearchParams]);
 
   useEffect(() => {
-    if (!rescueContext.active || !rescueContext.autoOpenModal) return;
-    if (autoOpenedRescueSearchRef.current === currentSearchString) return;
-    autoOpenedRescueSearchRef.current = currentSearchString;
-    setShowCreateClubModal(true);
-  }, [rescueContext.active, rescueContext.autoOpenModal, currentSearchString]);
+    if (!rescueContext.active) {
+      hasAutoOpenedRescueModalRef.current = false;
+      return;
+    }
+    if (!rescueContext.autoOpenModal || isWaitlistPlayerWarmupOnly) return;
+    if (!hasAutoOpenedRescueModalRef.current) {
+      hasAutoOpenedRescueModalRef.current = true;
+      setShowCreateClubModal(true);
+    }
+    if (searchParams.has('auto')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('auto');
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  }, [
+    isWaitlistPlayerWarmupOnly,
+    rescueContext.active,
+    rescueContext.autoOpenModal,
+    searchParams,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     if (searchParams.get('create') === 'club') {
@@ -1664,18 +1703,18 @@ function HomePageInner() {
             <h2 className={styles.rainoutRescueHeading}>
               {isWarmupArrival
                 ? 'Official Online Warmup & Off-Night Club'
-                : rescueContext.tableCode
-                  ? `Move Table ${rescueContext.tableCode} Online In 60 Seconds`
+                : activeBannerTableCode
+                  ? `Move Table ${activeBannerTableCode} Online In 60 Seconds`
                   : 'Move Your Live Poker Night Online In 60 Seconds'}
             </h2>
             {isWarmupArrival && (
               <p className={styles.rainoutRescueSubtitle}>
-                {rescueContext.eventTitle && rescueContext.tableCode
-                  ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} (Table ${rescueContext.tableCode}) And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                {rescueContext.eventTitle && activeBannerTableCode
+                  ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} (Table ${activeBannerTableCode}) And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
                   : rescueContext.eventTitle
                     ? `Practice Tonight's Blind Structure For ${rescueContext.eventTitle} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
-                    : rescueContext.tableCode
-                      ? `Practice Tonight's Blind Structure For Table ${rescueContext.tableCode} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
+                    : activeBannerTableCode
+                      ? `Practice Tonight's Blind Structure For Table ${activeBannerTableCode} And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats.`
                       : "Practice Tonight's Blind Structure And Play Off-Nights 24/7 With Optional AI Horses Filling Short-Handed Seats."}
               </p>
             )}
@@ -1695,7 +1734,7 @@ function HomePageInner() {
             <div className={styles.rainoutRescueActions}>
               {createdRescueReceipt && !showCreateClubModal ? (
                 <>
-                  {rescueBroadcastUrl && createdRescueReceipt.tableCode && (
+                  {rescueBroadcastUrl && activeBannerTableCode && (
                     <a
                       href={rescueBroadcastUrl}
                       target="_blank"
@@ -1703,7 +1742,7 @@ function HomePageInner() {
                       className={styles.rainoutRescuePrimaryBtn}
                       data-testid="rainout-rescue-broadcast-return"
                     >
-                      {`Broadcast Online Club To Table ${createdRescueReceipt.tableCode} Players`}
+                      {`Broadcast Online Club To Table ${activeBannerTableCode} Players`}
                     </a>
                   )}
                   <button
@@ -1947,7 +1986,7 @@ function HomePageInner() {
         <CreateClubModal
           isOpen={showCreateClubModal}
           rescueDefaults={rescueDefaults}
-          onRescueClubCreated={setCreatedRescueReceipt}
+          onRescueClubCreated={handleRescueClubCreated}
           onClose={() => setShowCreateClubModal(false)}
           onSuccess={(clubId) => {
             setShowCreateClubModal(false);

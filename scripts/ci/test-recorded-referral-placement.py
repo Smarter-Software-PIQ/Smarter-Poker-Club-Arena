@@ -104,6 +104,10 @@ REVIEWED_CALLERS = {
     # changes no function of this chain and writes no notice. A borrowed Horse writes none either;
     # proven by tests/unit/anOwnerBorrowsHorses.pg.test.ts.
     '20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql',
+    # Asks fn_ca_signup_bonus again when a standing automatic denial is cleared. It changes no
+    # function of this chain, and the owner notice it carries is unchanged; proven by
+    # tests/unit/ownPhoneOwnNumberIsNeverFlagged.pg.test.ts.
+    '20270102155109_an_automatic_denial_is_judged_again_when_something_new_is_kn.sql',
 }
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',

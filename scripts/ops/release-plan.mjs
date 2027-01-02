@@ -17,7 +17,7 @@
  * writes a status, applies a migration, or imports the applier, installer or
  * deploy scripts (tests/the-evening-plan-only-reads.law.test.ts pins that).
  *
- * THE FOUR VERDICTS (CLAUDE.md 10.86: "I could not tell" has its own name):
+ * THE FIVE VERDICTS (CLAUDE.md 10.86: "I could not tell" has its own name):
  *
  *   READY        a Backup-certified main commit newer than the serving engine
  *                exists, it carries engine changes, and every queued window
@@ -27,6 +27,13 @@
  *                (no server/** change between the serving SHA and the tip), or
  *                the newest certified commit is the serving one and nothing
  *                engine-affecting followed it.                   exit 0
+ *   CERTIFYING   the owed engine commit has no certificate yet because Backup is
+ *                testing it now, and its measured finish is before the
+ *                selection. On 2027-01-02 the 3:01 AM report called that
+ *                NOT_READY under its own line "13.7 min before cutoff": the
+ *                certificate came at 3:16, 04:00 sealed a2db6293, and the
+ *                report stayed red all day. A certification that fails is
+ *                red in backup-engine.yml.                      exit 0
  *   NOT_READY    engine commits exist since the serving SHA but no commit
  *                newer than it is certified (04:00 would keep the current
  *                engine), or a queued window migration would be refused by
@@ -68,10 +75,17 @@ import { committedVersions, isHeld } from '../ci/recorded-as-this-file.mjs';
 export const VERDICTS = Object.freeze({
   READY: 'READY',
   NOTHING_OWED: 'NOTHING_OWED',
+  CERTIFYING: 'CERTIFYING',
   NOT_READY: 'NOT_READY',
   UNKNOWN: 'UNKNOWN',
 });
-export const EXIT_CODES = Object.freeze({ READY: 0, NOTHING_OWED: 0, NOT_READY: 1, UNKNOWN: 3 });
+export const EXIT_CODES = Object.freeze({
+  READY: 0,
+  NOTHING_OWED: 0,
+  CERTIFYING: 0,
+  NOT_READY: 1,
+  UNKNOWN: 3,
+});
 export const CERTIFIED_CONTEXT = 'backup-engine/certified';
 export const DEFAULT_REPO = 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 export const DEFAULT_HEALTH_URL = 'https://engine.smarter.poker/health';
@@ -427,6 +441,8 @@ export function decide(plan) {
   const reasons = [];
   const unknowns = [];
   const blockers = [];
+  // Nothing owed is certified: a blocker, unless Backup is certifying it in time.
+  const uncertified = [];
   const { production, mainTip, walk, sinceServing, candidateDiff, backupLane, queue } = plan;
 
   if (production.state === UNKNOWN) unknowns.push(`production: ${production.reason}`);
@@ -494,7 +510,7 @@ export function decide(plan) {
     if (candidateDiff.state === UNKNOWN)
       unknowns.push(`serving..candidate compare: ${candidateDiff.reason}`);
     else if (candidateDiff.serverChanged === false && engineOwed === true) {
-      blockers.push(
+      uncertified.push(
         `the certified candidate ${candidate} carries no server/** change over the serving engine; the owed engine commits are newer and uncertified`
       );
       candidate = null;
@@ -502,7 +518,7 @@ export function decide(plan) {
   }
 
   if (engineOwed === true && !candidate && walk?.state === 'read' && walk.reachedServing)
-    blockers.push(
+    uncertified.push(
       'engine commits exist since the serving SHA but none newer than it is Backup-certified; 04:00 would keep the current engine'
     );
 
@@ -516,11 +532,24 @@ export function decide(plan) {
       unknowns.push(`candidate migration evidence: ${schema.reason}`);
   }
 
+  const timing = schema?.timing;
+  const certifying =
+    uncertified.length > 0 &&
+    timing?.state === 'estimated' &&
+    timing.marginMinutes >= 0 &&
+    walk?.walked?.some((w) => w.sha === timing.targetSha && w.certified === 'pending');
+  if (certifying)
+    reasons.push(
+      `Backup is certifying ${timing.targetSha} now and should finish ${timing.marginMinutes} min before the selection (${timing.runUrl ?? 'run unknown'})`
+    );
+  else blockers.push(...uncertified);
+
   let verdict;
   if (blockers.length > 0) verdict = VERDICTS.NOT_READY;
   else if (unknowns.length > 0) verdict = VERDICTS.UNKNOWN;
   else if (engineOwed === false) verdict = VERDICTS.NOTHING_OWED;
   else if (engineOwed === true && candidate) verdict = VERDICTS.READY;
+  else if (certifying) verdict = VERDICTS.CERTIFYING;
   else {
     verdict = VERDICTS.UNKNOWN;
     unknowns.push('the sources did not combine into a decision');
