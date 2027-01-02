@@ -283,15 +283,13 @@ REVOKE ALL ON FUNCTION public.fn_club_union_join_blockers(uuid) FROM PUBLIC, ano
 -- @probe-for: public.fn_club_union_join_blockers
 DO $probe$
 DECLARE
-  v_club uuid;
   b jsonb;
 BEGIN
   b := public.fn_club_union_join_blockers(gen_random_uuid());
   IF NOT (b ->> 'is_empty')::boolean OR (b ->> 'events_unfinished')::int <> 0 THEN
     RAISE EXCEPTION 'a club that does not exist holds something: %', b;
   END IF;
-  SELECT c.id INTO v_club FROM public.clubs c WHERE c.union_id IS NULL AND NOT COALESCE(c.is_union, false) ORDER BY c.created_at DESC LIMIT 1;
-  IF v_club IS NOT NULL AND (public.fn_club_union_join_blockers(v_club) ->> 'chips_on_felt') IS NULL THEN
+  IF (b ->> 'chips_on_felt') IS NULL THEN
     RAISE EXCEPTION 'the list does not say what is on the tables';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
