@@ -21,9 +21,11 @@ import { titleCase } from '../../utils/titleCase';
 import { capPaidPlaces, fieldCapFor, minPlayersFor } from '../../lib/tournamentFieldRules';
 import {
   TOURNAMENT_CREATE_ERRORS,
+  TournamentConfigRefusedError,
   payoutTotalIsValid,
   rebuyWindowIsOpen,
   startTimeIsPast,
+  startsInDailyHours,
 } from '../../lib/tournamentCreationRules';
 import styles from './CreateTournamentModal.module.css';
 import { useToast } from '../common/Toast';
@@ -1537,7 +1539,9 @@ export default function CreateTournamentModal({
       savedSchedule.current = null;
       onSuccess();
     } catch (error: any) {
-      reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
+      if (!(error instanceof TournamentConfigRefusedError)) {
+        reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
+      }
       const frozen = await freezeRefusalText(error);
       if (!isCurrent()) return;
       if (frozen) toast.warning(frozen);
@@ -1651,6 +1655,16 @@ export default function CreateTournamentModal({
     buyIn: Number(buyIn) || 0,
     type: format,
   });
+
+  const startOutsideDailyHours = (() => {
+    if (isSngOrSpin || repeatsWeekly || startTimeMode === 'schedule_only') return false;
+    if (startTimeMode === 'scheduled') {
+      if (!scheduledDate || !scheduledTime) return false;
+      const ms = new Date(joinLocalStart(scheduledDate, scheduledTime)).getTime();
+      return Number.isFinite(ms) && !startsInDailyHours(ms);
+    }
+    return !startsInDailyHours(Date.now() + 60 * 1000);
+  })();
 
   const coreValid = (() => {
     if (!name.trim()) return false;
@@ -2439,6 +2453,15 @@ export default function CreateTournamentModal({
                     </>
                   )}
                 </div>
+                {startOutsideDailyHours && (
+                  <p
+                    className={styles.hint}
+                    role="alert"
+                    style={{ color: '#f59e0b', marginTop: 6 }}
+                  >
+                    {TOURNAMENT_CREATE_ERRORS.tournament_start_outside_daily_hours}
+                  </p>
+                )}
               </div>
             )}
 

@@ -66,7 +66,11 @@ import {
   type RecurrenceCadence,
   type RepeatChoice,
 } from '../lib/tableConfigRecurrence';
-import { startTimeIsPast, TOURNAMENT_CREATE_ERRORS } from '../lib/tournamentCreationRules';
+import {
+  startTimeIsPast,
+  TOURNAMENT_CREATE_ERRORS,
+  TournamentConfigRefusedError,
+} from '../lib/tournamentCreationRules';
 import {
   canRunAsTournament as gameTypeCanRunAsTournament,
   canRunAsSpin as gameTypeCanRunAsSpin,
@@ -1410,7 +1414,9 @@ export default function TableConfigPage({
       else navigate(`/clubs/${clubId}/tournaments`);
     } catch (error) {
       if (!isCurrent()) return;
-      reportError(error, 'TableConfigPage.Failed_to_create_tournament');
+      if (!(error instanceof TournamentConfigRefusedError)) {
+        reportError(error, 'TableConfigPage.Failed_to_create_tournament');
+      }
       const retainedId =
         createdStageIntent.current?.key === intentKey
           ? createdStageIntent.current.value.tournamentId
