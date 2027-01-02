@@ -1,3 +1,7 @@
+-- SUPERSEDED BY 20270102142054
+-- and 20270102142056, 20270102142057, 20270102142059 and 20270102142101: the same 65 people, amounts and keys, thirteen to a file.
+-- THIS FILE MUST NEVER RUN. Production refused it twice at its own 8 seconds and nothing moved.
+--
 -- 20270102113002_sixty_five_former_agents_hold_their_own_chips_again.sql
 --
 -- SIXTY FIVE PEOPLE HOLD 46,179.32 CHIPS IN A WALLET THEY CANNOT OPEN. THEY GET THEIR OWN CHIPS BACK.

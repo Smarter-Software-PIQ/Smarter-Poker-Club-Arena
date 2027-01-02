@@ -13,7 +13,7 @@ wallets since November 2, 2026, if a correction or a credit of the same amount h
 total is not exactly 46,179.32.
 
 **Proof.** The whole block runs with production's own functions, journal triggers and deferred ledger checks in a
-schema-only copy and is undone there (`scripts/dev/rehearsals/20270102113002_sixty_five_former_agents_hold_their_own_chips_again.verify.sql`):
+schema-only copy and is undone there (`scripts/dev/rehearsals/former_agents_hold_their_own_chips_again_in_five.verify.sql`):
 it pays once, refuses six wrong states, and refuses a second run.
 
 ## The first install was refused, and nothing moved
@@ -30,3 +30,12 @@ person, 49 seconds for 65. The rehearsal copy has an empty ledger, so it could n
 - The rehearsal now gives each person the ledger they have and adds a day of everybody's rows, and prints the time.
 
 The function the weekly payout uses has no such read. It finds its rows by their key.
+
+## The second install was refused too, and nothing moved
+
+At 8:16 AM Central the guard was fast and the 65 movements were not: each writes the ledger and runs every check of it, and
+65 in one statement did not fit 8 seconds on production. The rehearsal copy moved all 65 in 409 milliseconds, because
+everything it reads is in memory. So the time of a movement on production cannot be read from the copy.
+
+The same 65 people, amounts and keys are now five files of thirteen, each with its own exact total and its own guard. They
+add to 46,179.32. Any one of them can install without the others. `20270102113002` is marked SUPERSEDED and never runs.

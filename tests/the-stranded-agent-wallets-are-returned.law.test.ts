@@ -1,33 +1,64 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 /**
- * LAW: the block rehearsed for 20270102113002 is the block that moves 65 people's chips (2027-01-02).
+ * LAW: the blocks rehearsed for the five files are the blocks that move 65 people's chips (2027-01-02).
  *
- * It can only run for real once. Its rehearsal runs a copy with production's own functions; a copy
- * that drifts proves nothing.
+ * They can only run for real once. Their rehearsal runs copies with production's own functions; a copy
+ * that drifts proves nothing. One file for all 65 was refused twice at its 8 seconds and must never run.
  */
-const NAME = '20270102113002_sixty_five_former_agents_hold_their_own_chips_again';
-const migration = readFileSync(`supabase/migrations/${NAME}.sql`, 'utf8');
-const rehearsal = readFileSync(`scripts/dev/rehearsals/${NAME}.verify.sql`, 'utf8');
-const block = migration.slice(
-  migration.indexOf('DO $settle$'),
-  migration.lastIndexOf('$settle$;') + '$settle$;'.length
+const DIR = 'supabase/migrations';
+const files = readdirSync(DIR)
+  .filter((name) => /_former_agents_hold_their_own_chips_again_\w+_of_five\.sql$/.test(name))
+  .sort();
+const rehearsal = readFileSync(
+  'scripts/dev/rehearsals/former_agents_hold_their_own_chips_again_in_five.verify.sql',
+  'utf8'
 );
-
-it('rehearses the exact block the migration installs', () => {
-  expect(block.length).toBeGreaterThan(5_000);
-  expect(rehearsal).toContain(`c_block constant text := $mig$${block}$mig$;`);
+const read = files.map((name) => {
+  const text = readFileSync(`${DIR}/${name}`, 'utf8');
+  const block = text.slice(
+    text.indexOf('DO $settle$'),
+    text.lastIndexOf('$settle$;') + '$settle$;'.length
+  );
+  return { text, block, cases: casesOf(block) };
 });
-
-it('names every person and amount in the header, and they add up', () => {
-  const cases = JSON.parse(block.match(/c_cases constant jsonb := '([^']*)'::jsonb/)![1]) as [
+function casesOf(block: string) {
+  return JSON.parse(block.match(/c_cases constant jsonb := '([^']*)'::jsonb/)![1]) as [
     string,
     string,
     number,
   ][];
-  const header = migration.slice(0, migration.indexOf('BEGIN;'));
-  expect(cases).toHaveLength(65);
-  expect(cases.reduce((sum, [, , amount]) => sum + Math.round(amount * 100), 0)).toBe(4_617_932);
-  for (const [, , amount] of cases) expect(header).toContain(amount.toFixed(2));
+}
+const cents = (cases: [string, string, number][]) =>
+  cases.reduce((sum, [, , amount]) => sum + Math.round(amount * 100), 0);
+const old = readFileSync(
+  `${DIR}/20270102113002_sixty_five_former_agents_hold_their_own_chips_again.sql`,
+  'utf8'
+);
+
+it('rehearses the exact blocks the five files install', () => {
+  expect(files).toHaveLength(5);
+  read.forEach(({ block }, i) => expect(rehearsal).toContain(`$mig${i + 1}$${block}$mig${i + 1}$`));
+});
+
+it('each file names its thirteen people and its exact total', () => {
+  for (const { text, block, cases } of read) {
+    expect(cases).toHaveLength(13);
+    expect(block).toContain(`c_total constant numeric := ${(cents(cases) / 100).toFixed(2)};`);
+    const header = text.slice(0, text.indexOf('BEGIN;'));
+    for (const [club, user, amount] of cases) {
+      expect(header).toContain(amount.toFixed(2));
+      expect(header).toContain(`former-agent-wallet:stranded-20270102:${club}:${user}`);
+    }
+  }
+});
+
+it('together they are the same 65 people and 46,179.32, each once, and the one file never runs', () => {
+  const all = read.flatMap(({ cases }) => cases);
+  const key = ([club, user, amount]: [string, string, number]) => `${club} ${user} ${amount}`;
+  expect(new Set(all.map(([club, user]) => `${club} ${user}`)).size).toBe(65);
+  expect(cents(all)).toBe(4_617_932);
+  expect(all.map(key).sort()).toEqual(casesOf(old).map(key).sort());
+  expect(old).toMatch(new RegExp(`^-- SUPERSEDED BY ${files[0].slice(0, 14)}\n`));
 });

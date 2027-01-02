@@ -1,3 +1,3 @@
 # tests/the-stranded-agent-wallets-are-returned.law.test.ts
 
-The block rehearsed in `scripts/dev/rehearsals/20270102113002_sixty_five_former_agents_hold_their_own_chips_again.verify.sql` is byte for byte the block migration 20270102113002 installs, and the header names every one of the 65 amounts it moves.
+The five blocks rehearsed in `scripts/dev/rehearsals/former_agents_hold_their_own_chips_again_in_five.verify.sql` are byte for byte the blocks the five files install. Together they are the 65 people and 46,179.32 of 20270102113002, each once; that file is superseded and never runs. (2027-01-02)
