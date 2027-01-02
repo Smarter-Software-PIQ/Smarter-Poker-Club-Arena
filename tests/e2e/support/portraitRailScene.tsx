@@ -15,6 +15,7 @@ import {
   betChipOffsetPx,
   chipCollectOffsetPx,
   scalerLayoutLeftPx,
+  seatLayer,
 } from '../../../src/components/table/tableGeometry';
 import type { UseDesktopTableFitResult } from '../../../src/hooks/useDesktopTableFit';
 import { useProtectedCardLayout } from '../../../src/hooks/useProtectedCardLayout';
@@ -161,6 +162,7 @@ export function Review({
     canvasLeftPx: desktopFit?.fit.active ? scalerLayoutLeftPx(ref.current) : shownLeft(ref.current),
     portraitViewport,
     desktopRail: Boolean(desktopFit?.fit.eligible),
+    heroSeated: !spectator,
     landscape: false,
     tournament: Boolean(tournament),
     outboardSideLanes: outboardTournamentSideLanes,
@@ -447,11 +449,12 @@ export function Review({
                     return (
                       <div
                         key={i}
-                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}${p.y > 50 && p.y < 100 ? ' seat-wrapper--low' : ''}`}
+                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
                         style={
                           {
                             left: `${p.x}%`,
                             top: `${p.y}%`,
+                            '--seat-layer': seatLayer(p.y),
                             '--bet-offset-x': `${bet.x}px`,
                             '--bet-offset-y': `${bet.y}px`,
                             '--collect-dx': `${collect.x}px`,

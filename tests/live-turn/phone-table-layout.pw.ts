@@ -122,6 +122,8 @@ interface Scenario {
   feeder?: { live: number; on: number };
   /** Portraits: the hero's and the opponents'. Absent: initials everywhere. */
   art?: { hero: Portrait; opponents: Portrait[] };
+  /** The fixture player holds no chair: every seat is somebody else's. */
+  watching?: boolean;
 }
 type Portrait = 'photo' | 'wolf' | 'aztec' | 'initials';
 const ART_HOST = 'https://smarter.poker';
@@ -149,7 +151,7 @@ function snapshot(s: Scenario, heroSeat: number) {
   let v = 0;
   const fullRing = Array.from({ length: s.seats }, (_, i) => {
     const seat = i + 1;
-    const hero = seat === heroSeat;
+    const hero = seat === heroSeat && !s.watching;
     const user = hero ? PLAYER : villain(++v);
     return {
       seat,
@@ -182,6 +184,7 @@ function snapshot(s: Scenario, heroSeat: number) {
   });
   const players = omaha ? fullRing.filter((p) => p.seat === heroSeat || p.seat === 4) : fullRing;
   const now = Date.now();
+  const acting = s.pricedOffTurn || s.watching;
   return {
     table_id: id,
     ...(s.lightning
@@ -218,7 +221,7 @@ function snapshot(s: Scenario, heroSeat: number) {
     ante: 0,
     ante_mode: null,
     current_bet: s.desktopWagers ? 25 : omaha ? 4 : 0,
-    current_player: s.pricedOffTurn ? players.find((p) => p.user_id !== PLAYER)!.user_id : PLAYER,
+    current_player: acting ? players.find((p) => p.user_id !== PLAYER)!.user_id : PLAYER,
     dealer_seat: s.heroDealerWithBet ? heroSeat : omaha ? 4 : s.seats,
     stage: 'flop',
     winner_ids: [],
@@ -608,6 +611,7 @@ class TableEngine {
     ws.send(
       JSON.stringify({ type: 'SNAPSHOT', tableId: this.id, seq: this.seq, state: this.state })
     );
+    if (this.s.watching) return;
     ws.send(
       JSON.stringify({
         type: 'USER_EVENT',
@@ -862,24 +866,25 @@ function backendFor(s: Scenario, heroSeat: number) {
             })),
           }
         : {}),
-      table_seats: s.lightning
-        ? []
-        : [
-            {
-              id: '5ea70000-0000-4000-8000-000000000003',
-              table_id: TABLE,
-              user_id: PLAYER,
-              seat_number: heroSeat,
-              stack: 1000,
-              status: 'active',
-              is_sitting_out: false,
-              sit_out_at: null,
-              left_at: null,
-              leave_pending: false,
-              joined_at: '2026-10-04T19:40:00Z',
-              profiles: profile,
-            },
-          ],
+      table_seats:
+        s.lightning || s.watching
+          ? []
+          : [
+              {
+                id: '5ea70000-0000-4000-8000-000000000003',
+                table_id: TABLE,
+                user_id: PLAYER,
+                seat_number: heroSeat,
+                stack: 1000,
+                status: 'active',
+                is_sitting_out: false,
+                sit_out_at: null,
+                left_at: null,
+                leave_pending: false,
+                joined_at: '2026-10-04T19:40:00Z',
+                profiles: profile,
+              },
+            ],
     },
   });
 }
@@ -967,10 +972,17 @@ async function openTable(page: Page, s: Scenario, holdFirstDeal = false): Promis
   await page.goto(`table/${engine.id}`);
   await expect.poll(() => engine.connected, { timeout: 60_000 }).toBe(true);
   if (holdFirstDeal) return engine;
-  await expect(page.locator('.action-panel .action-btn').first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.seat-wrapper--hero .seat__strength')).toBeVisible({
-    timeout: 15_000,
-  });
+  if (s.watching) {
+    await expect(page.locator('.seat__info')).toHaveCount(s.seats);
+    await expect(page.locator('.seat--hero')).toHaveCount(0);
+  } else {
+    await expect(page.locator('.action-panel .action-btn').first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.locator('.seat-wrapper--hero .seat__strength')).toBeVisible({
+      timeout: 15_000,
+    });
+  }
   // Seat arrival and the deal settle before anything is measured.
   await page.waitForTimeout(2_000);
   return engine;
@@ -2893,6 +2905,9 @@ test.describe('a bet reads as the player who made it', () => {
     ['six players, a laptop', 1280, 800, 6],
     ['nine players, a tablet on its side', 1024, 768, 9],
     ['nine players, a tablet upright', 820, 1180, 9],
+    // Dan 2027-01-02: the lower chairs stand lower on a table being watched.
+    ['watching nine players, a desktop', 1440, 900, 9],
+    ['watching nine players, a tablet upright', 820, 1180, 9],
   ] as const)
     test.describe(label, () => {
       test.use({
@@ -2910,6 +2925,7 @@ test.describe('a bet reads as the player who made it', () => {
           width,
           height,
           seats,
+          watching: label.startsWith('watching'),
           art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
         });
         const clear = (what: string) =>
@@ -2970,6 +2986,7 @@ test.describe('a bet reads as the player who made it', () => {
           width,
           height,
           seats,
+          watching: label.startsWith('watching'),
           art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
         });
         const settled = async (what: string) => {

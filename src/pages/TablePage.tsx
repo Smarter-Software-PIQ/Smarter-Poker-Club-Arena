@@ -631,6 +631,7 @@ import {
   POT_ANCHOR_PCT,
   headsUpRailTable,
   seatPodPx,
+  seatLayer,
   fitTableSeats,
   tournamentPortraitSideLanes,
   scalerLayoutLeftPx,
@@ -27258,6 +27259,7 @@ function LiveTablePage({
       canvasLeftPx: canvasLeft,
       portraitViewport: isPortraitViewport,
       desktopRail: desktopFit.fit.eligible,
+      heroSeated: heroAtTable,
       landscape: isDesktopLandscapeActive,
       tournament: Boolean(tableState.isTournament),
       outboardSideLanes: outboardTournamentSideLanes,
@@ -27274,6 +27276,7 @@ function LiveTablePage({
     isPortraitViewport,
     isDesktopLandscapeActive,
     desktopFit.fit.eligible,
+    heroAtTable,
     outboardTournamentSideLanes,
     tablePerspectiveTaper,
     headsUpRail,
@@ -35097,7 +35100,7 @@ function LiveTablePage({
                      keeps its action tag below the plate on a phone, so it is
                      never cut off above the head (SeatSlot.css). */
                   pos.y < 20 ? ' seat-wrapper--cap' : ''
-                }${pos.y > 50 && pos.y < 100 ? ' seat-wrapper--low' : ''}${
+                }${
                   /* Dan 2026-08-23: "you can never see the hero's stack, it's
                      always cut off by the footer." Hero sits at y:100 in every
                      ring in tableSeatGeometry.ts - avatar CENTRE on the
@@ -35160,6 +35163,7 @@ function LiveTablePage({
                   {
                     left: `${pos.x}%`,
                     top: `${pos.y}%`,
+                    '--seat-layer': seatLayer(pos.y),
                     '--bet-offset-x': `${betOffsetX}px`,
                     '--bet-offset-y': `${betOffsetY}px`,
                     '--collect-dx': `${collectDx}px`,
