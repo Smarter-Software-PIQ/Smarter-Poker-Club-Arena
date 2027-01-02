@@ -34,6 +34,15 @@ def qualify(e,base,q):
  edge_prior=e.database(prior)
  def call(db,label):
   start=time.perf_counter();v=json.loads(e.sql(db,'SELECT '+q.PURGE+'(ARRAY['+','.join(map(q.lit,ids))+']::uuid[]);',label=label)[1]);return v,time.perf_counter()-start
+ # The function stops itself after two seconds, and the old form needs most of them:
+ # on a busy machine it purged 190 of 247 hands and "the answers differ" was said of
+ # two correct functions (CI run 53326786750, 2027-01-02). This asks for the same
+ # answer, not for speed, so the two older copies may take a minute. The new one
+ # keeps its own two seconds, and the counted-work proofs below are unchanged.
+ for slow,name in ((d,'original'),(prior,'prior')):
+  body=e.sql(slow,"SELECT pg_get_functiondef('smarter_private.purge_legacy_horse_learning(uuid[])'::regprocedure);",label='cache-'+name+'-function')[1]
+  assert body.count("interval '2 seconds'")==1,'the purge no longer has the one deadline this lifts'
+  e.sql(slow,body.replace("interval '2 seconds'","interval '60 seconds'")+';',label='cache-'+name+'-unhurried')
  before=e.sql(d,q.PROTECTED_SNAPSHOT,label='cache-protected-before')[1]
  a,at=call(d,'cache-original-transition');c,ct=call(prior,'requested-prior-cache-transition');b,bt=call(newer,'cache-cached-transition')
  assert a==c==b
