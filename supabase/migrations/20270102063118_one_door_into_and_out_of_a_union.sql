@@ -101,6 +101,8 @@ DECLARE
   v_page text := '/hub/club-arena/unions/' || p_union::text;
   v_desk text := '/hub/club-arena/unions/' || p_union::text || '/operations?tab=applications';
   v_home text := '/hub/club-arena/clubs/' || p_club::text;
+  -- An owner who runs no union is sent away from the union's page; his requests are in Club Settings.
+  v_mine text := '/hub/club-arena/clubs/' || p_club::text || '/settings#settings-union';
 BEGIN
   SELECT u.name INTO v_union FROM public.unions u WHERE u.id = p_union;
   SELECT c.name, c.owner_id INTO v_club, v_owner FROM public.clubs c WHERE c.id = p_club;
@@ -124,7 +126,7 @@ BEGIN
     CROSS JOIN LATERAL (
       SELECT * FROM (VALUES
         ('applied', 'club', 'Your Application To ' || v_union || ' Was Sent',
-         'You Are Told Here When The Union Answers.', v_page),
+         'You Are Told Here When The Union Answers.', v_mine),
         ('applied', 'union', v_club || ' Asked To Join ' || v_union,
          'Open Applications To Approve Or Decline It.', v_desk),
         ('joined', 'club', v_club || ' Joined ' || v_union,
@@ -132,15 +134,15 @@ BEGIN
         ('joined', 'union', v_club || ' Joined ' || v_union,
          'Its Players Can Now Sit In The Union''s Games.', v_page),
         ('refused', 'club', v_union || ' Declined ' || v_club,
-         'Your Club Is Unchanged, And You May Apply Again.' || v_note, v_page),
+         'Your Club Is Unchanged, And You May Apply Again.' || v_note, v_mine),
         ('refused', 'union', v_club || ' Was Declined',
          'Its Application To ' || v_union || ' Was Declined.' || v_note, v_desk),
         ('leave_asked', 'club', 'Your Request To Leave ' || v_union || ' Was Sent',
-         'You Are Told Here When The Union Answers.', v_page),
+         'You Are Told Here When The Union Answers.', v_mine),
         ('leave_asked', 'union', v_club || ' Asked To Leave ' || v_union,
          'Open Applications To Answer It.', v_desk),
         ('leave_refused', 'club', v_union || ' Declined Your Request To Leave',
-         v_club || ' Is Still In The Union.' || v_note, v_page),
+         v_club || ' Is Still In The Union.' || v_note, v_mine),
         ('leave_refused', 'union', v_club || ' Stays In ' || v_union,
          'Its Request To Leave Was Declined.' || v_note, v_desk),
         ('left', 'club', v_club || ' Left ' || v_union,
