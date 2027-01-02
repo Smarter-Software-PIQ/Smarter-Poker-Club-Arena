@@ -1,0 +1,6 @@
+{
+  "_owner": "owner-screens -- 20270102070559_the_owner_reads_club_health_in_one_place.sql. Installed by apply-merged-migration.yml on merge. fn_club_horse_record comes with 20270102063633 (club-horses-record.json); the page reads it as absent until then.",
+  "tables": [],
+  "functions": ["fn_club_health", "fn_club_horse_record"],
+  "columns": {}
+}
