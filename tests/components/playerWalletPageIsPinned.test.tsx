@@ -1478,4 +1478,19 @@ describe('the friend list is read only when something is typed', () => {
     fireEvent.focus(screen.getByLabelText('Recipient', { selector: 'input' }));
     expect(screen.getByRole('option', { name: 'Player' })).toBeTruthy();
   });
+
+  it.each(['1.5', '1e3', '-5', '0'])(
+    'refuses %s as an amount and never asks to confirm',
+    async (typed) => {
+      await mount('Send');
+      await typeRecipient('pl');
+      fireEvent.click(screen.getByRole('option', { name: 'Player' }));
+      fireEvent.change(screen.getByPlaceholderText('1'), { target: { value: typed } });
+      fx.confirm.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' }));
+      await flush();
+      expect(fx.confirm).not.toHaveBeenCalled();
+      expect(fx.transfer).not.toHaveBeenCalled();
+    }
+  );
 });
