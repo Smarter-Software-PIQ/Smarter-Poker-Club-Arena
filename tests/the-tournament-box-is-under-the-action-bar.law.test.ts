@@ -15,6 +15,9 @@
  * asked the user collapse control to reclaim table space and lower the actions.
  * On 2026-12-15 he replaced the tall tracker with action-height artwork,
  * with a two-pixel gap. The December 26 layout moves the inset above the art.
+ * On 2027-01-01 he replaced that tracker: "swap out the old tournament bar with
+ * this new dynamic one that pops open with rankings and prize pools" (Option 3,
+ * One Ladder), and "the bottom bar needs to be slightly larger".
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -60,7 +63,7 @@ describe('the box is not on the felt', () => {
     expect(mount).toMatch(/onToggleCollapsed=\{toggleTournamentDock\}/);
   });
 
-  it('the expanded artwork matches the action height and reaches the bottom edge', () => {
+  it('the open bar grows into the breathing band, never the table, and reaches the bottom edge', () => {
     const base = rule(DOCK_CSS, '.table-page--tournament {');
     expect(base).toContain(
       '--sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))'
@@ -68,7 +71,11 @@ describe('the box is not on the felt', () => {
     const dock = rule(DOCK_CSS, '.tournament-dock {');
     expect(dock).toMatch(/position:\s*fixed/);
     expect(dock).toContain('bottom: 0;');
-    expect(dock).toContain('height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px))');
+    expect(base).toContain('--sp-tdock-grow: min(24px, var(--sp-tdock-safe))');
+    expect(rule(DOCK_CSS, ".table-page--tournament[data-tdock='collapsed'] {")).toContain(
+      '--sp-tdock-grow: 0px'
+    );
+    expect(dock).toContain('height: var(--sp-tdock-bar, 70px)');
     expect(dock).toContain('box-sizing: border-box');
     expect(dock).toMatch(/left:\s*0/);
     expect(dock).toMatch(/right:\s*0/);
@@ -162,44 +169,29 @@ describe('the user collapse preference reclaims space without following hand sta
     expect(DOCK_CSS.match(/--sp-tdock-reserve:/g)).toHaveLength(1);
   });
 
-  it('uses two readable groups and the same painted Cobalt frame as the break screen', () => {
+  it('wears its own painted frame, and the break screen keeps the Cobalt one', () => {
     const breakScreen = strip(read('src/components/table/TournamentBreakScreen.tsx'));
-    const cobaltFrame = strip(read('src/components/tournament/TournamentCobaltFrame.tsx'));
-    const cobaltCss = strip(read('src/components/tournament/TournamentCobalt.css'));
-    expect(HUD).toContain('tournament-dock__primary');
-    expect(HUD).toContain('tournament-dock__standings');
-    expect(HUD).toContain("import './TournamentCobalt.css'");
-    expect(HUD).toContain("data-closable={close ? 'true' : undefined}");
-    expect(cobaltFrame).toContain("import './TournamentCobalt.css'");
-    expect(HUD).toMatch(
-      /import\s*\{\s*TournamentCobaltFrame\s*\}\s*from '\.\/TournamentCobaltFrame'/
-    );
-    expect(HUD).toContain('<TournamentCobaltFrame />');
-    expect(breakScreen).toContain('TournamentCobalt.css');
-    expect(breakScreen).toContain("from '../tournament/TournamentCobaltFrame'");
+    const art = rule(DOCK_CSS, '.tournament-dock__art {');
+    expect(art).toMatch(/position:\s*absolute/);
+    expect(art).toMatch(/inset:\s*0/);
+    expect(art).toMatch(/pointer-events:\s*none/);
+    expect(art).toContain('/assets/club-buttons/tournament-ladder-v1/bar.webp');
+    expect(rule(DOCK_CSS, '.tournament-dock {')).toMatch(/isolation:\s*isolate/);
     expect(breakScreen).toContain('<TournamentCobaltFrame variant="break" />');
-    const chrome = rule(cobaltCss, '.tournament-cobalt__chrome {');
-    expect(chrome).toMatch(/position:\s*absolute/);
-    expect(chrome).toMatch(/inset:\s*0/);
-    expect(chrome).toMatch(/pointer-events:\s*none/);
-    expect(chrome).toMatch(/z-index:\s*-1/);
-    const dockRule = rule(DOCK_CSS, '.tournament-dock {');
-    expect(dockRule).toMatch(/isolation:\s*isolate/);
     const closableChevron = rule(
       DOCK_CSS,
       ".tournament-dock[data-closable='true'] .tournament-dock__chevron {"
     );
     expect(closableChevron).toMatch(/right:\s*46px/);
-    expect(DOCK_CSS).toContain('var(--cobalt-text)');
     expect(DOCK_CSS).not.toContain('tournament-rebuy-notice');
   });
 
-  it('tapping the dock toggles it; collapsed is one line, open is every figure', () => {
+  it('tapping the bar folds it to one line; open, it carries the clock, blinds, rank and prize pool', () => {
     expect(HUD).toMatch(/data-collapsed=\{collapsed \? 'true' : 'false'\}/);
     expect(HUD).toMatch(/onClick=\{toggle\}/);
     expect(HUD).toMatch(/aria-expanded=\{!collapsed\}/);
     expect(HUD).toMatch(/\{!collapsed && \(\s*<div className="tournament-dock__row">/);
-    for (const label of ["'Level'", 'Blinds', 'Rank', 'Left', "? 'Prize' : 'Avg'"]) {
+    for (const label of ["'Your Rank'", "'Players Left'", "'Prize Pool'", 'Avg Stack']) {
       expect(HUD, label).toContain(label);
     }
     // The collapsed line carries the three figures a player glances at.

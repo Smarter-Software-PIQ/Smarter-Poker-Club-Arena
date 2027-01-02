@@ -1,0 +1,3 @@
+# tests/the-tournament-bar-opens-one-ladder.law.test.tsx
+
+Dan, 2027-01-01: the tournament bar shows the prize pool and the player's current rank, and each one "snap opens" the same pop-up on its own tab: Payouts ("like we do in the tournament lobby") or Ranking ("all the player rankings (with the player at the top)"). Every place is priced by the shared payout ladder on the pool as it stands, equal stacks share a rank, unlisted players are never named, the roster is read only while the pop-up is open, and it shuts the moment the decision is the player's. Tournaments only; cash games have no such bar.

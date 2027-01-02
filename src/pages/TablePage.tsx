@@ -27547,8 +27547,10 @@ function LiveTablePage({
         : null,
       tableHandLive: tableState.isHandInProgress,
       engineHudSnapshot,
+      heroToAct: isHeroTurnContext,
     }),
     [
+      isHeroTurnContext,
       setTournamentDockCollapsedForTable,
       effectiveShowStackInBB,
       tournamentDockStale,

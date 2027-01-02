@@ -268,19 +268,22 @@ for (const [name, width, height] of SIZES) {
     expect(errors).toEqual([]);
   });
 
-  test(`tournament, ${name}: the average stack switches the table and stays open`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height });
-    const errors = await open(page, `${TABLE} data-tournament="true" data-action="none"`);
-    await expect(page.locator('.tournament-dock__seg--avg')).toBeVisible();
-    await page.waitForTimeout(600);
-    await switchesAtOnce(page, '.tournament-dock__seg--avg');
-    await pressEveryFigure(page, ['.tournament-dock__seg--avg']);
-    // The dock collapses on a click anywhere else; never on its average stack.
-    await expect(page.locator('html')).not.toHaveAttribute('data-dock-toggled', 'true');
-    expect(errors).toEqual([]);
-  });
+  // A phone's bar has no average stack to press: it is in the bar's pop-up.
+  const tournamentBar = name === 'desktop' ? test : test.skip;
+  tournamentBar(
+    `tournament, ${name}: the average stack switches the table and stays open`,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const errors = await open(page, `${TABLE} data-tournament="true" data-action="none"`);
+      await expect(page.locator('.tournament-dock__seg--avg')).toBeVisible();
+      await page.waitForTimeout(600);
+      await switchesAtOnce(page, '.tournament-dock__seg--avg');
+      await pressEveryFigure(page, ['.tournament-dock__seg--avg']);
+      // The dock collapses on a click anywhere else; never on its average stack.
+      await expect(page.locator('html')).not.toHaveAttribute('data-dock-toggled', 'true');
+      expect(errors).toEqual([]);
+    }
+  );
 
   for (const surface of ['replay', 'shared-replay'] as const) {
     test(`${surface}, ${name}: a click on any amount switches them all, and back`, async ({
