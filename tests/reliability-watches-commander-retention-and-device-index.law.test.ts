@@ -16,13 +16,16 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
     expect(isNonEngineMigration(sql)).toBe(true);
   });
 
-  it('builds a concurrent lower(device_id) expression index on anti_cheat_device_sightings', () => {
+  it('builds concurrent indexes on anti_cheat_device_sightings lower(device_id) and commander_audit_logs (created_at)', () => {
     expect(sql).toMatch(
       /CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_anti_cheat_device_sightings_lower_device_user\s+ON public\.anti_cheat_device_sightings\s*\(lower\(device_id\),\s*user_id\)/
     );
+    expect(sql).toMatch(
+      /CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commander_audit_logs_created_at\s+ON public\.commander_audit_logs\s*\(created_at\)/
+    );
   });
 
-  it('archives cold commander_audit_logs non-destructively without attempting DELETE on the append-only table', () => {
+  it('archives cold commander_audit_logs non-destructively with constant timestamp parameter for index range scans', () => {
     const start = sql.indexOf(
       'CREATE OR REPLACE FUNCTION public.commander_prune_ephemeral_telemetry'
     );
@@ -33,9 +36,11 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
     expect(body).not.toMatch(/DELETE\s+FROM\s+public\.commander_audit_logs\b/i);
     expect(body).toMatch(/INSERT\s+INTO\s+public\.commander_audit_logs_archive\b/i);
     expect(body).toMatch(/NOT EXISTS\s*\(\s*SELECT 1 FROM public\.commander_audit_logs_archive\b/i);
+    expect(body).toContain('v_now timestamptz := clock_timestamp();');
+    expect(body).not.toMatch(/WHERE\s+[^\n]*clock_timestamp\(\)/i);
   });
 
-  it('stops fn_ca_cron_failure_watch from re-opening resolved historical failures until a newer failure occurs', () => {
+  it('stops fn_ca_cron_failure_watch from re-opening resolved historical failures and declares its guard redefinition', () => {
     const start = sql.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_cron_failure_watch');
     const end = sql.indexOf(
       'CREATE OR REPLACE FUNCTION public.fn_mark_operational_alert_verified_fixed'
@@ -48,9 +53,12 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
       'di.resolved_at >= COALESCE(day.latest_failed_at, day.last_finished_at)'
     );
     expect(body).toContain('d.start_time > di.resolved_at');
+    expect(body).toContain("fn_ca_declare_guard_redefinition(\n    'fn_ca_cron_failure_watch'");
   });
 
-  it('propagates verified_fixed across sibling operational_alert_events sharing an incident_key and locks all RPC grants to service_role', () => {
+  it('propagates verified_fixed via indexable investigation_status predicate across sibling alerts and locks RPC grants', () => {
+    expect(sql).not.toContain('COALESCE(s.investigation_status');
+    expect(sql).toContain("s.investigation_status IN ('new', 'investigating')");
     expect(sql).toContain("'propagated_from_event_id', p_event_id");
     expect(sql).toContain("'propagated_count', v_propagated");
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.fn_ca_slow_rpc_statement_watch');

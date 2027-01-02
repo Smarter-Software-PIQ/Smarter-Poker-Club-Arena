@@ -43,7 +43,7 @@
 -- @replaces-md5: public.fn_ca_cron_failure_watch()=c36355708aa7d00079e7619543cbe4e1
 -- @replaces-md5: public.fn_mark_operational_alert_verified_fixed(bigint,text,jsonb)=b1a751a89bc231f97de49757e567691b
 -- @replaces-md5: public.fn_ca_slow_rpc_statement_watch(bigint,numeric)=none
--- @live-proof: (SELECT count(*) = 1 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indrelid = 'public.anti_cheat_device_sightings'::regclass AND x.indisvalid AND x.indisready AND x.indislive AND i.relname = 'idx_anti_cheat_device_sightings_lower_device_user')
+-- @live-proof: (SELECT count(*) = 2 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid WHERE x.indrelid IN ('public.anti_cheat_device_sightings'::regclass, 'public.commander_audit_logs'::regclass) AND x.indisvalid AND x.indisready AND x.indislive AND i.relname IN ('idx_anti_cheat_device_sightings_lower_device_user', 'idx_commander_audit_logs_created_at'))
 -- @live-proof: position('DELETE FROM public.commander_audit_logs' in pg_get_functiondef('public.commander_prune_ephemeral_telemetry(integer,integer,integer)'::regprocedure)) = 0
 -- @live-proof: position('verified_remeasured' in pg_get_functiondef('public.fn_ca_cron_failure_watch()'::regprocedure)) > 0
 -- @live-proof: position('propagated_from_event_id' in pg_get_functiondef('public.fn_mark_operational_alert_verified_fixed(bigint,text,jsonb)'::regprocedure)) > 0
@@ -54,23 +54,32 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_anti_cheat_device_sightings_lower_de
   ON public.anti_cheat_device_sightings (lower(device_id), user_id)
   WHERE device_id IS NOT NULL AND btrim(device_id) <> '';
 
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_commander_audit_logs_created_at
+  ON public.commander_audit_logs (created_at);
+
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
 DO $precheck$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1
+  IF (
+    SELECT count(*)
       FROM pg_catalog.pg_index x
       JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid
-     WHERE x.indrelid = 'public.anti_cheat_device_sightings'::regclass
+     WHERE x.indrelid IN (
+             'public.anti_cheat_device_sightings'::regclass,
+             'public.commander_audit_logs'::regclass
+           )
        AND x.indisvalid
        AND x.indisready
        AND x.indislive
-       AND i.relname = 'idx_anti_cheat_device_sightings_lower_device_user'
-  ) THEN
-    RAISE EXCEPTION 'idx_anti_cheat_device_sightings_lower_device_user is missing or invalid';
+       AND i.relname IN (
+             'idx_anti_cheat_device_sightings_lower_device_user',
+             'idx_commander_audit_logs_created_at'
+           )
+  ) <> 2 THEN
+    RAISE EXCEPTION 'concurrent indexes idx_anti_cheat_device_sightings_lower_device_user / idx_commander_audit_logs_created_at are missing or invalid';
   END IF;
 END
 $precheck$;
@@ -88,7 +97,9 @@ SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'pg_temp'
 AS $function$
 DECLARE
+  v_now timestamptz := clock_timestamp();
   v_hb_days integer := GREATEST(COALESCE(p_heartbeat_days, 7), 1);
+  v_syslog_max_days integer := GREATEST(COALESCE(p_heartbeat_days, 7), 30);
   v_pj_days integer := GREATEST(COALESCE(p_print_job_days, 7), 1);
   v_audit_days integer := GREATEST(COALESCE(p_audit_hot_days, 90), 30);
   v_health_deleted integer := 0;
@@ -101,7 +112,7 @@ DECLARE
 BEGIN
   WITH doomed_health AS (
     SELECT id FROM public.commander_system_health
-     WHERE recorded_at < clock_timestamp() - make_interval(days => v_hb_days)
+     WHERE recorded_at < v_now - make_interval(days => v_hb_days)
      LIMIT 5000
   ),
   del_h AS (
@@ -115,7 +126,7 @@ BEGIN
   WITH doomed_print AS (
     SELECT id FROM public.commander_print_jobs
      WHERE status IN ('printed', 'completed', 'cancelled', 'failed')
-       AND created_at < clock_timestamp() - make_interval(days => v_pj_days)
+       AND created_at < v_now - make_interval(days => v_pj_days)
      LIMIT 5000
   ),
   del_p AS (
@@ -128,8 +139,8 @@ BEGIN
 
   WITH doomed_rl AS (
     SELECT id FROM public.commander_rate_limits
-     WHERE COALESCE(last_request_at, window_start) < clock_timestamp() - interval '2 days'
-       AND (blocked_until IS NULL OR blocked_until < clock_timestamp())
+     WHERE COALESCE(last_request_at, window_start) < v_now - interval '2 days'
+       AND (blocked_until IS NULL OR blocked_until < v_now)
      LIMIT 5000
   ),
   del_rl AS (
@@ -142,14 +153,16 @@ BEGIN
 
   WITH doomed_syslog AS (
     SELECT id FROM public.commander_system_log
-     WHERE created_at < clock_timestamp() - interval '30 days'
-        OR (
-          created_at < clock_timestamp() - make_interval(days => v_hb_days)
-          AND lower(COALESCE(action, '')) NOT LIKE '%error%'
-          AND lower(COALESCE(action, '')) NOT LIKE '%fail%'
-          AND lower(COALESCE(action, '')) NOT LIKE '%alert%'
-          AND lower(COALESCE(action, '')) NOT LIKE '%critical%'
-        )
+     WHERE created_at < v_now - make_interval(days => v_hb_days)
+       AND (
+         created_at < v_now - make_interval(days => v_syslog_max_days)
+         OR (
+           lower(COALESCE(action, '')) NOT LIKE '%error%'
+           AND lower(COALESCE(action, '')) NOT LIKE '%fail%'
+           AND lower(COALESCE(action, '')) NOT LIKE '%alert%'
+           AND lower(COALESCE(action, '')) NOT LIKE '%critical%'
+         )
+       )
      ORDER BY created_at ASC
      LIMIT 15000
   ),
@@ -163,7 +176,7 @@ BEGIN
 
   WITH doomed_receipts AS (
     SELECT venue_id, request_id FROM public.commander_floor_operation_receipts
-     WHERE created_at < clock_timestamp() - interval '30 days'
+     WHERE created_at < v_now - make_interval(days => v_syslog_max_days)
      ORDER BY created_at ASC
      LIMIT 5000
   ),
@@ -177,7 +190,7 @@ BEGIN
 
   WITH doomed_wh AS (
     SELECT event_key FROM public.commander_webhook_claims
-     WHERE created_at < clock_timestamp() - interval '7 days'
+     WHERE created_at < v_now - make_interval(days => v_hb_days)
      LIMIT 5000
   ),
   del_wh AS (
@@ -196,7 +209,7 @@ BEGIN
            a.changes, a.metadata, a.ip_address, a.user_agent, a.request_id,
            a.status, a.error_message, a.created_at, a.chain_seq, a.prev_hash, a.entry_hash
       FROM public.commander_audit_logs a
-     WHERE a.created_at < clock_timestamp() - make_interval(days => v_audit_days)
+     WHERE a.created_at < v_now - make_interval(days => v_audit_days)
        AND NOT EXISTS (
          SELECT 1 FROM public.commander_audit_logs_archive ar WHERE ar.id = a.id
        )
@@ -212,7 +225,7 @@ BEGIN
     SELECT
       id, venue_id, user_id, staff_id, actor_type, actor_name, action, action_category,
       target_type, target_id, target_name, changes, metadata, ip_address, user_agent,
-      request_id, status, error_message, created_at, chain_seq, prev_hash, entry_hash, clock_timestamp()
+      request_id, status, error_message, created_at, chain_seq, prev_hash, entry_hash, v_now
       FROM cold_audit
     ON CONFLICT (id) DO NOTHING
     RETURNING 1
@@ -227,7 +240,7 @@ BEGIN
     'floor_receipts_deleted', v_receipts_deleted,
     'webhook_claims_deleted', v_webhooks_deleted,
     'audit_logs_archived', v_audit_archived,
-    'pruned_at', clock_timestamp()
+    'pruned_at', v_now
   );
 END;
 $function$;
@@ -414,6 +427,15 @@ ALTER FUNCTION public.fn_ca_cron_failure_watch() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.fn_ca_cron_failure_watch() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_cron_failure_watch() TO service_role;
 
+DO $declare_guard$
+BEGIN
+  PERFORM public.fn_ca_declare_guard_redefinition(
+    'fn_ca_cron_failure_watch',
+    'migration 20270102153000_cron_watch_alert_propagation_commander_prune_and_rpc'
+  );
+END
+$declare_guard$;
+
 -- 3. Propagate verified_fixed across earlier unverified sibling alert rows
 --    sharing the same incident_key (top-level or nested under primary_*).
 CREATE OR REPLACE FUNCTION public.fn_mark_operational_alert_verified_fixed(
@@ -497,7 +519,8 @@ BEGIN
        WHERE s.id <> p_event_id
          AND s.received_at <= v_touch
          AND s.received_at >= v_touch - interval '14 days'
-         AND COALESCE(s.investigation_status, 'new') IN ('new', 'investigating')
+         AND s.investigation_status IS DISTINCT FROM 'informational'
+         AND s.investigation_status IN ('new', 'investigating')
          AND COALESCE(s.payload -> 'drill' = 'true'::jsonb, false) IS FALSE
          AND jsonb_typeof(s.investigation) = 'object'
          AND (
