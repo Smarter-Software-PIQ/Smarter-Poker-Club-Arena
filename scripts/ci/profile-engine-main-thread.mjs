@@ -212,22 +212,27 @@ export async function health(expected, { ask = fetch, attempts = 3, timeoutMs = 
   const h = await r.json();
   if (!h.version || h.releaseSha !== expected || !expected.startsWith(h.version) || h.status !== 'ok' || !h.instanceId
       || h.maintenance?.active !== false || h.maintenance?.phase !== 'idle') throw new Error('engine_identity_refused');
-  return {version:h.version,instanceId:h.instanceId,uptime:h.uptime,mainEventLoopGovernor:h.mainEventLoopGovernor};
+  return {version:h.version,instanceId:h.instanceId,uptime:h.uptime,handsInFlight:h.handsInFlightTotal ?? null,mainEventLoopGovernor:h.mainEventLoopGovernor};
 }
 
-export async function main(expected) {
+export async function main(expected, { collect = collectOwnedInspector, ask = fetch, cmdline = () => readFileSync('/proc/1/cmdline','utf8') } = {}) {
   if (!/^[a-f0-9]{40}$/.test(expected || '')) throw new Error('expected_sha_refused');
-  const cmd = readFileSync('/proc/1/cmdline','utf8').split('\0').filter(Boolean);
+  const cmd = cmdline().split('\0').filter(Boolean);
   if (!isEngineProcess(cmd)) throw new Error('engine_process_refused');
-  const before = await health(expected);
-  const sample = await collectOwnedInspector(1, {
+  const before = await health(expected, { ask });
+  // Starting the profiler stops every table while V8 lists each compiled
+  // function: 3.5 to 4 s on December 31, 2026, when the four runs of the evening
+  // were its four highest pauses. Nobody's hand pays for a sample, and an engine
+  // that does not say how many hands it has in play is not an idle one.
+  if (before.handsInFlight !== 0) throw new Error('hands_in_progress');
+  const sample = await collect(1, {
     discoverTarget: discover,
     openTarget: () => process.kill(1,'SIGUSR1'),
   });
   let stillOpen = true;
   for (let i=0;i<20 && stillOpen;i++) { stillOpen=Boolean(await discover()); if (stillOpen) await delay(100); }
   if (stillOpen) throw new Error('inspector_cleanup_not_confirmed');
-  const after = await health(expected);
+  const after = await health(expected, { ask });
   if (after.instanceId !== before.instanceId || after.uptime < before.uptime) throw new Error('engine_changed_during_profile');
   return {schemaVersion:1,expectedSha:expected,before,after,inspectorClosed:true,...sample};
 }
@@ -235,7 +240,7 @@ export async function main(expected) {
 // Only fixed refusal codes may leave the CLI; exception payloads may contain URLs.
 const refusalCodes = new Set([
   'expected_sha_refused', 'engine_process_refused', 'health_unavailable', 'health_no_answer',
-  'engine_identity_refused', 'inspector_already_active', 'inspector_open_unknown_no_retry',
+  'engine_identity_refused', 'hands_in_progress', 'inspector_already_active', 'inspector_open_unknown_no_retry',
   'profile_target_refused', 'profile_pid_mismatch', 'inspector_connect_failed',
   'inspector_connect_timeout', 'inspector_disconnected', 'inspector_command_refused',
   'inspector_command_timeout', 'inspector_cleanup_timeout', 'inspector_cleanup_not_confirmed',

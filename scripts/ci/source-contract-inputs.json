@@ -44,8 +44,8 @@
         "server/Dockerfile"
       ],
       "declarationFiles": {
-        "tests/operations/engine-main-profile.test.mjs": "8544e234083f6ab58d3fc6fecfa1c0ae7bb49bec5c53afb4f1b73738a2ad996c",
-        "scripts/ci/profile-engine-main-thread.mjs": "dad644db86b6e4a883cf572f452771c440750772edbdc3ca32c4d69a8c5c793f",
+        "tests/operations/engine-main-profile.test.mjs": "7b10e736ec4d6c0b60d02e6e4c83791c266bbb29c9412a120150345e9f333a7b",
+        "scripts/ci/profile-engine-main-thread.mjs": "abb076f2f961c4c579ddc29ab423716d1e4e9103077430b141c5ca259cf5ca1e",
         "tests/fixtures/engine-native-fault/qualify.py": "569edba6d2c6c8144a4f45b3b27b03760cb4d76f3f188f5cdba01c1c81e15191",
         "tests/fixtures/engine-native-fault/qualify_host_unit.py": "77a31489276ef4274763a6b06bccf6121fe36ddc27eb9bd0ee3c6917c6d5f637"
       },
