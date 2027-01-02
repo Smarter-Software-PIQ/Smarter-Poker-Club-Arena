@@ -209,7 +209,11 @@ export function tournamentBooks({
   };
 }
 
-/** Every reserved player answers its own turn, over its own connection, until stopped. */
+/**
+ * Every reserved player answers its own turn, over its own connection, until stopped. actions is what it tries in order,
+ * or a function of the published hand and the player. The engine reads a 'check' that owes chips as a call, so a list
+ * with 'check' in it is a player that calls everything.
+ */
 export function play({ tableId, players, engine, patch, actions, beforeAct = async () => true }) {
   const sockets = [];
   const hands = [];
@@ -251,7 +255,7 @@ export function play({ tableId, players, engine, patch, actions, beforeAct = asy
         const hand = Number(state.hand_number);
         if (Number.isSafeInteger(hand) && hand > 0 && !hands.includes(hand)) hands.push(hand);
         if (!(await beforeAct(hands))) return;
-        for (const action of actions) {
+        for (const action of typeof actions === 'function' ? actions(state, who.userId) : actions) {
           // The engine takes one action from a player each quarter second, and answers
           // 429 for "not processed, ask again". The app does, with the same key. Until
           // 2027-01-01 this player fell silent instead: whoever closed one street and

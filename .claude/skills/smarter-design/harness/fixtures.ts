@@ -1310,6 +1310,21 @@ export const fixtures = {
         clubs: { name: 'Kings Club' },
       },
     ],
+    /* Club Settings, Last Changes (2027-01-02): a name and a rake saved a while ago. */
+    audit_trail: [
+      {
+        id: 'audit-save-2',
+        created_at: now,
+        before_state: { name: 'Kings Club Texas', requires_approval: false },
+        after_state: { name: 'Kings Club', requires_approval: true },
+      },
+      {
+        id: 'audit-save-1',
+        created_at: '2026-12-30T18:05:00Z',
+        before_state: { description: 'The Home Of Every Nightly Turbo In Texas' },
+        after_state: { description: 'Home Of The Nightly Kings Turbo' },
+      },
+    ],
     /* The Union pages (batch U1): one union of three clubs. */
     unions: [
       {

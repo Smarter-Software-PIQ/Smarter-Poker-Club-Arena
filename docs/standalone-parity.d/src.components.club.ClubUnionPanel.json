@@ -1,0 +1,8 @@
+{
+  "path": "src/components/club/ClubUnionPanel.tsx",
+  "why": "The section is about being in a union: it asks to join one or to leave one.",
+  "standaloneGets": "The same section, with what is left to do before it can join and the button to ask.",
+  "asks": {
+    "inUnion": 14
+  }
+}

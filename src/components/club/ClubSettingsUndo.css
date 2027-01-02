@@ -1,0 +1,32 @@
+.club-settings-page .settings-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+.club-settings-page .settings-undo + .settings-undo {
+  border-top: 1px solid #1b3046;
+}
+.club-settings-page .settings-undo__what {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.club-settings-page .settings-undo__what p {
+  margin: 0 0 2px;
+  color: #dce5ef;
+  font:
+    13px/1.4 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.club-settings-page .settings-undo__what small {
+  color: #9aabba;
+  font:
+    11px Arial,
+    sans-serif;
+}
+.club-settings-page .settings-undo .arena-switch {
+  flex: 0 1 128px;
+  margin: 0;
+}

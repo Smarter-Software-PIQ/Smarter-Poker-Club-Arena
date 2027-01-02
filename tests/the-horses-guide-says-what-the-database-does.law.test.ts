@@ -26,10 +26,12 @@ function newest(name: string): string {
   }
   throw new Error(`no migration defines ${name}`);
 }
-const said = (limitDays: number | null = 7) =>
-  horsesGuide(limitDays)
+const said = (limitDays: number | null = 7, events = false) =>
+  horsesGuide(limitDays, events)
     .flatMap((part) => part.lines)
     .join('\n');
+
+const EVENTS = 'FUNCTION smarter_private.club_horse_events(';
 
 describe('the guide to Horses', () => {
   it('names the blinds they play', () => {
@@ -84,8 +86,37 @@ describe('the guide to Horses', () => {
     expect(said(null)).not.toContain('Days');
   });
 
+  it('says tournaments are never theirs, or how they come to them, by what this club may have', () => {
+    expect(said(7, false)).toContain('Never In Tournaments, Sit & Gos, Spins');
+    expect(said(7, false)).not.toContain('Second Switch');
+    const events = said(7, true);
+    expect(events).not.toMatch(/Never In Tournaments|Only At A Cash Table/);
+    expect(events).toContain('Fill A Sit & Go, Heads Up Or Spin A Person Has Entered');
+    expect(events).toContain('One That Has Started Is Played To Its End.');
+  });
+
+  /* The events rules arrive with their own migration. From the commit that adds it, the guide is held to it. */
+  it.runIf(files.some((f) => readFileSync(resolve(DIR, f), 'utf8').includes(EVENTS)))(
+    'the events a Horse may enter are the ones the guide names',
+    () => {
+      const events = newest('smarter_private.club_horse_events');
+      for (const rule of [
+        'e.satellite_target_id IS NULL',
+        'NOT coalesce(e.is_multi_day, false)',
+        'NOT coalesce(e.free_buy, false)',
+        'NOT coalesce(e.is_private, false)',
+        "IN ('sng-v1', 'spin-v1')",
+        'coalesce(e.min_players, 3)',
+        'q.first_at IS NOT NULL',
+      ])
+        expect(events).toContain(rule);
+      expect(newest('smarter_private.club_horses_stop')).toContain('club_horses_leave_events');
+    }
+  );
+
   it('calls them Horses, in the words every page uses', () => {
     expect(said()).not.toMatch(/\bbots?\b|\bAI\b|[$\u2014]/i);
     for (const word of said().split(/\s+/)) expect(word).not.toMatch(/^[a-z]/);
+    for (const word of said(7, true).split(/\s+/)) expect(word).not.toMatch(/^[a-z]/);
   });
 });
