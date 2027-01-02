@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { carriedPast } from '../helpers/laterBodies';
 import { migrationCorpus } from '../helpers/migrationCorpus';
 import { startScratchDatabase, type ScratchDatabase } from '../helpers/scratchDatabase';
+import { spinRuleManifest } from '../../server/src/tournament/SpinDrawReceipt';
 
 /**
  * A CLOSED POOL STAYS AS IT CLOSED (2027-01-02), on real PostgreSQL with production's own contract guard.
@@ -41,7 +42,7 @@ beforeAll(() => {
   db.sql(`
     CREATE TABLE public.tournaments (id uuid PRIMARY KEY, status text, prize_pool numeric, prize_pool_finalized boolean,
       payout_structure text, bounty_pool numeric, guaranteed_prize numeric, total_rake numeric, current_players integer,
-      current_level integer, on_break boolean, started_at timestamptz, ended_at timestamptz, updated_at timestamptz);
+      current_level integer, on_break boolean, blind_structure jsonb, spin_reveal_lag_ms integer, spin_reveal_at timestamptz, started_at timestamptz, ended_at timestamptz, updated_at timestamptz);
     CREATE TABLE public.tournament_players (tournament_id uuid);
     CREATE TABLE public.tournament_entry_close_receipts (tournament_id uuid PRIMARY KEY, final_prize_pool numeric,
       payout_structure_snapshot jsonb);
@@ -164,6 +165,54 @@ describe('before entry has closed', () => {
     ],
   ])('passes: %s', (_name, statements, status, after) => {
     expect(on(statements, false, status)).toBe(after);
+  });
+});
+
+/**
+ * A Spin's launch writes its ladder from the ENGINE (TournamentManagerBase, spinPresentationPatch), so no function body
+ * shows it. A refusal here would stop a Spin from starting. The patch goes out again when a launch is recovered, and
+ * the entry-close receipt may be there by then.
+ */
+describe('the Spin launch patch the engine sends', () => {
+  const tiers = spinRuleManifest(20, 1000).tiers;
+  /** PostgREST's own statement: the JSON body read into the columns it names. */
+  const patch = (ladder: unknown, blinds: unknown) => `WITH body AS (SELECT $body$${JSON.stringify({
+    blind_structure: blinds,
+    payout_structure: ladder,
+    spin_reveal_lag_ms: 850,
+    spin_reveal_at: '2027-01-02T17:53:16.087Z',
+  })}$body$::json AS json_data)
+    UPDATE public.tournaments SET blind_structure=b.blind_structure, payout_structure=b.payout_structure,
+      spin_reveal_lag_ms=b.spin_reveal_lag_ms, spin_reveal_at=b.spin_reveal_at
+    FROM body, LATERAL json_to_record(json_data) AS b(blind_structure jsonb, payout_structure text,
+      spin_reveal_lag_ms integer, spin_reveal_at timestamptz) WHERE id='${T}';`;
+
+  it.each(
+    tiers.flatMap((t) =>
+      ['REGISTERING', 'RUNNING'].map((status) => [t.multiplier, status, t] as const)
+    )
+  )('%sx, %s: passes before the receipt, and again after it', (_x, status, tier) => {
+    const ladder = JSON.stringify(tier.payout_structure);
+    const send = patch(tier.payout_structure, tier.blind_structure);
+    expect(
+      on(
+        `UPDATE public.tournaments SET prize_pool=60, prize_pool_finalized=true, payout_structure='${ladder}';
+         ${send}
+         INSERT INTO public.tournament_entry_close_receipts VALUES ('${T}',60,'${ladder}');
+         ${send}`,
+        false,
+        status
+      )
+    ).toBe(`${status}/60/true`);
+  });
+
+  it('a recovery that sends another multiplier ladder is refused', () => {
+    const [one, three] = [1, 3].map((n) => tiers.find((t) => t.payout_structure.length === n)!);
+    expect(() =>
+      on(`UPDATE public.tournaments SET payout_structure='${LADDER}';
+          UPDATE public.tournament_entry_close_receipts SET payout_structure_snapshot='${LADDER}';
+          ${patch(three.payout_structure, one.blind_structure)}`)
+    ).toThrow(/payout ladder cannot change/);
   });
 });
 
