@@ -87,6 +87,7 @@ BEGIN
   INSERT INTO public.profiles (id, username, is_horse, phone_verified, created_at)
     SELECT md5('p' || i)::uuid, 'verify_' || i, i <= 494, false, '2026-03-15' FROM generate_series(1, 2300) i ON CONFLICT DO NOTHING;
   INSERT INTO public.profiles (id, username, created_at) VALUES (c_owner, 'verify_owner', '2026-01-01') ON CONFLICT DO NOTHING;
+  INSERT INTO auth.users (id) SELECT p.id FROM public.profiles p ON CONFLICT DO NOTHING;
   INSERT INTO public.club_members (club_id, user_id, role, status, is_active, is_bot, chip_balance, promo_balance, agent_id, membership_lifecycle_status, joined_at, created_at)
     SELECT c_felt, md5('p' || i)::uuid, 'player', 'approved', true, i <= 494, 11217.27, 0, c_owner, 'active', '2026-04-09'::timestamptz, '2026-04-09'::timestamptz FROM generate_series(1, 495) i
     UNION ALL SELECT c_kings, md5('p' || i)::uuid, CASE WHEN i = 499 THEN 'co_owner' ELSE 'player' END, 'approved', true, false, 0, 0, c_owner, 'active', '2026-03-15'::timestamptz, '2026-03-15'::timestamptz FROM generate_series(496, 499) i
