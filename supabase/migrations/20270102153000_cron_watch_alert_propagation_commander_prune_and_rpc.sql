@@ -514,6 +514,19 @@ REVOKE ALL ON FUNCTION public.fn_ca_slow_rpc_statement_watch(bigint, numeric)
 GRANT EXECUTE ON FUNCTION public.fn_ca_slow_rpc_statement_watch(bigint, numeric)
   TO service_role;
 
+-- periodic-work: detection only: hourly read-only sampling of pg_stat_statements mean_exec_time for client-facing roles before primary-DB CPU saturation induces post-commit lag; repairs nothing.
+DO $cron$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.schedule(
+      'ca-slow-rpc-statement-watch',
+      '27 * * * *',
+      $job$SELECT public.fn_ca_slow_rpc_statement_watch();$job$
+    );
+  END IF;
+END
+$cron$;
+
 -- @probe-exempt: public.fn_ca_cron_failure_watch zero-arg cron watcher with 30s statement_timeout scanning cron.job_run_details; verified via anchored replace and live-proof
 -- @probe-for: public.commander_prune_ephemeral_telemetry
 -- @probe-for: public.fn_mark_operational_alert_verified_fixed

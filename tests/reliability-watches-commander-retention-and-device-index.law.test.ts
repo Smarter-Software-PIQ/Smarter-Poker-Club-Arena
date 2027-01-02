@@ -62,6 +62,10 @@ describe('reliability watches, Commander retention, and anti-cheat device index 
     expect(sql).toContain("'propagated_from_event_id', p_event_id");
     expect(sql).toContain("'propagated_count', v_propagated");
     expect(sql).toContain('CREATE OR REPLACE FUNCTION public.fn_ca_slow_rpc_statement_watch');
+    expect(sql).toContain("'ca-slow-rpc-statement-watch'");
+    expect(sql).toContain("'27 * * * *'");
+    const roster = readFileSync(resolve(process.cwd(), 'docs/attestation/cron-roster.tsv'), 'utf8');
+    expect(roster).toContain('ca-slow-rpc-statement-watch\t27 * * * *');
     for (const sig of [
       'public.commander_prune_ephemeral_telemetry(integer, integer, integer)',
       'public.fn_ca_cron_failure_watch()',
