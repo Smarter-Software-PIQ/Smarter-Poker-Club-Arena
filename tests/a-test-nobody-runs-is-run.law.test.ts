@@ -24,6 +24,9 @@ describe('which tests nobody runs', () => {
     'tests/by-nobodys-script.test.mjs': '',
     'tests/by-vitest.law.test.ts': "spawnSync('node', ['--test', 'tests/spawned.test.mjs']);",
     'tests/spawned.test.mjs': '',
+    'tests/also.law.test.ts':
+      "spawnSync(node, [\n  '--test',\n  'tests/spawned-below.test.mjs',\n]);",
+    'tests/spawned-below.test.mjs': '',
     'operations/kit/one.test.mjs': '',
     'tests/commented.test.mjs': '',
     'tests/new.test.mjs': "import '../src/thing.mjs'",

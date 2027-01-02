@@ -49,7 +49,10 @@ export function nobodyRuns(tracked, read) {
     nodeTests.filter((path) => named.includes(basename(path)) || folders.includes(dirname(path)))
   );
   const starts = (path) => {
-    const wanted = lines(read(path)).filter((line) => /--test\b|^\s*import\s+['"]/.test(line));
+    const text = lines(read(path));
+    // spawnSync(node, ['--test', ...files]) is written over several lines.
+    const spawns = /\.test\.tsx?$/.test(path) && text.some((line) => /['"]--test['"]/.test(line));
+    const wanted = spawns ? text : text.filter((line) => /--test\b|^\s*import\s+['"]/.test(line));
     for (const test of nodeTests)
       if (!run.has(test) && wanted.some((line) => line.includes(basename(test)))) {
         run.add(test);
@@ -123,9 +126,17 @@ export function main(root, argv, env = process.env) {
   console.log(
     `${due.length} of ${tests.length} node tests and ${python.length} Python folders due`
   );
-  const run = (command, args) =>
-    spawnSync(command, args, { cwd: root, stdio: 'inherit' }).status === 0;
+  const run = (command, args, cwd = root) =>
+    spawnSync(command, args, { cwd, stdio: 'inherit' }).status === 0;
+  // One asks the engine's own Vitest, which this machine has no copy of.
+  const server = join(root, 'server');
+  const asksTheEngine = due.some((test) => read(test).includes("new URL('../../server/',"));
+  const ready =
+    !asksTheEngine ||
+    existsSync(join(server, 'node_modules')) ||
+    run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], server);
   const passed = [
+    ready,
     ...(due.length ? [run(process.execPath, ['--test', ...due])] : []),
     ...python.map((folder) =>
       run('python3', ['-B', '-m', 'unittest', 'discover', '-s', folder, '-p', 'test_*.py'])
