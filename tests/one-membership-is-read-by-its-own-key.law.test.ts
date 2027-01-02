@@ -54,7 +54,10 @@ const blocks = (s: PromoStory) => {
 
 describe('one membership is read by its own key', () => {
   it('read the whole club to answer about one member, and no longer does', () => {
-    expect(blocks(was)).toBeGreaterThan(20);
+    // Production runs PostgreSQL 17. From 18 on an index can skip to one player, so the old body is cheap there too.
+    if (Number(was.play('show server_version_num')) < 180000) {
+      expect(blocks(was)).toBeGreaterThan(20);
+    }
     expect(blocks(now)).toBeLessThan(12);
   });
 
