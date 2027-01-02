@@ -325,8 +325,8 @@ describe('Wave 5A behavioral hardening', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(screen.getByText('50 / 100')).toBeTruthy();
-      expect(screen.getByText('Rank')).toBeTruthy();
+      expect(screen.getByText('50/100')).toBeTruthy();
+      expect(screen.getByText('Your Rank')).toBeTruthy();
       first.unmount();
 
       // Table-move remount with slow network: warm cache renders immediately without "Loading Tournament Info"
@@ -337,7 +337,7 @@ describe('Wave 5A behavioral hardening', () => {
 
       const second = render(<TournamentHUD tournamentId="tourney-1" />);
       expect(screen.queryByText('Loading Tournament Info')).toBeNull();
-      expect(screen.getByText('50 / 100')).toBeTruthy();
+      expect(screen.getByText('50/100')).toBeTruthy();
 
       // Resolving terminal status invalidates the warm cache
       await act(async () => {

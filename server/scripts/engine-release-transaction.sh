@@ -3897,7 +3897,7 @@ CERTIFIED_INSTALLED_MIGRATIONS="$(timeout --signal=TERM --kill-after=1s 30s \
   python3 -B "$INSTALLED_MIGRATIONS" certified --sha "$SHA")"
 CERTIFIED_INSTALLED_RC=$?
 set -e
-[ "$CERTIFIED_INSTALLED_RC" = 0 ] && [[ "$CERTIFIED_INSTALLED_MIGRATIONS" =~ ^[0-9a-f]{64}$ ]] \
+[ "$CERTIFIED_INSTALLED_RC" = 0 ] && [[ "$CERTIFIED_INSTALLED_MIGRATIONS" =~ ^[0-9a-f]{64}(\+[0-9a-f]{32})?$ ]] \
   || die "INSTALLED MIGRATIONS UNKNOWN - the certificate of $SHA names no installed migration set (status $CERTIFIED_INSTALLED_RC); refusing before any cutover"
 if [ "$WINDOW_DOORS_READY" != 1 ]; then
   echo "[engine-release-transaction] window-migration doors this build calls, re-read inside the break before any cutover: $WINDOW_DOOR_NAMES"

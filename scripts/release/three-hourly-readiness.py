@@ -1892,13 +1892,13 @@ def judge_certificate_selectability(
         and callable(getattr(inert_helper, "cutover_answer", None))
     ):
         try:
-            named = inert_helper.CERTIFIED.search(copy["statusDescription"])
+            named = inert_helper.named_set(copy["statusDescription"])
             if named:
                 root = str(repo_root)
                 inert = inert_helper.inert_versions(root, control_sha, candidate_sha)
                 answer = inert_helper.cutover_answer(
                     copy["rows"],
-                    named[1],
+                    named,
                     inert_helper.window_versions(root, candidate_sha),
                     inert_helper.tree_versions(root, candidate_sha, control_sha),
                     inert,
@@ -1906,7 +1906,7 @@ def judge_certificate_selectability(
                 if not answer["ok"]:
                     note = inert_helper.difference_note(
                         answer["compared"],
-                        named[1],
+                        named,
                         inert_helper.tree_versions(root, candidate_sha),
                         inert,
                         copy=copy["rows"],

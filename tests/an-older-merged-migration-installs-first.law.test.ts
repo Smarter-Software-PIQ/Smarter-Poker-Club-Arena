@@ -321,6 +321,7 @@ describe('the workflows carry the guarantee', () => {
     expect(DISPATCHER.permissions).toEqual({
       actions: 'read',
       contents: 'write',
+      issues: 'write',
       'pull-requests': 'write',
     });
     expect(SHELL).not.toMatch(/actions\/workflows\/apply-merged-migration\.yml\/runs/);

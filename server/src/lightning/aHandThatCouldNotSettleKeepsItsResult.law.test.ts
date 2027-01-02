@@ -95,12 +95,14 @@ describe('the record is asked for until the database has it', () => {
     });
     const waits: number[] = [];
     const report = vi.fn();
+    const learn = vi.fn();
     const ok = await keepUnsettledLightningHand(hand, 'settlement_refused:x', {
       rpc,
       sleep: async (ms) => void waits.push(ms),
       report,
+      learn,
     });
-    return { ok, rpc, waits, report };
+    return { ok, rpc, waits, report, learn };
   };
 
   it('a database that cannot be reached is asked again, and the record lands', async () => {
@@ -129,6 +131,15 @@ describe('the record is asked for until the database has it', () => {
     const said = String(r.report.mock.calls[0][0]);
     expect(said).toContain(hand.handId);
     expect(said).not.toMatch(/As|Ks|hole/);
+  });
+
+  it('a hand that had settled after all is learned once; a kept one is not learned yet (alert 466539)', async () => {
+    const settled = { data: { ok: true, kept: false, reason: 'settled' }, error: null };
+    const found = await run(['throw', settled]);
+    expect(found.ok).toBe(true);
+    expect(found.learn.mock.calls).toEqual([[hand.handId]]);
+    const kept = await run([{ data: { ok: true, kept: true, first: true }, error: null }]);
+    expect(kept.learn).not.toHaveBeenCalled();
   });
 
   it('a definite refusal is reported once and not asked again', async () => {

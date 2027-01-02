@@ -19,7 +19,9 @@ describe('spin phase 6 wiring', () => {
   });
 
   it('shows a prize in the HUD and a paid finish without calling it a win', () => {
-    expect(read('src/components/tournament/TournamentHUD.tsx')).toContain("? 'Prize' : 'Avg'");
+    expect(read('src/components/tournament/TournamentHUD.tsx')).toMatch(
+      /wholePrizePool\(\s*spinPrizePool \?\?/
+    );
     const overlay = read('src/components/table/TournamentWinnerOverlay.tsx');
     expect(overlay).toContain("paidFinish ? 'Paid Finish!' : 'Champion!'");
     expect(read('src/pages/TablePage.tsx')).toContain(

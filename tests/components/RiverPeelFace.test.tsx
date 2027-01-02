@@ -9,11 +9,11 @@ import { cardWords, FACE_DOWN_WORDS } from '../../src/utils/cardWords';
 afterEach(cleanup);
 
 const groups = [
-  { ranks: ['A', '2', '3'], count: 0, indices: 0 },
-  { ranks: ['4', '5'], count: 2, indices: 0 },
-  { ranks: ['6', '7', '8'], count: 3, indices: 0 },
-  { ranks: ['9', 'T'], count: 4, indices: 0 },
-  { ranks: ['J', 'Q', 'K'], count: 0, indices: 2 },
+  { ranks: ['A', '2', '3'], count: 0, court: false },
+  { ranks: ['4', '5'], count: 2, court: false },
+  { ranks: ['6', '7', '8'], count: 3, court: false },
+  { ranks: ['9', 'T'], count: 4, court: false },
+  { ranks: ['J', 'Q', 'K'], count: 0, court: true },
 ] as const;
 
 for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
@@ -25,7 +25,10 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
           deckStyle === 'colorblind'
             ? suit.toUpperCase()
             : { s: '♠', d: '♦', c: '♣', h: '♥' }[suit];
-        for (const { ranks, count, indices } of groups) {
+        for (const { ranks, count, court } of groups) {
+          // A royal card shows the side of its robe, never a mark that could be read as a pip
+          // (Dan 2027-01-01). The colour-blind deck alone keeps its suit letter.
+          const indices = court && deckStyle === 'colorblind' ? 2 : 0;
           let firstHint: string | undefined;
           for (const rank of ranks) {
             const card = { suit, rank };
@@ -38,7 +41,7 @@ for (const deckStyle of ['4color', '2color', 'colorblind'] as const) {
               );
             }
             expect(face.querySelectorAll('.river-peel__index')).toHaveLength(indices);
-            expect(container.querySelectorAll('.river-peel__court')).toHaveLength(indices ? 1 : 0);
+            expect(container.querySelectorAll('.river-peel__court')).toHaveLength(court ? 1 : 0);
             expect(face.textContent).toBe(symbol.repeat(count * 2 + indices));
             const paper = container.querySelector('.river-peel__paper')!;
             firstHint ??= paper.outerHTML;

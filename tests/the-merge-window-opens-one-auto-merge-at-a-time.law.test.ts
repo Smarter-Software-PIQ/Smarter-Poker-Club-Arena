@@ -37,7 +37,7 @@ import {
 
 const CONTEXT = 'Migration merge window';
 const OPEN = Date.parse('2026-12-25T10:15:00Z'); // 4:15 AM CST
-const CLOSE = Date.parse('2026-12-25T10:27:00Z');
+const CLOSE = Date.parse('2026-12-25T10:22:00Z');
 const MERGE_MS = 3_000;
 const WRITE_MS = 800;
 const READ_MS = 400;

@@ -63,7 +63,10 @@ vi.mock('../../src/services/RealtimeChannelService', () => ({
     subscribeToTournament: () => () => {},
   },
 }));
-vi.mock('../../src/components/tournament/details/useSatellites', () => ({
+vi.mock('../../src/components/tournament/details/useSatellites', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../../src/components/tournament/details/useSatellites')
+  >()),
   useSatellites: fixture.readSatellites,
 }));
 vi.mock('../../src/components/tournament/RegistrationApprovalsPanel', () => ({

@@ -180,8 +180,8 @@ describe('it stands for the whole window and no longer', () => {
   it('passes from before the 4:15 window to a minute after its close', async () => {
     const { at, clean, ended } = await run('2026-12-25T10:04:00Z');
     expect(clean).toBe(true);
-    expect(at.length).toBeGreaterThan(60);
-    const close = Date.parse('2026-12-25T10:27:00Z');
+    expect(at.length).toBeGreaterThan(50); // five fewer minutes since 2027-01-01
+    const close = Date.parse('2026-12-25T10:22:00Z');
     expect(ended).toBeGreaterThanOrEqual(close + AFTER_CLOSE_MS);
     expect(ended).toBeLessThan(close + 2 * AFTER_CLOSE_MS);
   });
@@ -195,7 +195,7 @@ describe('it stands for the whole window and no longer', () => {
 describe('one that still missed its window is recorded', () => {
   const window = {
     open: Date.parse('2026-12-25T10:15:00Z'),
-    close: Date.parse('2026-12-25T10:27:00Z'),
+    close: Date.parse('2026-12-25T10:22:00Z'),
   };
   const found = [
     lastDrop(pr([armed, dropped(), armed], { autoMergeRequest: { enabledAt: 'x' } }))!,

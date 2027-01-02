@@ -68,6 +68,7 @@ vi.mock('../services/errorReporter.js', async () => ({
 import { HandController } from './HandController.js';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { HorseDecisionExpiredError, markHorseDecisionRejection } from './horseDecision/index.js';
+import { horseDecisionRefusalError } from './horseDecision/refusalContext.js';
 import {
   _resetHorseErrorLogForTests,
   HORSE_ERROR_LOG_WINDOW_MS,
@@ -227,6 +228,34 @@ describe('a Horse decision that falls back', () => {
     expect(redactCardTokens('{"rank":"A","suit":"spades"}')).toBe(
       '{"rank":"[card]","suit":"[card]"}'
     );
+  });
+
+  it('a refused decision is stored with what was refused (alerts 466781, 466390)', async () => {
+    const h = harness('plo4');
+    worker.decideFast.mockRejectedValueOnce(
+      horseDecisionRefusalError('policy_graph', { type: 'DECIDE_FAST' }, {
+        action: 'check',
+        thinkTime: 0,
+        policyGraph: {
+          transitions: [
+            { node: 'reference', before: null, after: { action: 'bet', amount: 4.27 } },
+            {
+              node: 'wager_rules',
+              before: { action: 'bet', amount: 4.27 },
+              after: { action: 'check', amount: null },
+            },
+          ],
+        },
+      } as never)
+    );
+    await h.run();
+    await settle();
+    expect(db.rows).toHaveLength(1);
+    expect((db.rows[0]!.context as any).reason).toBe('policy_graph');
+    expect((db.rows[0]!.context as any).refusal).toMatchObject({
+      returned: 'check',
+      policySteps: 'wager_rules:bet 4.27>check',
+    });
   });
 
   it('a storm is one row at once and one row for the rest of its minute, with the count', async () => {
