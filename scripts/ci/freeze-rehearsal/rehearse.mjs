@@ -154,7 +154,8 @@ const STOPPED = /^[^\n]*\bSTOPPED DEALING\n/;
 const FROZE = new RegExp(`${FROZEN.source}|${STOPPED.source}`);
 /** Hands that cannot be saved: this message cannot always say which table, but it names the event. */
 const UNSAVED = /^TABLES ARE STUCK AFTER A HAND\n/;
-const RESTARTED = /^ENGINE RESTART STORM\n/;
+/** One restart outside a break, by its own name (20270101, #15805); a storm is another alert. */
+const RESTARTED = /^THE ENGINE RESTARTED\n/;
 
 /** Fifty minutes of low blinds, so nobody is out before the fault is over, then fast ones. */
 const SLOW = Array.from({ length: 30 }, (_, i) => Math.round(i < 10 ? 25 * (i + 1) : 250 * 1.6 ** (i - 9)))
@@ -162,6 +163,10 @@ const SLOW = Array.from({ length: 30 }, (_, i) => Math.round(i < 10 ? 25 * (i + 
 /** The same for a case that is over in half an hour. */
 const SHORT = Array.from({ length: 30 }, (_, i) => Math.round(i < 5 ? 25 * (i + 1) : 125 * 1.8 ** (i - 4)))
   .map((small, i) => ({ level: i + 1, smallBlind: small, bigBlind: 2 * small, ante: 0, durationMinutes: 5 }));
+
+/** Read inside the break, when nobody is moved: tables are still joined in the two minutes before it. */
+const tablesWithPlayers = async (stage) =>
+  (await stage.rows(`SELECT count(DISTINCT s.table_id)::int AS n FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = $1 AND s.left_at IS NULL AND s.stack > 0`, [TOURNAMENT]))[0].n;
 
 /**
  * The engine's own 4:00 PM break, called by its own clock at 3:58, with one table's save unanswered since
@@ -203,7 +208,8 @@ const aBreak = (unlocks, stuckFrom = -190_000) => ({
     await stage.watch(until(stage, four + stuckFrom), 20 * MINUTE, 'the minutes before');
     stage.breaks = [];
     const save = await holdNextSave(stage);
-    report.openAtBreak = (await stage.rows(`SELECT count(DISTINCT s.table_id)::int AS n FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = $1 AND s.left_at IS NULL AND s.stack > 0`, [TOURNAMENT]))[0].n;
+    await stage.watch(until(stage, four + 30_000), 20 * MINUTE, 'the break');
+    report.openAtBreak = await tablesWithPlayers(stage);
     await stage.watch(until(stage, four + unlocks), 20 * MINUTE, 'the break');
     await save.release();
     await stage.watch(handDealt(stage, save.table, Math.max(save.releasedAt, four + 290_000)), 15 * MINUTE, 'the stuck table never dealt again');
@@ -230,10 +236,10 @@ aDirectSession.play = async (stage, report) => {
   await stage.watch(until(stage, four - 190_000), 20 * MINUTE, 'the minutes before');
   stage.breaks = [];
   const save = await holdNextSave(stage, 'postgres');
-  report.openAtBreak = (await stage.rows(`SELECT count(DISTINCT s.table_id)::int AS n FROM public.table_seats s JOIN public.tables t ON t.id = s.table_id WHERE t.tournament_id = $1 AND s.left_at IS NULL AND s.stack > 0`, [TOURNAMENT]))[0].n;
   await stage.watch(save.ended, 5 * MINUTE, 'the first session was never ended');
   await save.release();
   await stage.watch(until(stage, four + 200_000), 20 * MINUTE, 'the break');
+  report.openAtBreak = await tablesWithPlayers(stage);
   const clocks = await hold(stage, 'the clocks the thaw moves', async (session) => {
     await session.query(`SELECT 1 FROM public.table_seats WHERE left_at IS NULL FOR UPDATE`);
     await session.query(`SELECT 1 FROM public.tables WHERE tournament_id = $1 FOR UPDATE`, [TOURNAMENT]);
