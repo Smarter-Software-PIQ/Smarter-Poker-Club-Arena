@@ -76,6 +76,7 @@ describe('one placement for every table, live or fixture', () => {
     const source = read('src/pages/TablePage.tsx');
     const call = source.slice(source.indexOf('fitTableSeats({'));
     expect(call.slice(0, call.indexOf('});'))).toMatch(/desktopRail:\s*desktopFit\.fit\.eligible,/);
+    expect(call.slice(0, call.indexOf('});'))).toMatch(/heroSeated:\s*heroAtTable,/);
   });
 });
 
@@ -100,7 +101,7 @@ function desktopCases(count: number): Case[] {
   return cases;
 }
 
-function place(c: Case, desktopRail: boolean) {
+function place(c: Case, desktopRail: boolean, heroSeated = true) {
   const ring = seatLayoutFor(c.seats);
   const left = (c.stage - c.w) / 2;
   const positions = fitTableSeats({
@@ -111,6 +112,7 @@ function place(c: Case, desktopRail: boolean) {
     canvasLeftPx: left,
     portraitViewport: false,
     desktopRail,
+    heroSeated,
     landscape: false,
     tournament: c.tournament,
     outboardSideLanes: false,
@@ -173,20 +175,41 @@ describe('every desktop full ring keeps its side chairs on the rail', () => {
   // its name box (47px) take 25 points of the 820px ring; the ring's own
   // stations are only 24.5 apart. seatPodPx cannot see this: it models the
   // layout pod, not the enlarged portrait drawn over it.
-  it('a nine-max corner player clears the chair above, portrait and all', () => {
+  it('nine-max side players clear each other, portrait and all', () => {
     const PAINTED_POD_POINTS = 25;
     const AIR_POINTS = 2;
     for (const c of cases.filter(({ seats }) => seats === 9)) {
-      const { ring, positions } = place(c, true);
-      for (const left of [true, false]) {
-        const at = (y: number) => ring.findIndex((s) => s.x < 50 === left && s.y === y);
-        const drop = positions[at(82.5)].y - positions[at(58)].y;
-        expect(drop, JSON.stringify(c)).toBeGreaterThanOrEqual(PAINTED_POD_POINTS + AIR_POINTS);
-        // Still above the bottom player's own station.
-        expect(positions[at(82.5)].y).toBeLessThan(90);
+      for (const heroSeated of [true, false]) {
+        const { ring, positions } = place(c, true, heroSeated);
+        for (const left of [true, false]) {
+          const at = (y: number) =>
+            positions[ring.findIndex((s) => s.x < 50 === left && s.y === y)].y;
+          const label = JSON.stringify({ ...c, heroSeated });
+          expect(at(58) - at(25), label).toBeGreaterThanOrEqual(PAINTED_POD_POINTS + AIR_POINTS);
+          expect(at(82.5) - at(58), label).toBeGreaterThanOrEqual(PAINTED_POD_POINTS + AIR_POINTS);
+          // Still above the bottom player's own station.
+          expect(at(82.5), label).toBeLessThan(100);
+        }
       }
     }
     expect(82.5 - 58, 'teeth: the ring itself is the defect').toBeLessThan(PAINTED_POD_POINTS);
+  });
+
+  // Dan 2027-01-02, a table he was watching: bring the corner players down so
+  // the middle players come down off the avatars above them. Seated, the
+  // player's own hole cards lie under the right corner: at 87 they covered
+  // that player's stack at every desktop size measured.
+  it('the lower nine-max chairs come down when watching and clear the hole cards when seated', () => {
+    for (const c of cases.filter(({ seats }) => seats === 9)) {
+      const ys = (heroSeated: boolean) => {
+        const { ring, positions } = place(c, true, heroSeated);
+        const y = (slot: number) => positions[ring.findIndex((s) => s.y === slot)].y;
+        return { middle: y(58), corner: y(82.5) };
+      };
+      expect(ys(false).middle).toBeGreaterThan(58);
+      expect(ys(false).corner).toBeGreaterThan(87);
+      expect(ys(true).corner).toBeLessThanOrEqual(83.5);
+    }
   });
 
   // A top chair stands above the felt whenever the canvas has room for its

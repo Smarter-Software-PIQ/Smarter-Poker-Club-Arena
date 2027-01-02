@@ -115,6 +115,9 @@ export interface Size {
   outboardSideLanes?: boolean;
   /** The upright desktop oval has horizontal room outside the artwork. */
   desktopRail?: boolean;
+  /** False on a table being watched, where no hole cards lie beside the bottom
+   * chair. Moves the lower chairs of the desktop nine-max rail. */
+  heroSeated?: boolean;
   /** Portrait phones place resting bets directly inside the painted rail. */
   railBets?: boolean;
   /** Zero uses the desktop oval while retaining portrait rail bet placement. */
@@ -655,15 +658,17 @@ export function fitSeatToViewport(
     // Eight-max has three side chairs on each rail. The unfitted oval's
     // middle station reserves the board lane and crowds the lower portrait
     // into its neighbour's plate. On the outboard rail split the gap evenly.
-    // Nine-max leaves its middle chair clear of the board, so its corner chair
-    // comes down instead (Dan 2026-12-30: the corner avatar touched the name
-    // box above it).
+    // Nine-max spreads its three chairs evenly down the same rail; see
+    // DESKTOP_NINE_WATCHED and DESKTOP_NINE_SEATED.
+    const nine = canvas.heroSeated === false ? DESKTOP_NINE_WATCHED : DESKTOP_NINE_SEATED;
     const y =
       maxPlayers === 8 && seat.y === 58
         ? (25 + 82.5) / 2
         : maxPlayers === 9 && seat.y === 82.5
-          ? DESKTOP_NINE_CORNER_CHAIR_Y
-          : seat.y;
+          ? nine.corner
+          : maxPlayers === 9 && seat.y === 58
+            ? nine.middle
+            : seat.y;
     return { x: Math.max(minX, Math.min(maxX, target)), y };
   }
   // Side pods belong in the screen's outboard lanes, independently of the
@@ -755,10 +760,21 @@ export function fitSeatToViewport(
   return x === seat.x && y === seat.y ? seat : { ...seat, x, y };
 }
 
-/** The lower corner chairs of an upright desktop nine-max ring (points of the
- * scaler's height). The ring's own 82.5 left 24.5 points under the middle
- * chair, less than one whole pod. See `fitSeatToViewport`. */
-export const DESKTOP_NINE_CORNER_CHAIR_Y = 87;
+/**
+ * The lower side chairs of an upright desktop nine-max ring (points of the
+ * scaler's height). The ring's own 82.5 left 24.5 points between the middle and
+ * corner chairs, less than one whole portrait and plate (Dan 2026-12-30).
+ *
+ * Watched (Dan 2027-01-02: bring the corner chairs down so the middle chairs
+ * can come down off the avatars above them): nobody's hole cards are at the
+ * bottom, so the corner chair stands just above the bottom player's station.
+ *
+ * Seated: the player's own hole cards lie beside the bottom chair, under the
+ * right corner. At 87 they covered that player's stack by 8 to 23px, so the
+ * corner plate stops above them and the middle chair splits the rail evenly.
+ */
+export const DESKTOP_NINE_WATCHED = { middle: 61, corner: 95 } as const;
+export const DESKTOP_NINE_SEATED = { middle: 54.25, corner: 83.5 } as const;
 
 /** How far a phone lifts the lower side chair to even its column (points of
  * the scaler's height). See `fitSeatToViewport`. */
@@ -1136,6 +1152,8 @@ export interface TableSeatFit {
   portraitViewport: boolean;
   /** The upright desktop oval keeps its side chairs on the painted rail. */
   desktopRail: boolean;
+  /** The viewer holds a chair at this table (false while watching). */
+  heroSeated: boolean;
   landscape: boolean;
   tournament: boolean;
   outboardSideLanes: boolean;
@@ -1171,6 +1189,7 @@ export function fitTableSeats(fit: TableSeatFit): Pos[] {
     portraitViewport: fit.portraitViewport,
     outboardSideLanes: fit.outboardSideLanes,
     desktopRail: fit.desktopRail,
+    heroSeated: fit.heroSeated,
     portraitTaper: fit.portraitTaper,
     landscape: fit.landscape,
     heroAtBottomCenter: fit.heroAtBottomCenter,

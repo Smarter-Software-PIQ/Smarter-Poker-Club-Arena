@@ -262,6 +262,7 @@ export default function SharedTableStage({
     canvasLeftPx: size.left,
     portraitViewport,
     desktopRail: markerSize.desktopRail,
+    heroSeated: true,
     landscape: false,
     tournament: isTournament,
     outboardSideLanes: false,

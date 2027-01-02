@@ -151,6 +151,7 @@ function Scene() {
     canvasLeftPx: scalerRef.current?.getBoundingClientRect().left,
     portraitViewport: size.h > size.w,
     desktopRail: false,
+    heroSeated: true,
     landscape: false,
     tournament: false,
     outboardSideLanes: false,

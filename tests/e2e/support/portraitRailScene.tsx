@@ -153,6 +153,7 @@ export function Review({
       : ref.current?.getBoundingClientRect().left,
     portraitViewport,
     desktopRail: Boolean(desktopFit?.fit.eligible),
+    heroSeated: !spectator,
     landscape: false,
     tournament: Boolean(tournament),
     outboardSideLanes: outboardTournamentSideLanes,
