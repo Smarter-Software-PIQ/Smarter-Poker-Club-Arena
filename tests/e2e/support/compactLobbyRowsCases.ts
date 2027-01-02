@@ -6,6 +6,7 @@ export function registerCompactLobbyRowsCases() {
   test('phone lobby keeps the crown clear, MTT images painted and italic NLH intact', async ({
     page,
   }) => {
+    await page.clock.setFixedTime(new Date(2027, 2, 30, 12, 15));
     const bundle = await lobbyRowsBundle();
     const sheets = [
       'lobby/LobbyTable',
@@ -72,6 +73,7 @@ export function registerCompactLobbyRowsCases() {
   test('illustrated cash panels receive their own clicks on desktop and phone', async ({
     page,
   }) => {
+    await page.clock.setFixedTime(new Date(2027, 2, 30, 12, 15));
     const bundle = await lobbyRowsBundle();
     const sheets = [
       'common/PlayerNoteMarker',
@@ -212,6 +214,7 @@ export function registerCompactLobbyRowsCases() {
   test('game counts stay centered under Players and row details wrap', async ({
     page,
   }, testInfo) => {
+    await page.clock.setFixedTime(new Date(2027, 2, 30, 12, 15));
     const bundle = await lobbyRowsBundle();
     const fontStylesheet = readFileSync('index.html', 'utf8').match(
       /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
@@ -442,7 +445,9 @@ export function registerCompactLobbyRowsCases() {
   });
   // Each profile mounts a fresh real-font fixture and captures its own proof.
   // These renders cannot share one browser test's 30-second deadline.
-  for (const width of [320, 390, 393, 616, 1024]) {
+  // The clock is fixed, because the fixture's events start an hour from now: at noon their cards
+  // name a time today, and at 11:15 PM, with notes, the weekday of tomorrow as well.
+  for (const width of [320, 375, 390, 393, 616, 1024]) {
     for (const dense of [false, true]) {
       test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
         page,
@@ -451,6 +456,7 @@ export function registerCompactLobbyRowsCases() {
         if (width === 1024 && testInfo.project.name === 'webkit-footer') {
           test.setTimeout(90_000);
         }
+        await page.clock.setFixedTime(new Date(2027, 2, 30, dense ? 23 : 12, 15));
         const bundle = await lobbyRowsBundle();
         const fontStylesheet = readFileSync('index.html', 'utf8').match(
           /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
@@ -638,10 +644,12 @@ export function registerCompactLobbyRowsCases() {
         ).toHaveCount(4);
         const footers = table.locator('tr[data-mtt-artwork] + tr[data-id]');
         await expect(footers).toHaveCount(4);
+        await expect(
+          table.locator('tr[data-id="daily-main"] .premium-lobby-clock__label')
+        ).toHaveText(dense ? 'Starts Wed 12:15 AM' : 'Starts 1:15 PM');
         for (const footer of await footers.all()) {
           await expect(footer.locator('[data-label="Buy-In"]')).toBeHidden();
-          // What the start time reads depends on the hour and the day, so its widest forms are
-          // measured on every run: a card that fits at noon can overflow for tomorrow's 12:30 AM.
+          // Two widest forms are measured as well as the one this clock shows.
           for (const startLabel of [null, 'Starts Wed 12:30 PM', 'Starts Mar 30 12:30 AM']) {
             const bounds = await footer.evaluate((row, text) => {
               const label = row.querySelector('[data-start-label] .premium-lobby-clock__label');
@@ -676,6 +684,23 @@ export function registerCompactLobbyRowsCases() {
                     panel.querySelector('.mtt-scene-gtd')!.getBoundingClientRect().right - 1 &&
                   star.right <= scene.right + 1,
                 touch: [controls[0], star].every((box) => box.width >= 44 && box.height >= 44),
+                // The words themselves, not only the boxes that hold them.
+                whole: [
+                  '.premium-lobby-clock__label',
+                  '.premium-lobby-clock__value',
+                  '.lt-seats__num',
+                  '.lt-status',
+                ].every((selector) => {
+                  const words = document.createRange();
+                  words.selectNodeContents(row.querySelector(selector)!);
+                  const cell = row.querySelector(selector)!.closest('td')!.getBoundingClientRect();
+                  return [...words.getClientRects()].every(
+                    (line) =>
+                      line.width > 0 &&
+                      line.left >= cell.left - 0.5 &&
+                      line.right <= cell.right + 0.5
+                  );
+                }),
               };
               // Put back in the same breath, before the card's next tick.
               if (text && label) label.firstChild!.nodeValue = shown;
@@ -686,6 +711,7 @@ export function registerCompactLobbyRowsCases() {
               inside: true,
               star: true,
               touch: true,
+              whole: true,
             });
           }
         }
