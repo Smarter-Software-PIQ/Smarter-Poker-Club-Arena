@@ -23323,7 +23323,8 @@ CREATE TRIGGER trg_tournaments_union_ownership BEFORE INSERT ON public.tournamen
 CREATE TRIGGER trg_tournaments_union_ownership_upd BEFORE UPDATE ON public.tournaments FOR EACH ROW EXECUTE FUNCTION public.fn_enforce_tournament_union_ownership_update();
 
 INSERT INTO profiles(id,role,status) VALUES('30000000-0000-0000-0000-000000000001','god','active');
-INSERT INTO clubs(id,name,slug,owner_id) VALUES('fade0000-0000-0000-0000-000000000001','Midway','fixture-midway','30000000-0000-0000-0000-000000000001'),('aaaaaaaa-0000-0000-0000-000000000001','Outside','fixture-outside','30000000-0000-0000-0000-000000000001'),('bbbbbbbb-0000-0000-0000-000000000001','Member','fixture-member','30000000-0000-0000-0000-000000000001');
+-- Numbered here: the column's default is a random five-digit number, and two clubs drew the same one.
+INSERT INTO clubs(id,club_id,name,slug,owner_id) VALUES('fade0000-0000-0000-0000-000000000001',10001,'Midway','fixture-midway','30000000-0000-0000-0000-000000000001'),('aaaaaaaa-0000-0000-0000-000000000001',10002,'Outside','fixture-outside','30000000-0000-0000-0000-000000000001'),('bbbbbbbb-0000-0000-0000-000000000001',10003,'Member','fixture-member','30000000-0000-0000-0000-000000000001');
 INSERT INTO union_clubs(union_id,club_id) VALUES('fade0000-0000-0000-0000-000000000001','bbbbbbbb-0000-0000-0000-000000000001');
 INSERT INTO tournaments(id,name,buy_in_amount,buy_in_fee,start_time,ban_chat,max_players,club_id,status,started_at) VALUES
  ('10000000-0000-0000-0000-000000000001','fresh',1,0,now(),false,60,'fade0000-0000-0000-0000-000000000001','REGISTERING',NULL),
