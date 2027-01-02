@@ -192,6 +192,7 @@
     "fn_ca_horse_roster_seat_guard",
     "fn_ca_horse_style_switch_effective",
     "fn_ca_horse_tournament_bankrolls",
+    "fn_ca_is_fixture_account",
     "fn_ca_legacy_fee_custody_origin",
     "fn_ca_lightning_reap_orphaned_sessions",
     "fn_ca_note_hand_for_hand",
