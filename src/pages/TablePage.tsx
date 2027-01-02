@@ -806,7 +806,10 @@ import {
   tournamentService,
   tournamentUnregisterSuccessText,
   tournamentUnregisterWasAlreadyStarted,
+  SPIN_SNG_CLOSED_MESSAGE,
 } from '../services/TournamentService';
+import { useSpinSngClosed } from '../hooks/useSpinSngClosed';
+import { SPIN_SNG_OPENS_LABEL } from '../utils/spinSngHours';
 import {
   TournamentPromoRefusal,
   readResolvedAddOnReceipt,
@@ -873,7 +876,11 @@ import {
   type HeartbeatRowCheck,
 } from '../lib/heartbeatTarget';
 import {
+  TABLE_NOT_HOSTED,
+  answerDeadTablePress,
   createDeadTableRecovery,
+  type DeadTableDeps,
+  type DeadTablePress,
   type DeadTableRecovery,
   type DeadTableRow,
   type DeadTableVerdict,
@@ -5313,6 +5320,23 @@ function LiveTablePage({
   const verifyDurableTournamentExitRef = useRef<(() => Promise<void>) | null>(null);
   const privateWaitEndingRef = useRef<PrivateWaitEnding | null>(null);
   const deadTableExitRef = useRef<() => void>(() => {});
+  const askDeadTableRef = useRef<(() => Promise<DeadTablePress>) | null>(null);
+  /** True when the refusal was "this table is gone" and the player is being told where to go. */
+  const answeredAsDeadTable = (error: unknown): boolean => {
+    const ask = askDeadTableRef.current;
+    if (error !== TABLE_NOT_HOSTED || !ask) return false;
+    void ask().then((answer) => {
+      const go =
+        answer.kind === 'moved'
+          ? { label: answer.action, onAction: () => deadTableFollowRef.current(answer.tableId) }
+          : answer.kind === 'closed'
+            ? { label: answer.action, onAction: () => leaveDeadTableRef.current() }
+            : undefined;
+      toast?.showToast?.(answer.message, 'info', 10_000, undefined, undefined, go);
+    });
+    return true;
+  };
+  const leaveDeadTableRef = useRef<() => void>(() => {});
   const heartbeatRecoveryGuardRef = useRef(createHeartbeatRecoveryGuard());
   /* Read by the heartbeat below without joining its dependency list, which
      would restart the five-second interval on every render. */
@@ -5349,28 +5373,32 @@ function LiveTablePage({
     const observerOwnsView = () =>
       followingPlayerRef.current ||
       (tableStateRef.current.isTournament && tableStateRef.current.heroSeat <= 0);
-    const deadTable = createDeadTableRecovery(
-      () => ({
-        tableId,
-        observer: observerOwnsView(),
-        tournamentId: tableStateRef.current.tournamentId,
-        cashGameId: tableStateRef.current.clusterId,
-      }),
-      {
-        resolveTournamentLiveTable: (id) => tableService.resolveTournamentLiveTable(id),
-        resolveCashGameTable: (id) => resolveCashGameLiveTable(id),
-        readTableRow: async (id) => {
-          // A Lightning pool session has no tables row to read.
-          if (lightningRoomRef.current || !isUUID(id)) return null;
-          const { data, error } = await supabase
-            .from('tables')
-            .select('status, is_deleted')
-            .eq('id', id)
-            .maybeSingle();
-          return error ? undefined : (data as DeadTableRow | null);
-        },
-      }
-    );
+    leaveDeadTableRef.current = () => {
+      masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
+      deadTableExitRef.current();
+    };
+    const identity = () => ({
+      tableId,
+      observer: observerOwnsView(),
+      tournamentId: tableStateRef.current.tournamentId,
+      cashGameId: tableStateRef.current.clusterId,
+    });
+    const deps: DeadTableDeps = {
+      resolveTournamentLiveTable: (id) => tableService.resolveTournamentLiveTable(id),
+      resolveCashGameTable: (id) => resolveCashGameLiveTable(id),
+      readTableRow: async (id) => {
+        // A Lightning pool session has no tables row to read.
+        if (lightningRoomRef.current || !isUUID(id)) return null;
+        const { data, error } = await supabase
+          .from('tables')
+          .select('status, is_deleted')
+          .eq('id', id)
+          .maybeSingle();
+        return error ? undefined : (data as DeadTableRow | null);
+      },
+    };
+    const deadTable = createDeadTableRecovery(identity, deps);
+    askDeadTableRef.current = () => answerDeadTablePress(identity(), deps);
     deadTableRecoveryRef.current = deadTable;
     const actOnDeadTable = (verdict: DeadTableVerdict) => {
       if (observerOwnsView()) return;
@@ -5398,8 +5426,7 @@ function LiveTablePage({
          database still owns whatever the seat holds). Inside the multi-table
          container the tab closes and the container decides where to land;
          navigating from here would tear down the other tables. */
-      masterBus.emit('TABLE_MENU_ACTION', { tableId, action: 'CLOSE_TABLE_TAB' });
-      deadTableExitRef.current();
+      leaveDeadTableRef.current();
     };
     const driveDeadTable = () => {
       if (
@@ -7208,7 +7235,7 @@ function LiveTablePage({
           return { success: false };
         clearLocalSitOutState();
         toast?.success?.("Welcome Back, You'll Be Dealt Into The Next Hand");
-      } else {
+      } else if (!answeredAsDeadTable(res?.error)) {
         toast?.error?.(res?.error || 'Could Not Sit Back In. Please Try Again.');
       }
       return res;
@@ -7273,7 +7300,7 @@ function LiveTablePage({
           return;
         setSitOutSince(Date.now());
         setShowSitOut(true);
-      } else {
+      } else if (!answeredAsDeadTable(res?.error)) {
         toast?.error?.(res?.error || 'Could Not Sit Out. You Are Still In The Game.');
       }
     } finally {
@@ -7536,6 +7563,8 @@ function LiveTablePage({
        seatFirstPartnerHold. */
     startTimeMs: number | null;
   } | null>(null);
+  /* 3:00 to 6:00 AM Chicago the database sells no Spin or Sit & Go seat. */
+  const seatSalesClosed = useSpinSngClosed(seatFirstBuyIn !== null);
   /* Mirror for the early dead-table effects — see seatFirstOpenRef where it
      is declared, next to the heartbeat machinery it silences. Render-time
      assignment on purpose, same pattern as heartbeatToastRef: the effects
@@ -27973,6 +28002,10 @@ function LiveTablePage({
          without this a keyboard user could move the question to a different
          seat and then confirm a price they were never shown for it. */
       if (seatFirstConfirm !== null) return;
+      if (seatSalesClosed) {
+        toast?.info?.(SPIN_SNG_CLOSED_MESSAGE);
+        return;
+      }
       setSeatFirstConfirm(seatNumber);
       return;
     }
@@ -35546,7 +35579,7 @@ function LiveTablePage({
                        enter. handleSeatClick already has the branch; without
                        this the seat renders as a passive EMPTY marker and the
                        footer's "Tap An Open Seat To Join" is a dead letter. */
-                    (!tableState.isTournament || !!seatFirstBuyIn)
+                    (!tableState.isTournament || (!!seatFirstBuyIn && !seatSalesClosed))
                   }
                   /* Lightning transition, phase 1: a Lightning room's open
                      chairs draw nothing (nobody can sit there). Classic
@@ -36256,14 +36289,16 @@ function LiveTablePage({
                       seats gets the invitation. */}
                   {tableState.isTournament && !seatFirstBuyIn
                     ? 'Spectating'
-                    : /* Seat-first: carry the live fill state so a spectator
+                    : seatSalesClosed
+                      ? `Spectating · ${SPIN_SNG_OPENS_LABEL}`
+                      : /* Seat-first: carry the live fill state so a spectator
                          can see how close the game is to firing without
                          counting avatars (Dan 2026-08-28 polish pass). The
                          roster live-sync keeps players[] current pre-start, so
                          this number moves the moment a seat sells. */
-                      seatFirstBuyIn
-                      ? `Spectating, Tap An Open Seat To Join · ${tableState.players.filter(Boolean).length} Of ${seatFirstBuyIn.seats} Seats Taken`
-                      : 'Spectating, Tap An Open Seat To Join'}
+                        seatFirstBuyIn
+                        ? `Spectating, Tap An Open Seat To Join · ${tableState.players.filter(Boolean).length} Of ${seatFirstBuyIn.seats} Seats Taken`
+                        : 'Spectating, Tap An Open Seat To Join'}
                 </>
               </span>
             )}
@@ -38788,7 +38823,8 @@ function LiveTablePage({
                       new Error(res?.error || 'setSitOut rejected by engine'),
                       'TablePage.Failed'
                     );
-                    toast?.error?.(res?.error || 'Could not change your sit-out setting');
+                    if (!answeredAsDeadTable(res?.error))
+                      toast?.error?.(res?.error || 'Could not change your sit-out setting');
                   }
                 })
                 .finally(() => {

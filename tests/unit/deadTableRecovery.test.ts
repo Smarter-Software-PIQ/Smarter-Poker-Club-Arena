@@ -5,6 +5,7 @@
  * failures. TableService.resolveTournamentLiveTable_rpc_empty (1,680 ERROR
  * rows from polling) is reported once per tournament per session.
  */
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ import {
   DEAD_TABLE_MAX_FAILURES,
   DEAD_TABLE_REASK_EVERY,
   DEAD_TABLE_VOUCHED_CEILING,
+  answerDeadTablePress,
   createDeadTableRecovery,
   type DeadTableDeps,
   type DeadTableRow,
@@ -252,5 +254,27 @@ describe('a tournament observer never follows the primary-table election', () =>
     observer = false;
     d.resolveTournamentLiveTable.mockResolvedValue(LIVE);
     expect(await r.onNotRunning()).toEqual({ kind: 'successor', tableId: LIVE });
+  });
+});
+
+// 2026-12: seven players pressed Sit Out or I'm Back at a table that was gone and were
+// told to refresh, which could never help.
+describe('a press at a table the engine does not host', () => {
+  it.each([
+    ['the game moved', { elected: LIVE }, { kind: 'moved', tableId: LIVE, action: 'Go There' }],
+    ['the table closed', { row: { status: 'closed' } }, { kind: 'closed' }],
+    ['the engine is coming back', { row: { status: 'running' } }, { kind: 'returning' }],
+    ['the row could not be read', { row: undefined }, { kind: 'returning' }],
+  ])('%s: says so, and never to refresh', async (_what, over, want) => {
+    const answer = await answerDeadTablePress({ tableId: DEAD, tournamentId: TOURNEY }, deps(over));
+    expect(answer).toMatchObject(want);
+    expect(answer.message).not.toMatch(/refresh/i);
+  });
+
+  it('every sit-out door asks before it shows the engine words', () => {
+    const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
+    expect(page.split('!answeredAsDeadTable(res?.error)').length - 1).toBe(3);
+    const tabs = readFileSync('src/pages/MultiTablePage.tsx', 'utf8');
+    expect(tabs.split('res?.error === TABLE_NOT_HOSTED').length - 1).toBe(2);
   });
 });

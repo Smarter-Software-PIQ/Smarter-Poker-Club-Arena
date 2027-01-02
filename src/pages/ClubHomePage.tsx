@@ -5595,8 +5595,12 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
     let tourns = filteredTournaments.map((t) => {
       const row = t as unknown as LobbyTournamentRow;
-      const liveStatusKey = tournamentStatus(row, scheduleNow).key;
-      return stable(row, (r) => tournamentEntry(r, classifyTournament(r)), liveStatusKey);
+      const live = tournamentStatus(row, scheduleNow);
+      return stable(
+        row,
+        (r) => tournamentEntry(r, classifyTournament(r)),
+        `${live.key}:${live.label}`
+      );
     });
     /* R10 (Dan 2026-09-04): a must-move game is ONE row on the board - its
        Main 1 - carrying the count of players inside the whole game. Its

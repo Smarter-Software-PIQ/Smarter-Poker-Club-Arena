@@ -39,6 +39,8 @@ import type { LobbyEntry, LobbyTableRow, LobbyTournamentRow, RuleMedallion } fro
 import { parseBlindStructure, tournamentBlinds, tournamentLevel } from './tournamentFigures';
 import { isSeatFirstTournament } from './lobbyEntries';
 import { parseTableSettings, seatsTakenLabel, seatFirstJoinable } from './lobbyEntries';
+import { seatSalesClosedForTheNight } from './lobbyEntries';
+import { SPIN_SNG_OPENS_LABEL } from '../../utils/spinSngHours';
 import { cashBuyInRange } from '../../lib/cashBuyIn';
 import { tournamentService, type TournamentWithArena } from '../../services/TournamentService';
 import {
@@ -759,6 +761,8 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
          correctly said Watch. `seatFirstJoinable` is the ONE list of dead
          states (running / completed / closed, plus capacity) and LobbyTable
          already uses it; this panel was re-spelling a narrower rule by hand. */
+      if (seatSalesClosedForTheNight(entry))
+        return { label: SPIN_SNG_OPENS_LABEL, kind: 'disabled' as const };
       if (!seatFirstJoinable(entry))
         return { label: 'Watch', kind: 'secondary' as const, run: () => onSpinJoin(t, 'spin') };
       return {
@@ -778,6 +782,8 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
       // As with spins, a full running table remains open to spectators.
       if (full && !hasStarted) return { label: 'Table Full', kind: 'disabled' as const };
       // Same rule as the spin branch above — one list of dead states.
+      if (seatSalesClosedForTheNight(entry))
+        return { label: SPIN_SNG_OPENS_LABEL, kind: 'disabled' as const };
       if (!seatFirstJoinable(entry))
         return { label: 'Watch', kind: 'secondary' as const, run: () => onSpinJoin(t, 'sng') };
       return {

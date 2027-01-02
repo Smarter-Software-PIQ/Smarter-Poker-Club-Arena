@@ -69,6 +69,8 @@ import { lateRegEndMs } from './lateRegWindow';
 import { lateRegCountdown } from './lateRegCountdown';
 import { SPIN_TIERS } from '../../config/spinSpec';
 import { tournamentRowUnitCents, type TournamentArenaEmbed } from '../tournament/details/types';
+import { serverNow } from '../../utils/serverClock';
+import { SPIN_SNG_OPENS_LABEL, spinSngClosed } from '../../utils/spinSngHours';
 import { DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
 import { CASH_TEMPLATES, cashTemplateKey, cashTemplateNote } from '../../config/cashGames';
 import { isKillVariant, killTableRuleOf } from '../../utils/killPot';
@@ -1240,6 +1242,9 @@ export function tournamentStatus(
          tap that can only fail. Running is also what pushes the card to the
          bottom of the board (see seatFirstJoinable). */
       if (cap > 0 && taken >= cap) return { key: 'running', label: 'Running' };
+      // `now` is this device's clock; the hours are judged on the server's.
+      if (spinSngClosed(now - Date.now() + serverNow()))
+        return { key: 'registering', label: SPIN_SNG_OPENS_LABEL };
       return { key: 'registering', label: 'Seats Available' };
     }
 
@@ -1933,6 +1938,20 @@ export function seatFirstJoinable(entry: LobbyEntry): boolean {
     return false;
   if (entry.capacity > 0 && entry.players >= entry.capacity) return false;
   return true;
+}
+
+/**
+ * An open Spin or Sit & Go whose seats are not for sale at this hour. Every seat door
+ * asks this first. It is not part of seatFirstJoinable, which orders the board: the
+ * night must not sink every waiting game under the finished ones.
+ */
+export function seatSalesClosedForTheNight(entry: LobbyEntry): boolean {
+  return (
+    (entry.kind === 'spin' || entry.kind === 'sng') &&
+    entry.status === 'registering' &&
+    !(entry.capacity > 0 && entry.players >= entry.capacity) &&
+    spinSngClosed()
+  );
 }
 
 /** "3 Min Levels" / "10 Min Levels" — the blind clock, from level 1. */

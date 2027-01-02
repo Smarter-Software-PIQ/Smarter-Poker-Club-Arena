@@ -3418,6 +3418,8 @@ export class EngineChannelClient {
         }
         return;
       case 'PING': {
+        // The lobby has no table socket; this is where it learns the engine's clock.
+        noteServerTime(msg.ts);
         try {
           this.ws?.send(JSON.stringify({ type: 'PONG', ts: msg.ts }));
         } catch {
