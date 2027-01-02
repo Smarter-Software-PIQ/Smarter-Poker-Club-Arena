@@ -64,6 +64,9 @@ WITH cur AS (
   SELECT DISTINCT q.oid, r[1] AS run
     FROM pg_catalog.pg_proc q
     CROSS JOIN LATERAL pg_catalog.regexp_matches(q.prosrc, '[0-9a-f]{32,}', 'g') r
+   WHERE q.prokind IN ('f', 'p')
+     AND pg_catalog.length(q.prosrc) >= 32
+     AND q.prosrc ~ '[0-9a-f]{32}'
 )
 SELECT DISTINCT ${pinner}, cur.m
   FROM runs JOIN cur ON runs.run = cur.m

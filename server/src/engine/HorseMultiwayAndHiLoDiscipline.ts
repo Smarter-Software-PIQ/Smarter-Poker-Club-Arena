@@ -32,9 +32,10 @@ import {
   scoreHoldem,
   type VariantInfo,
 } from './HorseEval.js';
-import type { HorseGameStateV2 } from './HorseLogic.js';
+import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { omahaCurrentNuts } from './HorseOmahaCurrentNuts.js';
 import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
+import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
 import { countPhysicalPostflopDrawOuts } from './HorseTwoStreetPlanAndDrawOdds.js';
 import { RANKS, SUITS } from './PokerEngine.js';
 
@@ -87,7 +88,8 @@ function nlhHasMultiwayOopCbetLicense(
   hole: readonly Card[],
   board: readonly Card[],
   dead: readonly Card[],
-  vi: VariantInfo
+  vi: VariantInfo,
+  uncappedBehind: number
 ): boolean {
   if (hole.length !== 2 || board.length !== 3) return true;
   const fullScore = scoreHoldem([...hole, ...board], 5, false);
@@ -98,18 +100,45 @@ function nlhHasMultiwayOopCbetLicense(
   }
   const ns = nlhNutStatus([...hole], [...board], false);
   const pairedBoard = new Set(board.map((c) => c.rank)).size < board.length;
+  const monotoneFlop = new Set(board.map((c) => c.suit)).size === 1;
 
   // Set / trips (using hole card), straight, flush, full house+
   if (ns.cat >= 4) return true;
 
-  // Top two pair on unpaired flop (both hole cards pair the top two flop ranks)
+  // All genuine 2-hole-card Two Pair on an unpaired flop (#64164165 2c9d on 2-7-9, #64161822 7d2d on T-2-7)
   if (ns.cat === 3 && !pairedBoard) {
-    const sortedBoardRanks = board.map((c) => RANK_VAL[c.rank] ?? 0).sort((a, b) => b - a);
+    return true;
+  }
+
+  // Overpairs (JJ+) and TPTK (AK / AQ pairing top board rank) when uncappedBehind <= 2 on non-monotone flops
+  if (uncappedBehind <= 2 && !monotoneFlop) {
+    const boardRankCounts = new Map<number, number>();
+    let topBoardRank = 0;
+    let maxBoardRankCount = 0;
+    for (const c of board) {
+      const rv = RANK_VAL[c.rank] ?? 0;
+      if (rv > topBoardRank) topBoardRank = rv;
+      const cnt = (boardRankCounts.get(rv) ?? 0) + 1;
+      boardRankCounts.set(rv, cnt);
+      if (cnt > maxBoardRankCount) maxBoardRankCount = cnt;
+    }
     const h0 = RANK_VAL[hole[0]!.rank] ?? 0;
     const h1 = RANK_VAL[hole[1]!.rank] ?? 0;
     const hi = Math.max(h0, h1);
     const lo = Math.min(h0, h1);
-    if (hi === sortedBoardRanks[0] && lo === sortedBoardRanks[1]) return true;
+    if (h0 === h1 && h0 >= 11 && maxBoardRankCount < 3 && h0 > topBoardRank) {
+      return true;
+    }
+    if (
+      h0 !== h1 &&
+      maxBoardRankCount < 3 &&
+      (boardRankCounts.get(topBoardRank) ?? 0) === 1 &&
+      hi === 14 &&
+      lo >= 12 &&
+      (hi === topBoardRank || lo === topBoardRank)
+    ) {
+      return true;
+    }
   }
 
   return nlhHasNutOrStrongComboDraw(hole, board, dead, vi);
@@ -206,9 +235,11 @@ export function applyMultiwayOopFlopCbetDiscipline(
   decision: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  vi: VariantInfo
+  vi: VariantInfo,
+  opts?: HorseDecideOpts
 ): HorseDecision {
   if (decision.action !== 'bet') return decision;
+  if (opts !== undefined && !isW4cOptionActive(opts)) return decision;
   try {
     if (gs.stage !== 'flop') return decision;
     const variant = String(gs.gameVariant ?? '').toLowerCase();
@@ -259,7 +290,7 @@ export function applyMultiwayOopFlopCbetDiscipline(
 
     const licensed = vi.isOmaha
       ? omahaHasMultiwayOopCbetLicense(hole, board, dead)
-      : nlhHasMultiwayOopCbetLicense(hole, board, dead, vi);
+      : nlhHasMultiwayOopCbetLicense(hole, board, dead, vi, uncappedBehind);
     if (licensed) return decision;
 
     const checked: HorseDecision = { ...decision, action: 'check' };
