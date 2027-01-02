@@ -19,7 +19,9 @@ import {
   holdemClassOf,
   holdemOpenJamRange,
   holdemTopRange,
+  noteAllInCallWakeContext,
   rejamWidth,
+  setHoldemAllInCallIsoFrame,
 } from './HorseHoldemTournamentAllInCall.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import {
@@ -35,7 +37,10 @@ import {
 } from './HorseOmahaPreflopReraiseDefence.js';
 import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
 import { satelliteSeatEquity } from './HorseSatelliteSeatEquity.js';
-import { payoutWeightOfPools } from './HorseTournamentUtility.js';
+import {
+  clearTournamentUtilityPostflopEquityRead,
+  payoutWeightOfPools,
+} from './HorseTournamentUtility.js';
 import { isFlatPayoutCurve, pairwiseBubbleFactor, withIcmBustPaysPlace } from './IcmModel.js';
 import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
@@ -124,6 +129,8 @@ export function isTournamentStackPreservationActive(
 export function setTournamentStackPreservationFrame(active: boolean): boolean {
   const prev = activeStackPreservationFrame;
   activeStackPreservationFrame = active;
+  setHoldemAllInCallIsoFrame(active);
+  clearTournamentUtilityPostflopEquityRead();
   return prev;
 }
 
@@ -1160,6 +1167,26 @@ export function computePairwiseTournamentBubbleFactor(input: {
     );
   }
 
+  // Covered-Horse PKO / Bounty survival floor: when Hero is COVERED (`!heroCoversCounterparty`),
+  // Hero can win $0 immediate bounty on this hand AND busting forfeits both regular ladder equity
+  // and all future bounty-hunting equity over shorter micro-stacks. Never crush `regularPoolWeight`
+  // to ~0.50 when covered near the bubble / ITM / FT (`microStacksAlive >= 1` or `rawPairwiseBf >= 1.25`).
+  if (
+    !isSatellite &&
+    !heroCoversCounterparty &&
+    (t.isPko === true || t.isBounty === true || (t.bountyFactor ?? 0) > 0) &&
+    (payJumpActive || microStacksAlive >= 1) &&
+    (microStacksAlive >= 1 || rawPairwiseBf >= W8B_OPEN_JAM_RUNWAY_MIN_BF)
+  ) {
+    const microBoost = microStacksAlive >= 1 ? 0.1 * (1 - regularPoolWeight) : 0;
+    const coveredWeightFloor = clamp(
+      0.5 + 0.35 * (1 - regularPoolWeight) + microBoost,
+      0.675,
+      W8B_COVERED_ACTIVE_MYSTERY_MIN_WEIGHT
+    );
+    regularPoolWeight = Math.max(regularPoolWeight, coveredWeightFloor);
+  }
+
   const effectiveBf = rawPairwiseBf > 1 ? 1 + (rawPairwiseBf - 1) * regularPoolWeight : 1;
 
   return {
@@ -1245,11 +1272,6 @@ export function evaluateTournamentLoneJamIcmFold(input: {
   const heroBB = heroTotal / bb;
   const jammerBB = jammerTotal / bb;
 
-  // Preserve owner B6 ruling: in non-satellite, non-AoF MTTs a 20+ bb big stack is never made to fold to a lone <= 8 bb short jam:
-  if (!t.satellite && gs.allInOrFold !== true && heroBB >= 20 && jammerBB <= 8) {
-    return null;
-  }
-
   const bfRead = computePairwiseTournamentBubbleFactor({
     gs,
     tournament: t,
@@ -1259,9 +1281,30 @@ export function evaluateTournamentLoneJamIcmFold(input: {
     opponentTotalChips: jammerTotal,
     riskChips: Math.min(heroTotal, jammerTotal),
   });
-  if (!(bfRead.bubbleFactor >= W8B_LONE_JAM_CALL_MIN_BF)) return null;
 
-  // Deduct PKO / bounty bust cost when Hero covers a funded bounty jammer:
+  const isStoneMoneyBubble = bfRead.spotsPaid >= 2 && bfRead.playersLeft === bfRead.spotsPaid + 1;
+  const isFinalTableWithMicroAlive =
+    bfRead.spotsPaid >= 2 && bfRead.playersLeft <= 9 && bfRead.microStacksAlive >= 1;
+
+  // Never exempt Satellites (`bfRead.isSatellite`), stone money bubbles, or Final Tables with a micro-stack alive
+  // from real `effectiveBf` pricing (forcing `bf = 1.0`). Preserve the >=20bb vs <=8bb chip-play rule elsewhere:
+  if (
+    !bfRead.isSatellite &&
+    !isStoneMoneyBubble &&
+    !isFinalTableWithMicroAlive &&
+    gs.allInOrFold !== true &&
+    heroBB >= 20 &&
+    jammerBB <= 8
+  ) {
+    return null;
+  }
+
+  const minLoneJamBf =
+    isStoneMoneyBubble || isFinalTableWithMicroAlive ? 1.05 : W8B_LONE_JAM_CALL_MIN_BF;
+  if (!(bfRead.bubbleFactor >= minLoneJamBf)) return null;
+
+  // Deduct PKO / bounty bust cost when Hero covers a funded bounty jammer, or compute covered bounty overlay
+  // directly so survival `effectiveBf` and bounty chip value are always priced together mathematically:
   let maxLiveOppChips = jammerTotal;
   let uncappedBehindCount = 0;
   for (const p of gs.players ?? []) {
@@ -1274,18 +1317,28 @@ export function evaluateTournamentLoneJamIcmFold(input: {
   }
 
   const netBountyOverlay =
-    input.rawBountyOverlayChips > 0 &&
     heroTotal >= jammerTotal - 1e-6 &&
     hasFundedTournamentBounty({ tournament: t, targetUserId: jammer.user_id })
-      ? deductPkoBustCostFromBountyOverlay({
-          rawOverlayChips: input.rawBountyOverlayChips,
-          tournament: t,
-          targetUserId: jammer.user_id,
-          heroTotalChips: heroTotal,
-          targetTotalChips: jammerTotal,
-          bigBlind: bb,
-          maxLiveOpponentChips: maxLiveOppChips,
-        })
+      ? input.rawBountyOverlayChips > 0
+        ? deductPkoBustCostFromBountyOverlay({
+            rawOverlayChips: input.rawBountyOverlayChips,
+            tournament: t,
+            targetUserId: jammer.user_id,
+            heroTotalChips: heroTotal,
+            targetTotalChips: jammerTotal,
+            bigBlind: bb,
+            maxLiveOpponentChips: maxLiveOppChips,
+          })
+        : computeCoveredBountyChipOverlay({
+            tournament: t,
+            targetUserId: jammer.user_id,
+            targetTotalChips: jammerTotal,
+            targetCommittedChips: jammerTotal,
+            targetIsAllIn: true,
+            heroTotalChips: heroTotal,
+            bigBlind: bb,
+            maxInPotOpponentChips: maxLiveOppChips,
+          })
       : 0;
 
   const effWinnable = Math.max(1e-6, input.netWinnableChips + netBountyOverlay);
@@ -1619,11 +1672,19 @@ export function shouldBlockTournamentColdFourBetWar(input: {
  * R4a: Wake-behind & live-multiway isolation / side-pot equity discount when uncapped (`>= 8bb`) live opponents
  * remain behind Hero or have already entered the pot non-all-in while Hero still has chips behind.
  */
+const TOP_40_HOLDEM_FLOOR_RANGE = holdemTopRange(0.4);
+
 export function computeWakeBehindCallHazard(input: {
   readonly uncappedBehindCount: number;
   readonly uncappedInPotCount: number;
   readonly heroAllInByCall: boolean;
 }): number {
+  if (activeStackPreservationFrame) {
+    noteAllInCallWakeContext({
+      uncappedBehindCount: input.uncappedBehindCount,
+      heroAllInByCall: input.heroAllInByCall,
+    });
+  }
   const behindPenalty =
     input.uncappedBehindCount > 0
       ? (input.heroAllInByCall ? 0.018 : W8B_WAKE_BEHIND_PER_SEAT_DISCOUNT) *
@@ -1659,12 +1720,14 @@ export function shouldBlockTournamentMultiwayOrBehindGarbageCall(input: {
   if (input.inPotCount < 2 && input.uncappedBehindCount < 1 && input.uncappedLiveInPotCount < 1) {
     return false;
   }
-  // Preserve Dan's `< 3bb` lone-shove big-stack (`>= 20bb`) call floor when there is NO live non-all-in caller in the pot:
+  // Preserve Dan's `< 3bb` lone-shove big-stack (`>= 20bb`) call floor when closing, SB, or BTN (<= 2 uncapped blinds behind)
+  // with NO live non-all-in caller in the pot (`uncappedBehindCount >= 3` EP/MP/HJ/CO falls through to the bottom-55% trash filter):
   if (
     !input.isSatellite &&
     !input.allInOrFold &&
     input.inPotCount === 1 &&
     input.uncappedLiveInPotCount === 0 &&
+    input.uncappedBehindCount < 3 &&
     input.heroBB >= 20 &&
     input.maxShoveBB < 3
   ) {
@@ -1675,6 +1738,16 @@ export function shouldBlockTournamentMultiwayOrBehindGarbageCall(input: {
   const c1 = input.holeCards[1]!;
   const cls = holdemClassOf(c0, c1) ?? holdemClass(c0, c1);
   if (!cls) return false;
+  if (
+    input.inPotCount === 1 &&
+    input.uncappedLiveInPotCount === 0 &&
+    input.uncappedBehindCount >= 3 &&
+    input.maxShoveBB < 3
+  ) {
+    const clsIdx = HOLDEM_CLASSES.indexOf(cls);
+    const score = holdemPreflopScore(c0, c1, false);
+    return (clsIdx >= 0 && TOP_40_HOLDEM_FLOOR_RANGE[clsIdx] <= 0) || score < 0.42;
+  }
   const score = holdemPreflopScore(c0, c1, false);
   const isPair = c0.rank === c1.rank;
   const isSuited = c0.suit === c1.suit;
@@ -1817,25 +1890,34 @@ export function shouldBlockShortAllInCallFloorOverride(input: {
 
   let hasLiveNonAllInVoluntaryEntrant = false;
   let hasUncappedLivePlayerOver3BB = false;
+  let uncappedLivePlayersBehind = 0;
+  const allInOpponents: SeatPlayer[] = [];
+  const currentBet = fin(gs.currentBet) ? gs.currentBet : 0;
 
   for (const p of gs.players ?? []) {
     if (!p || p.seat === hero.seat || p.user_id === hero.user_id || p.is_folded) continue;
     if (p.is_sitting_out && !p.is_all_in) continue;
-    if (p.is_all_in) continue;
+    if (p.is_all_in) {
+      allInOpponents.push(p);
+      continue;
+    }
 
-    const totalBB = playerTotalChips(p) / bb;
+    const totalChips = playerTotalChips(p);
+    const totalBB = totalChips / bb;
     if (totalBB > 3.0 + 1e-6) {
       hasUncappedLivePlayerOver3BB = true;
     }
 
     const postedForced = blinds?.bigBlind === p.seat ? bb : blinds?.smallBlind === p.seat ? sb : bb;
     const bet = fin(p.bet) ? p.bet : 0;
-    if (
+    const isVoluntary =
       voluntarySeats.has(p.seat) ||
       bet > postedForced + 1e-3 ||
-      (blinds != null && p.seat !== blinds.bigBlind && p.seat !== blinds.smallBlind && bet > 1e-3)
-    ) {
+      (blinds != null && p.seat !== blinds.bigBlind && p.seat !== blinds.smallBlind && bet > 1e-3);
+    if (isVoluntary) {
       hasLiveNonAllInVoluntaryEntrant = true;
+    } else if (totalBB >= W8B_UNCAPPED_BEHIND_MIN_BB && totalChips > currentBet + 0.5 * bb) {
+      uncappedLivePlayersBehind++;
     }
   }
 
@@ -1849,8 +1931,54 @@ export function shouldBlockShortAllInCallFloorOverride(input: {
     return true;
   }
 
-  // (3) High ICM pay-jump / satellite cliff check when shoveBB >= 3.0 (blind-discounted toCallBB < 3.0) or in a satellite:
   const t = gs.tournament;
+
+  // (3) Preflop multiway isolation guard (`4e4481c9`: `J8o` UTG forced `fold -> call` with 7 uncapped behind):
+  // Keep 100% `< 3 bb` floor when closing action, Heads-Up, SB, or BTN (`uncappedLivePlayersBehind <= 2`),
+  // but from UTG/MP/HJ/CO (`uncappedLivePlayersBehind >= 3`) with no covered bounty overlay > 1.5 bb, never force
+  // `fold -> call` with bottom-55% trash!
+  if (uncappedLivePlayersBehind >= 3) {
+    const heroTotal = playerTotalChips(hero);
+    let coveredBountyOverlayChips = 0;
+    if (t && allInOpponents.length > 0) {
+      let maxAllInTot = 0;
+      for (const opp of allInOpponents) {
+        const oppTot = playerTotalChips(opp);
+        if (oppTot > maxAllInTot) maxAllInTot = oppTot;
+      }
+      for (const opp of allInOpponents) {
+        const oppTot = playerTotalChips(opp);
+        coveredBountyOverlayChips += computeCoveredBountyChipOverlay({
+          tournament: t,
+          targetUserId: opp.user_id,
+          targetTotalChips: oppTot,
+          targetCommittedChips: oppTot,
+          targetIsAllIn: true,
+          heroTotalChips: heroTotal,
+          bigBlind: bb,
+          maxInPotOpponentChips: maxAllInTot,
+        });
+      }
+    }
+    if (coveredBountyOverlayChips <= 1.5 * bb) {
+      if (hero.cards && hero.cards.length === 2) {
+        const cls =
+          holdemClassOf(hero.cards[0]!, hero.cards[1]!) ??
+          holdemClass(hero.cards[0]!, hero.cards[1]!);
+        const clsIdx = cls ? HOLDEM_CLASSES.indexOf(cls) : -1;
+        const score = holdemPreflopScore(hero.cards[0]!, hero.cards[1]!, false);
+        if ((clsIdx >= 0 && TOP_40_HOLDEM_FLOOR_RANGE[clsIdx] <= 0) || score < 0.42) {
+          return true;
+        }
+      } else if (hero.cards && hero.cards.length >= 4) {
+        if (!isPlayableConnectedOrSuitedOmahaHand(hero.cards)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  // (4) High ICM pay-jump / satellite cliff check when shoveBB >= 3.0 (blind-discounted toCallBB < 3.0) or in a satellite:
   if (t && (input.shoveBB >= 3.0 - 1e-6 || t.satellite === true)) {
     const heroTotal = playerTotalChips(hero);
     const bfRead = computePairwiseTournamentBubbleFactor({

@@ -884,10 +884,115 @@ function buildField(input: TournamentUtilityInput): FieldState {
   };
 }
 
+interface UtilityPostflopEquitySnapshot {
+  readonly userId: string;
+  readonly seat: number;
+  readonly street: HandStage;
+  readonly pot: number;
+  readonly toCall: number;
+  readonly heroEquity: number;
+}
+
+let lastUtilityPostflopEquitySnapshot: UtilityPostflopEquitySnapshot | null = null;
+
+export function clearTournamentUtilityPostflopEquityRead(): void {
+  lastUtilityPostflopEquitySnapshot = null;
+}
+
+export function readTournamentUtilityPostflopEquity(
+  userId: string | undefined,
+  seat: number,
+  street: HandStage,
+  pot: number,
+  toCall: number
+): number | null {
+  const snap = lastUtilityPostflopEquitySnapshot;
+  if (!snap || street === 'preflop' || snap.street !== street) return null;
+  if (snap.seat !== seat || (userId && snap.userId && snap.userId !== userId)) return null;
+  if (Math.abs(snap.pot - pot) > 1 || Math.abs(snap.toCall - toCall) > 1) return null;
+  return Number.isFinite(snap.heroEquity) ? clamp(snap.heroEquity, 0, 1) : null;
+}
+
+/**
+ * Resolves the effective regular prize pool (in cents) for chip-vs-bounty weighting.
+ * During open late-reg / rebuy / re-entry / add-on stages (or `mysteryBountyStage === 'pending'`),
+ * freebuy and rebuy bounty tournaments frequently hold a tiny credited `prizePoolCents` (`50..350`)
+ * alongside a full `bountyPoolCents` (`8,150..21,350`) because add-on and final rebuy contributions
+ * have not closed yet. Using raw `prize / (prize + bounty)` collapses `payoutWeight` to `0.006..0.035`
+ * and values tournament stacks near zero. Pure `$0` bounty-only pools (`rawPrize === 0` with no
+ * forecast regular pool) keep `0` so `chip_value_not_modeled` stands aside.
+ */
+export function effectiveRegularPrizePoolCents(pools: {
+  prizePoolCents?: number | null;
+  bountyPoolCents?: number | null;
+  bountyFactor?: number | null;
+  dueAddOnPricingPoolCents?: number | null;
+  committedPrizePoolCents?: number | null;
+  finalPoolCentsPerChip?: number | null;
+  fieldStacks?: readonly number[] | null;
+  stacks?: readonly number[] | null;
+  avgStackChips?: number | null;
+  playersLeft?: number | null;
+  rebuyOpen?: boolean | null;
+  reentryOpen?: boolean | null;
+  addOnPeriodOpen?: boolean | null;
+  lateRegistrationOpen?: boolean | null;
+  isMysteryBounty?: boolean | null;
+  mysteryBountyStage?: string | null;
+}): number {
+  const rawPrize = Math.max(0, Number(pools.prizePoolCents) || 0);
+  const bounty = Math.max(0, Number(pools.bountyPoolCents) || 0);
+  const dueAddOn = Math.max(0, Number(pools.dueAddOnPricingPoolCents) || 0);
+  const committed = Math.max(0, Number(pools.committedPrizePoolCents) || 0);
+
+  let perChipForecast = 0;
+  const perChip = Number(pools.finalPoolCentsPerChip);
+  if (Number.isFinite(perChip) && perChip > 0) {
+    const arr = Array.isArray(pools.fieldStacks)
+      ? pools.fieldStacks
+      : Array.isArray(pools.stacks)
+        ? pools.stacks
+        : null;
+    let totalChips = 0;
+    if (arr && arr.length > 0) {
+      for (const s of arr) {
+        if (typeof s === 'number' && Number.isFinite(s) && s > 0) totalChips += s;
+      }
+    } else {
+      const avg = Number(pools.avgStackChips);
+      const left = Number(pools.playersLeft);
+      if (Number.isFinite(avg) && avg > 0 && Number.isFinite(left) && left > 0) {
+        totalChips = avg * left;
+      }
+    }
+    if (totalChips > 0) perChipForecast = perChip * totalChips;
+  }
+
+  const explicitForecast = Math.max(dueAddOn, committed, perChipForecast);
+  const minRegularShare = 0.15;
+  if (bounty > 0 && rawPrize < minRegularShare * (rawPrize + bounty)) {
+    if (rawPrize <= 0 && explicitForecast <= 0) {
+      return 0;
+    }
+    const openPoolStage =
+      pools.rebuyOpen === true ||
+      pools.reentryOpen === true ||
+      pools.addOnPeriodOpen === true ||
+      pools.lateRegistrationOpen === true ||
+      pools.mysteryBountyStage === 'pending';
+    if (openPoolStage || explicitForecast > 0) {
+      const bf = clamp(Number(pools.bountyFactor) || 0, 0, 1);
+      const parityFloor = bf > 0 && bf < 0.85 ? bounty * ((1 - bf) / bf) : bounty;
+      return Math.max(rawPrize + dueAddOn, explicitForecast, openPoolStage ? parityFloor : 0);
+    }
+  }
+  return Math.max(rawPrize, explicitForecast);
+}
+
 function currencyToPoolPct(input: TournamentUtilityInput, amountCents: number): number {
   if (!(amountCents > 0)) return 0;
   const totalPool =
-    Math.max(0, input.context.prizePoolCents) + Math.max(0, input.context.bountyPoolCents);
+    effectiveRegularPrizePoolCents(input.context) + Math.max(0, input.context.bountyPoolCents);
   if (totalPool > 0) return (amountCents / totalPool) * 100;
 
   const mean = Math.max(0, input.context.meanBountyCents || input.context.mysteryMeanCents);
@@ -908,8 +1013,21 @@ export function payoutWeightOfPools(pools: {
   prizePoolCents?: number | null;
   bountyPoolCents?: number | null;
   bountyFactor?: number | null;
+  dueAddOnPricingPoolCents?: number | null;
+  committedPrizePoolCents?: number | null;
+  finalPoolCentsPerChip?: number | null;
+  fieldStacks?: readonly number[] | null;
+  stacks?: readonly number[] | null;
+  avgStackChips?: number | null;
+  playersLeft?: number | null;
+  rebuyOpen?: boolean | null;
+  reentryOpen?: boolean | null;
+  addOnPeriodOpen?: boolean | null;
+  lateRegistrationOpen?: boolean | null;
+  isMysteryBounty?: boolean | null;
+  mysteryBountyStage?: string | null;
 }): number {
-  const prize = Math.max(0, Number(pools.prizePoolCents) || 0);
+  const prize = effectiveRegularPrizePoolCents(pools);
   const bounty = Math.max(0, Number(pools.bountyPoolCents) || 0);
   if (prize + bounty > 0) return prize / (prize + bounty);
   return 1 - clamp(Number(pools.bountyFactor) || 0, 0, 1);
@@ -919,32 +1037,28 @@ function payoutPoolWeight(input: TournamentUtilityInput): number {
   return payoutWeightOfPools(input.context);
 }
 
+function hasMysteryBountyRule(ctx: TournamentUtilityContext): boolean {
+  return (
+    ctx.isMysteryBounty === true ||
+    (ctx.mysteryBountyStage !== undefined && ctx.mysteryBountyStage !== 'none')
+  );
+}
+
 function targetBountyCents(input: TournamentUtilityInput, userId: string): number {
+  if (hasMysteryBountyRule(input.context)) {
+    if (input.context.mysteryBountyStage !== 'active') return 0;
+    return Math.max(0, input.context.mysteryMeanCents);
+  }
   const hasExplicitHead =
     Object.prototype.hasOwnProperty.call(input.context.bountyByUser, userId) &&
     typeof input.context.bountyByUser[userId] === 'number' &&
     Number.isFinite(input.context.bountyByUser[userId]);
   const explicitHead = hasExplicitHead ? input.context.bountyByUser[userId]! : null;
-  if (explicitHead !== null && explicitHead <= 0 && !input.context.isMysteryBounty) {
+  if (explicitHead !== null && explicitHead <= 0) {
     return 0;
   }
-  if (
-    input.context.bountyPoolCents <= 0 &&
-    (explicitHead === null || explicitHead <= 0) &&
-    !(
-      input.context.isMysteryBounty &&
-      input.context.mysteryBountyStage === 'active' &&
-      input.context.mysteryMeanCents > 0
-    )
-  ) {
+  if (input.context.bountyPoolCents <= 0 && (explicitHead === null || explicitHead <= 0)) {
     return 0;
-  }
-  if (input.context.isMysteryBounty) {
-    if (input.context.mysteryBountyStage === 'complete') return 0;
-    if (input.context.mysteryBountyStage === 'active') {
-      return Math.max(0, input.context.mysteryMeanCents);
-    }
-    return Math.max(0, input.context.bountyByUser[userId] ?? input.context.meanBountyCents);
   }
   const head = Math.max(0, input.context.bountyByUser[userId] ?? input.context.meanBountyCents);
   // Only the immediately payable half is current PKO bounty EV. The other
@@ -966,7 +1080,7 @@ function isUncommittedMultiPlaceBubbleUtilitySpot(input: TournamentUtilityInput)
 }
 
 function ownBountyCents(input: TournamentUtilityInput): number {
-  if (input.context.isMysteryBounty) {
+  if (hasMysteryBountyRule(input.context)) {
     return targetBountyCents(input, input.hero.user_id);
   }
   const head = Math.max(
@@ -2375,6 +2489,16 @@ function evaluateWithWorkspace(
         : input.continuation.futureHands.levels.length
       : 0;
   }
+  if (input.street !== 'preflop' && Number.isFinite(input.heroEquity)) {
+    lastUtilityPostflopEquitySnapshot = {
+      userId: input.hero.user_id ?? '',
+      seat: input.hero.seat,
+      street: input.street,
+      pot: Math.max(0, input.pot),
+      toCall: Math.max(0, input.toCall),
+      heroEquity: clamp(input.heroEquity, 0, 1),
+    };
+  }
   if (actionCandidates.length === 0) {
     return { result: null, unavailableReason: 'no_action_candidates' };
   }
@@ -2401,11 +2525,13 @@ function evaluateWithWorkspace(
   // shot at a head and every fold as nothing, so the arbiter turned folds of
   // 34o at 115 big blinds into all-ins (HVH2D-TRN-001, direction 2). Until
   // chips are valued as future head equity, the reference action stands.
-  // The test is the weight itself, not the event type: whatever the event
-  // awards (cash places, satellite tickets, which are paid out of the prize
-  // pool), a payout weight of zero means this model would value all of it at
-  // nothing, so it has no justified valuation to offer.
-  if (payoutWeight <= 0) {
+  // Also guard against unprojected near-zero regular pools (< 15% of total pool
+  // when bountyPoolCents > 0) so chip stacks are never valued near zero.
+  const minModeledBountyPayoutWeight = 0.15;
+  if (
+    payoutWeight <= 0 ||
+    (input.context.bountyPoolCents > 0 && payoutWeight < minModeledBountyPayoutWeight)
+  ) {
     return { result: null, unavailableReason: 'chip_value_not_modeled' };
   }
   const boundedFuture = Boolean(input.continuation?.futureHands);

@@ -11,7 +11,7 @@ const HOST_HOME_GAME_START_URL = `${WORLD_HUB_WEB_ORIGIN}/start/home-game`;
 const MAX_BOUNTY_REF_LENGTH = 64;
 const PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE = /^(?:player|guest|anonymous|user)$/i;
 
-export const VALID_RETURN_CLOCK_CODE_RE = /^[A-Z0-9_-]{3,16}$/i;
+export const VALID_RETURN_CLOCK_CODE_RE = /^[A-Z0-9_-]{3,24}$/i;
 export const LIVE_WAITLIST_WARMUP_STORAGE_KEY = 'ca:live_waitlist_warmup:v1';
 export const PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE = 'club_arena_bounty';
 
@@ -58,7 +58,7 @@ function defaultSessionStorage(): Storage | null {
 }
 
 /**
- * Strictly validates `?return_clock=<CODE>` against `/^[A-Z0-9_-]{3,16}$/i`
+ * Strictly validates `?return_clock=<CODE>` against `/^[A-Z0-9_-]{3,24}$/i`
  * so `javascript:`, `https:`, `//`, path traversal, and XSS payloads can never
  * be injected into `https://smarter.poker/table-scan/<CODE>`.
  */

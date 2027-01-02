@@ -19,6 +19,7 @@ import { titleCase } from '../../utils/titleCase';
 import PageBar from '../../components/help/PageBar';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaTone } from '../../components/ops/ArenaOps';
+import ClubHealthCase from '../../components/club/ClubHealthCase';
 import { useArenaClubName } from '../../components/ops/useArenaClubName';
 import '../../components/lobby/ArenaWorkspace.css';
 import '../../components/ops/ArenaOps.css';
@@ -102,6 +103,9 @@ export default function ClubOperationsPage() {
       document.removeEventListener('visibilitychange', refreshTick);
     };
   }, []);
+
+  /* Club Health is read once a visit, and again when the owner presses Refresh. */
+  const [healthAsked, setHealthAsked] = useState(0);
 
   const groups = useMemo(
     () => (access.isClubStaff ? getClubOperationGroups(clubId, access) : []),
@@ -289,6 +293,8 @@ export default function ClubOperationsPage() {
         </section>
       )}
 
+      <ClubHealthCase clubId={clubUUID} asked={healthAsked} />
+
       <section className="arena-case arena-ops-case" aria-label="Club Readings">
         <h2 className="arena-section-title">Club Readings</h2>
         <div className="arena-switch">
@@ -300,7 +306,10 @@ export default function ClubOperationsPage() {
           </button>
           <button
             type="button"
-            onClick={refresh}
+            onClick={() => {
+              refresh();
+              setHealthAsked((n) => n + 1);
+            }}
             disabled={overviewLoading || readingsDenied || !clubUUID}
             aria-label="Refresh Club Readings"
           >

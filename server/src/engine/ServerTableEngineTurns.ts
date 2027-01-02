@@ -95,6 +95,12 @@ import {
 import { noteValueSizeBandWager } from './HorseRiverValueAudit.js';
 import { tournamentShoveDiscipline } from './HorseTournamentShoveDiscipline.js';
 import { shortAllInCallFloor } from './HorseShortAllInCallFloor.js';
+import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from './HorseOptionSwitch.js';
+import { SWITCH_HOLD_LAST_GOOD_MS } from './HorseStyleSwitch.js';
+import {
+  styleSwitchMessageValid,
+  switchConfigInForce,
+} from './horseDecision/styleSwitchDelivery.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 import { headsAfterSettledKnockouts } from '../services/TournamentSettledKnockoutHeads.js';
 import {
@@ -4347,10 +4353,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         nearBubble: (() => {
           const rawBubble = tctx?.nearBubble ?? false;
           if (!rawBubble) return false;
-          const runtimeOpts = horseDecideOptsFromRuntimeSettings(this.currentHandRuntimeSettings);
+          const runtimeOpts = horseDecideOptsFromRuntimeSettings(
+            this.currentHandRuntimeSettings
+          ) as Readonly<Record<string, unknown>> | undefined;
           const wtaGuardActive =
-            runtimeOpts?.omahaOpponentLifetimeHud === true ||
-            runtimeOpts?.tournamentUtilityStackScaledMargin === true;
+            resolveCommitDoorHorseOptionSwitch(runtimeOpts, 'omahaOpponentLifetimeHud') ||
+            resolveCommitDoorHorseOptionSwitch(runtimeOpts, 'tournamentUtilityStackScaledMargin');
           if (!wtaGuardActive || tctx?.satellite === true) return rawBubble;
           const paidPlaces = tctx?.spotsPaid ?? 1;
           const hasSecondAward =
@@ -5975,12 +5983,38 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               // applies. With the option off no such receipt exists and the door is unchanged.
               const commitPricedAnswerStands =
                 holdemPricedAnswerStoodAtTheDecision(pendingOptionReceipts);
+              const commitDecisionOpts = decisionSnapshot.opts as
+                | Readonly<Record<string, unknown>>
+                | undefined;
               // holdemPremiumPostflopBetIsPriced (default OFF): the decision priced the rule's postflop wager against
               // the check; a check that leaves it is not turned into the unpriced wager at the door.
+              const commitPremiumPostflopTrial = trialStateActedOn(
+                pendingTrialReceipt,
+                'holdemPremiumPostflopBetIsPriced'
+              );
+              const commitPremiumPostflopBetIsPriced =
+                commitPremiumPostflopTrial === 'on'
+                  ? true
+                  : commitPremiumPostflopTrial === 'off'
+                    ? false
+                    : resolveCommitDoorHorseOptionSwitch(
+                        commitDecisionOpts,
+                        'holdemPremiumPostflopBetIsPriced'
+                      );
               const commitPremiumPostflopPriced = holdemPremiumPostflopCheckWasPriced(
-                decisionSnapshot.opts as Readonly<Record<string, unknown>> | undefined,
+                commitPremiumPostflopBetIsPriced
+                  ? { holdemPremiumPostflopBetIsPriced: true }
+                  : undefined,
                 decision,
                 commitState
+              );
+              const commitLifetimeHudOn = resolveCommitDoorHorseOptionSwitch(
+                commitDecisionOpts,
+                'omahaOpponentLifetimeHud'
+              );
+              const commitTourneyScaledMarginOn = resolveCommitDoorHorseOptionSwitch(
+                commitDecisionOpts,
+                'tournamentUtilityStackScaledMargin'
               );
               const wagerGuarded =
                 safeWorkerFallback ||
@@ -5995,10 +6029,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                         tournamentShoveDiscipline(
                           holdemPremiumAggression(decision, privateHero, commitState, {
                             holdemDominatedFold: false,
-                            ...(decisionSnapshot.opts?.omahaOpponentLifetimeHud === true
-                              ? { omahaOpponentLifetimeHud: true }
-                              : {}),
-                            ...(decisionSnapshot.opts?.tournamentUtilityStackScaledMargin === true
+                            ...(commitLifetimeHudOn ? { omahaOpponentLifetimeHud: true } : {}),
+                            ...(commitTourneyScaledMarginOn
                               ? { tournamentUtilityStackScaledMargin: true }
                               : {}),
                             ...(commitHoldemFourBetOneSize
@@ -7011,4 +7043,51 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         }
       });
   }
+}
+
+export type CommitDoorSynchronizedOptionFlag =
+  | 'omahaOpponentLifetimeHud'
+  | 'tournamentUtilityStackScaledMargin'
+  | 'holdemPremiumPostflopBetIsPriced';
+
+const COMMIT_DOOR_SWITCH_OPTS_CACHE = new WeakMap<object, Readonly<Record<string, boolean>>>();
+
+function liveMainThreadOptionSwitchOpts(
+  nowEpochMs: number = Date.now()
+): Readonly<Record<string, boolean>> {
+  try {
+    const rawMsg = (getLiveHorseDecisionWorker() as unknown as { lastStyleSwitch?: unknown })
+      .lastStyleSwitch;
+    if (!styleSwitchMessageValid(rawMsg)) return {};
+    if (rawMsg.status === 'ok' && nowEpochMs - rawMsg.readAtEpochMs > SWITCH_HOLD_LAST_GOOD_MS) {
+      return {};
+    }
+    const inForce = switchConfigInForce(rawMsg, nowEpochMs);
+    if (!inForce || typeof inForce !== 'object') return {};
+    let cached = COMMIT_DOOR_SWITCH_OPTS_CACHE.get(inForce);
+    if (!cached) {
+      const parsed = parseOptionSwitchConfig(inForce);
+      cached = parsed.ok ? optionSwitchDecisionOpts(parsed.states) : {};
+      COMMIT_DOOR_SWITCH_OPTS_CACHE.set(inForce, cached);
+    }
+    return cached;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Resolves a decision-option switch on the main thread (commit-door wager rules and WTA nearBubble
+ * sanitization): honors an explicit boolean in `explicitOpts` (`decisionSnapshot.opts` / runtime
+ * settings, including explicit `false` in flag-off replays and unit tests), falling back to the
+ * live `STYLE_SWITCH_STATE` configuration currently in force on the main-thread decision lane.
+ */
+export function resolveCommitDoorHorseOptionSwitch(
+  explicitOpts: Readonly<Record<string, unknown>> | null | undefined,
+  flag: CommitDoorSynchronizedOptionFlag,
+  nowEpochMs: number = Date.now()
+): boolean {
+  const explicit = explicitOpts?.[flag];
+  if (typeof explicit === 'boolean') return explicit;
+  return liveMainThreadOptionSwitchOpts(nowEpochMs)[flag] === true;
 }

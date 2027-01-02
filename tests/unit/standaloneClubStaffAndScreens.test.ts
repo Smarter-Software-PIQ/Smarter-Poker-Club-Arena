@@ -10,6 +10,7 @@ import {
 import {
   putRolesBack,
   refusedBy,
+  removeAndBringBack,
   rolesAreBack,
 } from '../../scripts/ci/standalone-club-roles-case.mjs';
 
@@ -33,17 +34,37 @@ describe('the roles part of the club certificate', () => {
   });
 
   /** A club of three, and the doors that change it. */
-  const club = (rows: Record<string, { role: string; upline: string; float: number }>) => {
+  type Row = { role: string; upline: string; float: number; chips?: number; gone?: boolean };
+  const club = (rows: Record<string, Row>, broken: string[] = []) => {
     const asked: string[] = [];
     const notes: Array<[string, boolean]> = [];
     const svc = async (path: string) =>
       Object.entries(rows).map(([user_id, row]) =>
         path.startsWith('agents')
           ? { user_id, agent_wallet_balance: row.float }
-          : { user_id, role: row.role, agent_id: row.upline, chip_balance: 8 }
+          : {
+              user_id,
+              role: row.role,
+              agent_id: row.upline,
+              chip_balance: row.chips ?? 8,
+              membership_lifecycle_status: row.gone ? 'departed' : 'active',
+            }
       );
     const rpc = async (_token: string, door: string, args: Record<string, unknown>) => {
       asked.push(door);
+      if (broken.includes(door)) return { status: 200, body: { success: false, error: 'broken' } };
+      const target = rows[args.p_user_id as string];
+      if (door === 'fn_remove_settled_club_member') {
+        // The real door: nobody leaves with chips.
+        if (target.chips !== 0) return { status: 200, body: { success: false, error: 'settle' } };
+        target.gone = true;
+      }
+      if (door === 'fn_bring_back_club_member') target.gone = false;
+      if (door === 'fn_cashier_batch_transfer')
+        for (const item of args.p_items as { user_id: string; amount: number }[])
+          rows[item.user_id].chips = (rows[item.user_id].chips ?? 0) + item.amount;
+      if (door === 'fn_club_wallet_claim_back' && args.p_source === 'player_wallet')
+        rows[args.p_from_user_id as string].chips = 0;
       if (door === 'fn_assign_player_to_agent')
         rows[args.p_player_user_id as string].upline = args.p_agent_user_id as string;
       if (door === 'fn_club_wallet_claim_back') rows[args.p_from_user_id as string].float = 0;
@@ -60,6 +81,8 @@ describe('the roles part of the club certificate', () => {
     return {
       asked,
       notes,
+      remove: () =>
+        removeAndBringBack({ svc, rpc, clubId: CLUB, owner, player: players[2], step: note }),
       run: () => putRolesBack({ svc, rpc, clubId: CLUB, owner, players, note }),
     };
   };
@@ -79,6 +102,31 @@ describe('the roles part of the club certificate', () => {
     ]);
     expect(notes.at(-1)).toEqual(['every role is put back', true]);
     expect(notes.every(([, ok]) => ok)).toBe(true);
+  });
+
+  it('removes a player and has him back as he was, with his chips', async () => {
+    const c: Row = { role: 'player', upline: 'owner', float: 0, chips: 8 };
+    const { asked, notes, remove } = club({ c });
+    await remove();
+    expect(asked).toEqual([
+      'fn_club_wallet_claim_back',
+      'fn_remove_settled_club_member',
+      'fn_bring_back_club_member',
+      'fn_cashier_batch_transfer',
+    ]);
+    expect(notes.map(([, ok]) => ok)).toEqual([true, true, true]);
+    expect(c).toMatchObject({ gone: false, chips: 8 });
+  });
+
+  it('fails when he is not back, and the next run brings him back first', async () => {
+    const c: Row = { role: 'player', upline: 'owner', float: 0, chips: 0 };
+    const stuck = club({ c }, ['fn_bring_back_club_member']);
+    await stuck.remove();
+    expect(stuck.notes.map(([, ok]) => ok)).toEqual([true, false]);
+    const next = club({ c });
+    await next.run();
+    expect(next.asked).toEqual(['fn_bring_back_club_member']);
+    expect(next.notes.at(-1)).toEqual(['every role is put back', true]);
   });
 
   it('changes nothing in a club with nothing to put back', async () => {

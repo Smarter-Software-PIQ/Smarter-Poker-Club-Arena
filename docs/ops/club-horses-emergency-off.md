@@ -14,6 +14,8 @@ Commit the file it prints, open the pull request, merge it. It is not an engine 
 
 **When chips are being lost right now.** Send the one statement in that file straight to the database, then merge the file so main records it. It is a change to one row and not a schema change, so the break window and the nightly schema freeze do not refuse it, and sending it twice does nothing. This is the active-outage exception in CLAUDE.md, Production DDL policy rule 11.
 
+**Sit & Gos and tournaments alone.** Since 2027-01-02 a club's Horses may also play its events, behind a stage of their own (`events_stage`). `off` above stops those too: every Horse leaves each event that has not started, with its refund, in that transaction. To stop events and leave the cash tables as they are, use `events-off` in the same script, and `events-on` to open them again. A Horse in an event that has started plays it to its end either way, because people paid for that field.
+
 **Check it.**
 
 ```sql
@@ -22,7 +24,7 @@ SELECT count(*) FILTER (WHERE enabled) AS still_on FROM smarter_private.club_hor
 SELECT club_id, count(*), sum(lent) FROM smarter_private.club_horse_visits WHERE status = 'open' GROUP BY 1;
 ```
 
-`still_on` is 0 at once (the certificate's own club may have it on during a run). The open visits reach 0 as hands end, normally within two minutes. A table that was busy at that instant is asked again by the floor's next look. If visits stay open, the engine is not finishing hands: that is an engine incident, and the chips are still counted in the visit.
+`still_on` is 0 at once (the certificate's own club may have it on during a run). The open visits reach 0 as hands end, normally within two minutes. A table that was busy at that instant is asked again by the floor's next look. A Horse in a started event stays open until that event ends. If other visits stay open, the engine is not finishing hands: that is an engine incident, and the chips are still counted in the visit.
 
 **Turning it back on.** The same script with `on`. It turns Horses on for nobody: after an emergency, no bank lends a chip until its own owner or co-owner turns Horses on again. His limits are still there.
 

@@ -247,6 +247,33 @@
 .rowActions {
   margin: 0;
 }
+/* A game closed a moment ago, and the way back, in one row. */
+.justClosed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  scroll-margin: 230px;
+}
+.justClosed > strong {
+  flex: 1 1 170px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.25;
+}
+@media (min-width: 600px) {
+  .justClosed > div {
+    max-width: 260px;
+  }
+}
+.justClosed > div {
+  flex: 1 0 140px;
+  margin: 0;
+}
+
 /* Close keeps its refusal ink on the chrome key. */
 :global(.arena-workspace) :global(.arena-switch).rowActions > .danger:not(:disabled) {
   color: #ff5a6a;

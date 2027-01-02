@@ -76,3 +76,4 @@ CREATE TABLE public.club_welcome_package_receipts (club_id uuid PRIMARY KEY);
 CREATE TABLE public.club_welcome_reset_receipts (club_id uuid, operation_id uuid, actor_id uuid, result jsonb, PRIMARY KEY (club_id, operation_id));
 CREATE TABLE public.cash_hourly_table_pacing (scope text PRIMARY KEY, enabled_instance_id text, next_open_at timestamp with time zone, next_close_at timestamp with time zone);
 CREATE TABLE public.cash_game_roster (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, game_id uuid, user_id uuid, joined_at timestamp with time zone DEFAULT now(), left_at timestamp with time zone);
+CREATE TABLE public.accounting_cash_rake_sources (id uuid DEFAULT gen_random_uuid() PRIMARY KEY, rake_record_id uuid, player_id uuid, club_id uuid, union_id uuid, coordinator_union_id uuid, earned_at timestamp with time zone, rake_credit numeric, contract jsonb, recorded_at timestamp with time zone DEFAULT now(), UNIQUE (rake_record_id, player_id));

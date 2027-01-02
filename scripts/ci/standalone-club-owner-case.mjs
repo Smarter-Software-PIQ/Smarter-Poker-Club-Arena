@@ -347,6 +347,50 @@ export async function runStandaloneOwnerCases({
     step('recurring tournament: it ended the run turned off', last?.active === false, last);
   });
 
+  await part('opened again', async () => {
+    const mine = (id) =>
+      one(
+        `tables?id=eq.${id}&select=club_id,cluster_id,status,name,game_variant,small_blind,big_blind,min_buy_in,max_buy_in,max_players,is_private,action_time_seconds`
+      );
+    const again = (kind, id) =>
+      rpc(players.owner.token, 'fn_open_game_again', { p_kind: kind, p_game_id: id });
+    const made = await rpc(players.owner.token, 'fn_cash_game_create', {
+      p_club_id: clubId,
+      p_template: 'classic',
+      p_variant: 'NLH',
+      p_sb: 2,
+      p_bb: 5,
+      p_handedness: 6,
+      // Nothing here is what the form would fill in by itself.
+      p_overrides: { max_buyin_bb: 150, options: { is_private: true, action_time_seconds: 20 } },
+      p_name: 'Cert RH Again',
+      p_must_move: false,
+    });
+    const first = made.body?.table_id;
+    if (!first) throw Error(`the game was not made: ${JSON.stringify(made.body)}`);
+    const was = await mine(first);
+    await owner.closeGame('table', first);
+    const opened = (await again('table', first)).body;
+    const second = (await again('table', first)).body;
+    const is = opened?.id ? await mine(opened.id) : null;
+    const settings = ({ cluster_id: _game, status: _status, ...rest }) => JSON.stringify(rest);
+    step(
+      'opened again: a cash game closed by accident is back in one tap, with every setting, once',
+      opened?.ok === true &&
+        opened.id !== first &&
+        second?.already_open === true &&
+        second.id === opened.id &&
+        !!is &&
+        is.status !== 'closed' &&
+        settings(is) === settings(was),
+      { opened, second, was, is }
+    );
+    if (opened?.id) {
+      const closed = await owner.closeGame('table', opened.id);
+      step('opened again: it was closed for good', closed.body?.ok === true, closed.body);
+    }
+  });
+
   await part('images', async () => {
     const path = `club-logos/${clubId}-${Date.now()}.png`;
     const logo = `${publicBase}/storage/v1/object/public/club-assets/${path}`;

@@ -1,0 +1,6 @@
+{
+  "_owner": "owner-screens. fn_club_horses_set_events comes with horse-safety's 20270102073255; the panel draws its switch only when fn_club_horses_state says events_available, which the same migration adds.",
+  "tables": [],
+  "functions": ["fn_club_horses_set_events"],
+  "columns": {}
+}

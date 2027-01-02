@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270102063633: an owner reads what his borrowed Horses did, by day and by week.",
+  "tables": [],
+  "functions": ["fn_club_horse_record"]
+}

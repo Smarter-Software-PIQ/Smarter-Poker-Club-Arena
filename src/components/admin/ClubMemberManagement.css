@@ -34,6 +34,23 @@
   font-size: 16px; /* was 13px; under 16px makes iOS zoom the page on focus */
 }
 
+.member-management__removed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.member-management__removed h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.member-management__removed .arena-switch > button {
+  min-width: 96px;
+}
+
 .member-management__filters {
   display: flex;
   gap: 8px;
@@ -144,40 +161,48 @@
 }
 
 .member-management .member-row .actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
+  margin: 0;
 }
 
 .member-management .member-row .actions select {
+  min-height: 44px;
   padding: 4px 8px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--text-primary);
   font-size: 16px; /* was 11px; under 16px makes iOS zoom the page on focus */
 }
 
 .member-management .member-row .actions button {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: none;
+  min-width: 72px;
   cursor: pointer;
-  font-size: 12px;
 }
 
-.member-management .member-row .actions .ban {
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
-}
+/* A phone has no room for the keys beside the name: they were off the side of the row. */
+@media (max-width: 640px) {
+  .member-management {
+    padding: 8px 0;
+  }
 
-.member-management .member-row .actions .unban {
-  background: rgba(74, 222, 128, 0.15);
-  color: #4ade80;
-}
+  .member-management__header,
+  .member-management .member-row {
+    flex-wrap: wrap;
+  }
 
-.member-management .member-row .actions .kick {
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  .member-management__header input,
+  .member-management .member-row .arena-switch {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .member-management .member-row .info {
+    flex-basis: 60%;
+  }
+
+  .member-management__filters select,
+  .member-management .member-row .actions select {
+    flex: 1;
+    min-width: 0;
+  }
 }

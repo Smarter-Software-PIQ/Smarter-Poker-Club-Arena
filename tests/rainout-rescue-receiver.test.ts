@@ -87,10 +87,14 @@ vi.mock('../src/components/modals/CreateClubModal', () => ({
     isOpen,
     onClose,
     rescueDefaults,
+    onRescueClubCreated,
   }: {
     isOpen: boolean;
     onClose: () => void;
     rescueDefaults?: CreateClubRescueDefaults | null;
+    onRescueClubCreated?: (
+      receipt: import('../src/utils/rainoutRescue').CreatedRescueClubReceipt
+    ) => void;
   }) => {
     h.lastModalRescueDefaults = rescueDefaults;
     return isOpen
@@ -105,6 +109,25 @@ vi.mock('../src/components/modals/CreateClubModal', () => ({
             'button',
             { type: 'button', onClick: onClose },
             'Close Stub Create Modal'
+          ),
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => {
+                onRescueClubCreated?.({
+                  id: 'stub-warmup-id',
+                  clubCode: '76543',
+                  name: rescueDefaults?.defaultClubName ?? 'Warmup Club',
+                  tableCode: rescueDefaults?.tableCode ?? null,
+                  inviteUrl: 'https://smarter.poker/hub/club-arena?join=76543',
+                  broadcastUrl: null,
+                  ...(rescueDefaults?.mode ? { mode: rescueDefaults.mode } : {}),
+                });
+                onClose();
+              },
+            },
+            'Emit Stub Receipt Without BroadcastUrl'
           )
         )
       : null;
@@ -455,10 +478,19 @@ describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helper
     expect(generic.tableCode).toBeNull();
   });
 
-  it('builds World Hub /tv/<CODE>?rescueUrl=... broadcast return URLs and rejects invalid inputs', () => {
+  it('builds World Hub /tv/<CODE>?rescueUrl=... or ?warmupUrl=...&mode=warmup broadcast return URLs and rejects invalid inputs', () => {
     const fullUrl = 'https://smarter.poker/hub/club-arena?join=54321';
     expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl)).toBe(
       `https://smarter.poker/tv/HG-849201?rescueUrl=${encodeURIComponent(fullUrl)}`
+    );
+    expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl, 'rescue')).toBe(
+      `https://smarter.poker/tv/HG-849201?rescueUrl=${encodeURIComponent(fullUrl)}`
+    );
+    expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl, 'warmup')).toBe(
+      `https://smarter.poker/tv/HG-849201?warmupUrl=${encodeURIComponent(fullUrl)}&mode=warmup`
+    );
+    expect(buildWorldHubRescueReturnUrl('bl-atx-01', 54321, 'warmup')).toBe(
+      `https://smarter.poker/tv/BL-ATX-01?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=54321')}&mode=warmup`
     );
 
     expect(buildWorldHubRescueReturnUrl('BL-AUSTIN99', 54321)).toBe(
@@ -1453,13 +1485,17 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
 
     const receiptHeading = await screen.findByTestId('rainout-rescue-receipt-heading');
     expect(receiptHeading).toHaveTextContent('Online Warmup Club Ready - Share With Your Players');
+    const expectedWarmupBroadcastUrl = `https://smarter.poker/tv/CH-GALA-26?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}&mode=warmup`;
+    expect((screen.getByTestId('rainout-rescue-broadcast-return') as HTMLAnchorElement).href).toBe(
+      expectedWarmupBroadcastUrl
+    );
     expect(onRescueClubCreated).toHaveBeenCalledWith({
       id: 'club-warmup-uuid-1',
       clubCode: '76543',
       name: 'Austin Gala Online Club',
       tableCode: 'CH-GALA-26',
       inviteUrl: 'https://smarter.poker/hub/club-arena?join=76543',
-      broadcastUrl: `https://smarter.poker/tv/CH-GALA-26?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}`,
+      broadcastUrl: expectedWarmupBroadcastUrl,
       mode: 'warmup',
     });
 
@@ -1615,8 +1651,14 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
       expect(screen.getByTestId('rainout-rescue-auto-copied-badge')).toHaveTextContent(
         'Invite Link Copied Automatically'
       );
-      expect(screen.getByTestId('rainout-rescue-broadcast-return')).toHaveTextContent(
+      const warmupBroadcastReturn = screen.getByTestId(
+        'rainout-rescue-broadcast-return'
+      ) as HTMLAnchorElement;
+      expect(warmupBroadcastReturn).toHaveTextContent(
         'Broadcast Online Club To Table BL-ATX-01 Players'
+      );
+      expect(warmupBroadcastReturn.href).toBe(
+        `https://smarter.poker/tv/BL-ATX-01?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=87654')}&mode=warmup`
       );
       firstView.unmount();
 
@@ -1649,6 +1691,183 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
         value: originalClipboard,
         configurable: true,
       });
+    }
+  });
+
+  it('#284 clears untouched rescue/warmup presets on modal close or normal re-open without leaking into localStorage drafts, while preserving intentional user edits', async () => {
+    const actualModalModule = await vi.importActual<
+      typeof import('../src/components/modals/CreateClubModal')
+    >('../src/components/modals/CreateClubModal');
+    const RealCreateClubModal = actualModalModule.default;
+
+    const warmupDefaults = buildRainoutRescueClubDefaults({
+      mode: 'warmup',
+      eventTitle: 'Austin Gala',
+      tableCode: 'CH-GALA-26',
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+    const draftKey = `club-arena:create-draft:v1:${h.userId}`;
+
+    const onClose = vi.fn();
+    const view = render(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+
+    // Pre-populated with warmup defaults, customization expanded, nothing saved to localStorage
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe(
+      'Austin Gala Online Club'
+    );
+    expect((screen.getByLabelText('Description (Optional)') as HTMLTextAreaElement).value).toBe(
+      warmupDefaults.defaultDescription
+    );
+    expect(
+      screen.getByRole('button', { name: 'Hide Customization' }).getAttribute('aria-expanded')
+    ).toBe('true');
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Close modal without touching inputs -> no close confirmation dialog, state resets cleanly
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: false,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Re-open in normal Create A Club mode (rescueDefaults = null, no saved draft)
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByLabelText('Description (Optional)', { hidden: true }) as HTMLTextAreaElement)
+        .value
+    ).toBe('');
+    expect(
+      screen
+        .getByRole('button', { name: 'Customize Club (Optional)' })
+        .getAttribute('aria-expanded')
+    ).toBe('false');
+    expect(screen.queryByText('Draft Restored')).not.toBeInTheDocument();
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Also test direct transition from rescueDefaults -> null while staying open (without close in between)
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe(
+      'Austin Gala Online Club'
+    );
+
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByLabelText('Description (Optional)', { hidden: true }) as HTMLTextAreaElement)
+        .value
+    ).toBe('');
+    expect(
+      screen
+        .getByRole('button', { name: 'Customize Club (Optional)' })
+        .getAttribute('aria-expanded')
+    ).toBe('false');
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Now open with rescueDefaults and manually edit Club Name -> draft SHOULD persist and restore
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+    fireEvent.change(screen.getByLabelText('Club Name'), {
+      target: { value: 'Custom Friday Warmup' },
+    });
+    await settle();
+    expect(localStorage.getItem(draftKey)).not.toBeNull();
+
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: false,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe(
+      'Custom Friday Warmup'
+    );
+  });
+
+  it('#283 emits ?warmupUrl=...&mode=warmup from HomePage post-creation broadcast CTA in warmup mode', async () => {
+    mountHome('/?warmup=1&table=bl-atx-01&format=NLH&players=9&title=Austin%20Gala');
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Online Warmup Club' }));
+    await screen.findByRole('dialog', { name: 'Create A Club' });
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Stub Receipt Without BroadcastUrl' }));
+    await settle();
+
+    const broadcastBtn = (await screen.findByTestId(
+      'rainout-rescue-broadcast-return'
+    )) as HTMLAnchorElement;
+    expect(broadcastBtn.href).toBe(
+      `https://smarter.poker/tv/BL-ATX-01?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}&mode=warmup`
+    );
+  });
+
+  it('#285 suppresses HomePage host "Create Online Warmup Club" banner for both valid 17..24-char and malformed return_clock player arrivals', async () => {
+    for (const playerQuery of [
+      '/?warmup=1&return_clock=ABCD-1234567890123456',
+      '/?warmup=1&return_clock=TOO-LONG-RETURN-CLOCK-CODE-25C',
+      '/?warmup=1&return_clock=javascript:alert(1)',
+      '/?warmup=1&return_clock=',
+    ]) {
+      h.lastModalRescueDefaults = null;
+      const view = mountHome(playerQuery);
+      await settle();
+      expect(
+        screen.queryByTestId('rainout-rescue-banner'),
+        `expected host banner suppressed for ${playerQuery}`
+      ).not.toBeInTheDocument();
+      expect(h.lastModalRescueDefaults).toBeNull();
+      view.unmount();
     }
   });
 });
