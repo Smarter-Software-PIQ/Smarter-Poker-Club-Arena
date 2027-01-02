@@ -223,7 +223,7 @@ describe('the ready report of an option', () => {
 
 describe('on the real files', () => {
   it('the option that is on carries (a), (b) and (c) in its own file', () => {
-    const option = 'holdemTournamentKnockoutHeadIsExactAndTheJamIsReadByRole';
+    const option = 'holdemTournamentShortStackOpenJamIsPricedOnPrizeAndWaitingCost';
     const state = JSON.parse(
       readFileSync(resolve(ROOT, 'docs/horse-option-switch-state.json'), 'utf8')
     );

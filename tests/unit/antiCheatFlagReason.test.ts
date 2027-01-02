@@ -78,6 +78,7 @@ describe('describeFlagReason', () => {
     expect(formatIntegrityTypeLabel('play_pattern')).toBe('Position Uniformity Review');
     expect(formatIntegrityTypeLabel('play_pattern_review')).toBe('Position Uniformity Review');
     expect(formatIntegrityTypeLabel('collusion_suspicion')).toBe('Collusion Review');
+    expect(formatIntegrityTypeLabel('manual')).toBe('Manual Review');
 
     const expectedCodes: Array<[string, string]> = [
       ['publicCounts.nlh.softPlay.threeBet.a', 'Soft Play On 3-Bet Rate (NLH)'],

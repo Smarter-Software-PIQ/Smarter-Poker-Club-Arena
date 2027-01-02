@@ -230,6 +230,7 @@ export default function CreateClubModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const manuallyEditedNameRef = useRef(false);
   const manuallyEditedDescriptionRef = useRef(false);
+  const appliedRescuePresetRef = useRef(Boolean(isOpen && isRescueActive && rescueDefaults));
   const creationRequestIdRef = useRef<string>(uuid());
   const creatingRef = useRef(false);
   const activeCreationRef = useRef<object | null>(null);
@@ -258,8 +259,12 @@ export default function CreateClubModal({
     !manuallyEditedDescriptionRef.current &&
     description === rescueDefaults.defaultDescription.slice(0, 180)
   );
-  const hasUserEditedName = Boolean(clubName.trim() && !isUntouchedRescueName);
-  const hasUserEditedDescription = Boolean(description.trim() && !isUntouchedRescueDescription);
+  const hasUserEditedName = Boolean(
+    clubName.trim() && !isUntouchedRescueName && !appliedRescuePresetRef.current
+  );
+  const hasUserEditedDescription = Boolean(
+    description.trim() && !isUntouchedRescueDescription && !appliedRescuePresetRef.current
+  );
   const hasDraft = Boolean(
     !createdRescueReceipt &&
     (hasUserEditedName ||
@@ -307,6 +312,12 @@ export default function CreateClubModal({
       setRescueInviteAutoCopied(false);
       manuallyEditedNameRef.current = false;
       manuallyEditedDescriptionRef.current = false;
+      if (appliedRescuePresetRef.current) {
+        appliedRescuePresetRef.current = false;
+        setClubName('');
+        setDescription('');
+        setCustomizing(false);
+      }
     }
   }, [isOpen]);
 
@@ -323,6 +334,12 @@ export default function CreateClubModal({
       window.localStorage.removeItem(CREATE_DRAFT_KEY);
     } catch (error) {
       reportError(error, 'CreateClubModal.RemoveLegacyDraft');
+    }
+    if (!isRescueActive && appliedRescuePresetRef.current) {
+      appliedRescuePresetRef.current = false;
+      setClubName('');
+      setDescription('');
+      setCustomizing(false);
     }
     const userId = user?.id;
     if (!userId) {
@@ -424,6 +441,9 @@ export default function CreateClubModal({
     }
     if (!manuallyEditedDescriptionRef.current) {
       setDescription(rescueDefaults.defaultDescription.slice(0, 180));
+    }
+    if (!manuallyEditedNameRef.current && !manuallyEditedDescriptionRef.current) {
+      appliedRescuePresetRef.current = true;
     }
   }, [isOpen, isRescueActive, rescueDefaults, createdRescueReceipt, user?.id]);
 
@@ -764,7 +784,7 @@ export default function CreateClubModal({
         inviteUrl = buildClubArenaInviteUrl(inviteTarget);
         broadcastUrl =
           rescueTableCode && inviteUrl
-            ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl)
+            ? buildWorldHubRescueReturnUrl(rescueTableCode, inviteUrl, rescueDefaults?.mode)
             : null;
       }
       const finalClubName = createdName || effectiveName;
@@ -779,6 +799,7 @@ export default function CreateClubModal({
       setDraftRestored(false);
       manuallyEditedNameRef.current = false;
       manuallyEditedDescriptionRef.current = false;
+      appliedRescuePresetRef.current = false;
       try {
         window.localStorage.removeItem(createDraftKeyFor(ownerId));
       } catch (storageError) {
@@ -1035,6 +1056,7 @@ export default function CreateClubModal({
                       value={clubName}
                       onChange={(e) => {
                         manuallyEditedNameRef.current = true;
+                        appliedRescuePresetRef.current = false;
                         setClubName(e.target.value);
                       }}
                       maxLength={30}
@@ -1083,6 +1105,7 @@ export default function CreateClubModal({
                         value={description}
                         onChange={(event) => {
                           manuallyEditedDescriptionRef.current = true;
+                          appliedRescuePresetRef.current = false;
                           setDescription(event.target.value);
                         }}
                         maxLength={180}

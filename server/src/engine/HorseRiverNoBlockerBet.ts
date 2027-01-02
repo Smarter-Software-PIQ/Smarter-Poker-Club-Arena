@@ -33,12 +33,12 @@ import { omahaSmallBetCurve } from './HorseOmahaSmallBet.js';
 
 /**
  * The smallest river first bet, as a share of the pot, that is not a blocker bet. Measured 2026-11-19 (lane RIVER-BLOCK,
- * archive repairs/RIVER-BLOCK/MEASURE.md): 7 days of Horse river first bets in production cash. PLO: under 40% of the pot a raise
- * was folded to almost every time (0-15%, 15-25% and 25-40% bands) against far fewer folds over 40%. Hold'em: under 25% the same;
- * 25-40% was not raise-then-fold dominated.
+ * archive repairs/RIVER-BLOCK/MEASURE.md) and recalibrated 2027-01-02 (NLH-A1 / NLH-A6 / NLH-A3 forensic audit): PLO under 40%
+ * of the pot, Hold'em under 36% of the pot (catching 24-35% pot OOP river block-bets such as o.medium_river_block_bet and
+ * o.gto_mix_bet_small that folded 100% when raised by humans).
  */
 export const RIVER_NO_BLOCKER_BET_MIN_SHARE: Readonly<{ omaha: number; holdem: number }> =
-  Object.freeze({ omaha: 0.4, holdem: 0.25 });
+  Object.freeze({ omaha: 0.4, holdem: 0.36 });
 
 /**
  * Which measured response curve the priced PLO verdict reads: people's (false), for every opponent. A constant, never a

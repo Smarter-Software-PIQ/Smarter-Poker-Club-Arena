@@ -85,8 +85,8 @@ function RouteHarness() {
 }
 
 describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
-  it('accepts valid 3..16 char alphanumeric/underscore/hyphen codes and constructs https://smarter.poker/table-scan/<CODE>', () => {
-    expect(VALID_RETURN_CLOCK_CODE_RE.source).toBe('^[A-Z0-9_-]{3,16}$');
+  it('accepts valid 3..24 char alphanumeric/underscore/hyphen codes (including 17..21 char World Hub table codes) and constructs https://smarter.poker/table-scan/<CODE>', () => {
+    expect(VALID_RETURN_CLOCK_CODE_RE.source).toBe('^[A-Z0-9_-]{3,24}$');
     expect(VALID_RETURN_CLOCK_CODE_RE.flags).toContain('i');
     expect(buildLiveWaitlistReturnUrl('HG-WAIT01')).toBe(
       'https://smarter.poker/table-scan/HG-WAIT01'
@@ -101,7 +101,11 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
       ['hg-849201', 'HG-849201'],
       ['BL_ATX_01', 'BL_ATX_01'],
       ['  room-42_b  ', 'ROOM-42_B'],
-      ['ABCDEFGHIJKLMNOP', 'ABCDEFGHIJKLMNOP'], // exact 16-char upper bound
+      ['ABCDEFGHIJKLMNOP', 'ABCDEFGHIJKLMNOP'], // 16 chars
+      ['ABCDEFGHIJKLMNOPQ', 'ABCDEFGHIJKLMNOPQ'], // 17 chars
+      ['hg-1234567890123456', 'HG-1234567890123456'], // 19-char World Hub table code
+      ['abcd-1234567890123456', 'ABCD-1234567890123456'], // 21-char max TABLE_CODE_RE
+      ['ABCDEFGHIJKLMNOPQRSTUVWX', 'ABCDEFGHIJKLMNOPQRSTUVWX'], // exact 24-char upper bound
     ];
 
     for (const [raw, expectedCode] of validCases) {
@@ -112,13 +116,14 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
     }
   });
 
-  it('rejects <3 char, >16 char, javascript:, https:, protocol-relative, path traversal, and XSS payloads cleanly', () => {
+  it('rejects <3 char, >24 char, javascript:, https:, protocol-relative, path traversal, and XSS payloads cleanly', () => {
     const attacks = [
       '',
       '  ',
       'A',
       'AB',
-      'ABCDEFGHIJKLMNOPQ', // 17 chars
+      'ABCDEFGHIJKLMNOPQRSTUVWXY', // 25 chars
+      'ABCD-12345678901234567890', // 25 chars
       'javascript:alert(1)',
       'javascript:x',
       'JAVASCRIPT:void(0)',
@@ -176,6 +181,9 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
 
     expect(hasExplicitArrivalIntent('?warmup=1&return_clock=BL-ATX-01')).toBe(true);
     expect(hasExplicitArrivalIntent('?return_clock=BL-ATX-01')).toBe(true);
+    expect(hasExplicitArrivalIntent('?return_clock=ABCD-1234567890123456')).toBe(true);
+    expect(hasExplicitArrivalIntent('?return_clock=ABCDEFGHIJKLMNOPQRSTUVWX')).toBe(true);
+    expect(hasExplicitArrivalIntent('?return_clock=ABCDEFGHIJKLMNOPQRSTUVWXY')).toBe(false);
     expect(hasExplicitArrivalIntent('?return_clock=javascript:alert(1)')).toBe(false);
     expect(hasExplicitArrivalIntent('?return_clock=AB')).toBe(false);
   });
@@ -327,14 +335,35 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
     expect(screen.queryByTestId('live-waitlist-warmup-strip')).not.toBeInTheDocument();
   });
 
-  it('never renders strip for malicious return_clock query attempts', () => {
-    render(
+  it('never renders strip for malicious or >24-char return_clock query attempts, while keeping 21-char World Hub table codes active', () => {
+    const badView = render(
       <MemoryRouter initialEntries={['/?warmup=1&return_clock=https%3A%2F%2Fevil.example']}>
         <LiveWaitlistWarmupStrip />
       </MemoryRouter>
     );
     expect(screen.queryByTestId('live-waitlist-warmup-strip')).not.toBeInTheDocument();
     expect(readLiveWaitlistWarmupSession()).toBeNull();
+    badView.unmount();
+
+    const tooLongView = render(
+      <MemoryRouter initialEntries={['/?warmup=1&return_clock=ABCDEFGHIJKLMNOPQRSTUVWXY']}>
+        <LiveWaitlistWarmupStrip />
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('live-waitlist-warmup-strip')).not.toBeInTheDocument();
+    expect(readLiveWaitlistWarmupSession()).toBeNull();
+    tooLongView.unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/?warmup=1&return_clock=abcd-1234567890123456']}>
+        <LiveWaitlistWarmupStrip />
+      </MemoryRouter>
+    );
+    const strip = screen.getByTestId('live-waitlist-warmup-strip');
+    expect(strip).toHaveAttribute('data-clock-code', 'ABCD-1234567890123456');
+    expect((screen.getByTestId('live-waitlist-warmup-return-link') as HTMLAnchorElement).href).toBe(
+      'https://smarter.poker/table-scan/ABCD-1234567890123456'
+    );
   });
 });
 

@@ -298,6 +298,10 @@
       "kind": "business",
       "why": "Tells an owner once that the club has no players yet, and him where new clubs stall. No money."
     },
+    "smarter_private.union_membership_notice": {
+      "kind": "business",
+      "why": "Tells a club owner and a union's owner and managers about one application, answer, leave request or departure."
+    },
     "smarter_private.weekly_close_receipt": {
       "kind": "report",
       "why": "The weekly close receipt he asked for (20261228210500): the week's totals, once per union and week, after the close is complete. A difference only after the gate sent it."
