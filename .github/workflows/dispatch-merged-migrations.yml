@@ -32,6 +32,8 @@ on:
 permissions:
   actions: read
   contents: write
+  # One note on the engine cutover log (issue #11599) when a migration is held.
+  issues: write
   pull-requests: write
 
 # One run per merged PR, never cancelled: its bounded break-window wait must

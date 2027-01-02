@@ -24,6 +24,7 @@ import ClubStaffTwoFactorRule from '../components/security/ClubStaffTwoFactorRul
 import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
+import ClubHorsesPanel from '../components/club/ClubHorsesPanel';
 import ClubMinCashoutPanel from '../components/club/ClubMinCashoutPanel';
 import ClubAttentionAlertsSwitch from '../components/club/ClubAttentionAlertsSwitch';
 import ClubShowLocationsSwitch from '../components/club/ClubShowLocationsSwitch';
@@ -2096,6 +2097,10 @@ export default function ClubSettingsPage() {
             section that silently is not there. The panel draws a control only
             when the database says this club owns its own pool. */}
         {clubUUID && <BBJMiniPanel clubId={clubUUID} canEdit={isOwner || isClubStaff(userRole)} />}
+
+        {/* HORSES (owner 2027-01-01): a club outside every union only. The
+            database decides who may see and change it. */}
+        {clubUUID && <ClubHorsesPanel clubId={clubUUID} />}
 
         {/* HIT AND RUN (owner 2026-11-06): the club's hand count before
             leaving. The database decides who may change it. */}

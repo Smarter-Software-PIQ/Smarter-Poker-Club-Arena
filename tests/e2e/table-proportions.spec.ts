@@ -1,6 +1,7 @@
 import { misreadWagers } from './support/wagerOwnership';
 import { AVATAR_CROWN_TOP } from '../../src/components/table/avatarCrownBounds';
 import { registerDesktopAutoFitCases } from './support/desktopAutoFitCases';
+import { registerHeadsUpTabletCases } from './support/headsUpTabletCases';
 import { installRealtimeSessionGuard } from './support/realtimeSessionGuard';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -7977,3 +7978,4 @@ test.describe('table scaler resize & zero-pageerror canary (React #185)', () => 
 });
 
 registerDesktopAutoFitCases(test, expect, { css, root: ROOT });
+registerHeadsUpTabletCases();

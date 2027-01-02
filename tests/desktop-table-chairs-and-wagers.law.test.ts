@@ -115,6 +115,7 @@ function place(c: Case, desktopRail: boolean) {
     tournament: c.tournament,
     outboardSideLanes: false,
     portraitTaper: undefined,
+    headsUpRail: false,
   });
   const pods = ring.map((pos) =>
     seatPodPx(c.stage, isHeroSeat(pos), c.w, {

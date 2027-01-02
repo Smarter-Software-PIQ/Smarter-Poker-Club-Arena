@@ -71,7 +71,10 @@ SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_
               "20270101163046_an_owner_whose_club_is_still_empty_is_told_once.sql",
               # 20270101213734 adds three bell titles to the operational alert list. A
               # message has another type, so delivery here is unchanged.
-              "20270101213734_a_restart_is_named_for_what_happened.sql"]
+              "20270101213734_a_restart_is_named_for_what_happened.sql",
+              # 20270101231015 corrects the stored address of a club, in the fallback and in the
+              # trigger that runs before every notice. A message carries its own address, unchanged.
+              "20270101231015_a_stored_club_address_opens_the_club.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -474,8 +477,18 @@ try:
                 text = (MIG / source).read_text()
                 begin = text.index(f"CREATE OR REPLACE FUNCTION smarter_private.{name}(")
                 q(text[begin:text.index("$function$;", begin) + len("$function$;")])
+        if successor.startswith("20270101231015_"):
+            q((FIX / "club-address.sql").read_text())
+            installed = (ROOT / "tests/unit/fixtures/notification-address-installed-20270101.sql").read_text()
+            q(installed[installed.index("CREATE OR REPLACE FUNCTION public.fn_ca_promo_only_heater_scan("):])
         q((MIG / successor).read_text())
     writer_coverage()
+    rakeback = q(f"INSERT INTO notifications(user_id,type,title,message,link,data) VALUES ('{B}','rakeback_received','Weekly Rakeback Received','x',"
+                 f"'/club/{SOLO}',jsonb_build_object('club_id','{SOLO}')) RETURNING id;")
+    check("a notice stored with a club's old address opens the club from the bell and from the phone",
+          q(f"SELECT n.link||' '||o.url FROM notifications n JOIN push_outbox o ON o.related_entity_id=n.id WHERE n.id='{rakeback}';")
+          == " ".join([f"/hub/club-arena/clubs/{SOLO}"] * 2))
+    q(f"DELETE FROM push_outbox WHERE related_entity_id='{rakeback}'; DELETE FROM notifications WHERE id='{rakeback}';")
     check("a first deposit alert reaches the real mirror once with a private preview and a personal thread",
           q(f"""BEGIN;
             INSERT INTO clubs(id,owner_id) VALUES('{SOLO}','{B}');

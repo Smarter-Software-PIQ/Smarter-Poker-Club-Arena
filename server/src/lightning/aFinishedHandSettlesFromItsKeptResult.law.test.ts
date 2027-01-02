@@ -9,8 +9,20 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const reportError = vi.hoisted(() => vi.fn());
+/** The stored hand a settled hand is read back from; null is a database with no such row. */
+const storedHand = vi.hoisted(() => ({ row: null as Record<string, unknown> | null }));
 vi.mock('../services/supabase/client.js', () => ({
-  supabase: { from: vi.fn(), rpc: vi.fn() },
+  supabase: {
+    from: vi.fn(() => {
+      const read = {
+        select: () => read,
+        eq: () => read,
+        maybeSingle: async () => ({ data: storedHand.row, error: null }),
+      };
+      return read;
+    }),
+    rpc: vi.fn(),
+  },
   maintenanceSupabase: {},
 }));
 vi.mock('../services/errorReporter.js', () => ({
@@ -24,6 +36,7 @@ const { KEEP_BEFORE_LEAVING_MS } = await import('./LightningHandHost.js');
 const { keptHandsDue, settleKeptHandRpcName, settleKeptLightningHands } =
   await import('./LightningKeptHandSettler.js');
 const { ClusterController } = await import('../cluster/ClusterController.js');
+const { setOpponentHudStoreForTest } = await import('../services/OpponentHudStore.js');
 
 afterEach(() => {
   vi.useRealTimers();
@@ -120,6 +133,40 @@ describe('the cluster pass settles the hands it names', () => {
     const refused = async () => ({ data: { ok: false, again: false, reason: 'x' }, error: null });
     await settleKeptLightningHands(pass([A]), refused, () => {});
     expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the lifetime profiles the hand it settled, once, and no hand it did not (alert 466539)', async () => {
+    const learned: Record<string, unknown>[] = [];
+    setOpponentHudStoreForTest({
+      onAcceptedHand: (row: unknown) => {
+        learned.push(row as Record<string, unknown>);
+        return 0;
+      },
+    } as never);
+    storedHand.row = { game_variant: 'plo4', tournament_id: null, players: [{ userId: 'u1' }] };
+    try {
+      const rpc = async (_fn: string, args: Record<string, unknown>) =>
+        args.p_hand_id === A
+          ? { data: { ok: true, hand_id: A }, error: null }
+          : { data: { ok: false, again: true, reason: 'platform_frozen' }, error: null };
+      await settleKeptLightningHands(pass([A, B]), rpc, () => {});
+      await flush();
+      expect(learned.map((row) => row.id)).toEqual([A]);
+      expect(learned[0]).toMatchObject(storedHand.row);
+    } finally {
+      storedHand.row = null;
+      setOpponentHudStoreForTest(null);
+    }
+  });
+
+  it('learns the stored row the settlement names, which is not always the hand id', async () => {
+    const learn = vi.fn();
+    const answer = async () => ({
+      data: { ok: true, hand_id: A, hand_history_id: B },
+      error: null,
+    });
+    expect(await settleKeptLightningHands(pass([A]), answer, () => {}, learn)).toEqual([A]);
+    expect(learn.mock.calls).toEqual([[B]]);
   });
 
   it('never asks twice at once, and an unreachable database never throws', async () => {

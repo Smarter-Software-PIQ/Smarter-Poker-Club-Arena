@@ -699,8 +699,8 @@ groups:
             Calls from the game server to the database ended with no answer
             (timed out, connection dropped, or the gateway answered instead of
             the database). Writes that retry themselves have so far recovered.
-            If this keeps up, tables can stop dealing. Read
-            poker_db_lost_replies_total by kind to see which.
+            If this keeps up, tables can stop dealing. Lost by kind:
+            {{ range query "sum by (kind) (increase(poker_db_lost_replies_total[1m])) > 0" }}{{ .Labels.kind }} {{ .Value | printf "%.0f" }}; {{ end }}
           runbook: 'docs/runbooks/database-replies-lost.md'
 
       # A table that waits on a late reply sends the request again after one

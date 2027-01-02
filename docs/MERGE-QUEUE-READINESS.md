@@ -69,7 +69,7 @@ The nine job-route checks were re-read on 2026-12-31, not re-run: `ci.yml` still
 
 ## 4. The Migration Merge Window On A Group Commit
 
-The rule (`scripts/ci/migration-merge-window.mjs`, `release-freeze-admission.mjs`): an engine migration or a release-control change merges only while the applier admits an install, about 10 to 27 minutes after each three-hourly engine cycle and 4:15 to 4:27 AM Chicago, or under a written outage override. On a pull request the status follows the clock and auto-merge lands the pull request the minute it turns green.
+The rule (`scripts/ci/migration-merge-window.mjs`, `release-freeze-admission.mjs`): an engine migration or a release-control change merges only while the applier admits an install, about 10 to 22 minutes after each three-hourly engine cycle and 4:15 to 4:27 AM Chicago, or under a written outage override. On a pull request the status follows the clock and auto-merge lands the pull request the minute it turns green.
 
 With a queue the pull request's own status only decides whether it may **enter** the queue. The status on the group commit decides when the **merge** happens, many minutes later. `scripts/ci/migration-merge-window-group.mjs` writes it, from `migration-merge-window-merge-group.yml` (a file of its own, `workflow_run` only, main's copy, default-branch checkout only, a `statuses: write` token and no secret; `migration-merge-window.yml` is not changed):
 

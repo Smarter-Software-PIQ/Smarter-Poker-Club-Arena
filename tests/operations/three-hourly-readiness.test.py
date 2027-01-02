@@ -1982,7 +1982,7 @@ class CopyFreshnessTests(unittest.TestCase):
         target, control = "a" * 40, "c" * 40
         trees = {(target,): {"1"}, (target, control): {"1", "2"}}
         helper = types.SimpleNamespace(
-            CERTIFIED=real.CERTIFIED, cutover_answer=real.cutover_answer, difference_note=real.difference_note,
+            named_set=real.named_set, cutover_answer=real.cutover_answer, difference_note=real.difference_note,
             inert_versions=lambda *_: frozenset(), window_versions=lambda *_: set(),
             tree_versions=lambda _root, *shas: trees[shas],
         )

@@ -113,6 +113,15 @@ import {
 } from './supabase/dataActorContext.js';
 
 export const HUD_DB_TIMEOUT_MS = 2_000;
+/**
+ * Seat loads sent at once (alert 466430, 2026-12-31). After an engine cutover every table asks for its seats in the
+ * same second, far more reads than the service database lane (SERVICE_DB_MAX_IN_FLIGHT) lets out. HUD_DB_TIMEOUT_MS
+ * ran while a read was still parked in that lane, so on December 31 at 07:05Z 153 reads were given up and asked for
+ * again although the gateway answered every read it was sent, the slowest in 615 ms. The rest now wait HERE, before
+ * their clock starts. Eight is the lane's own bound and about what the measured peak needs (32 reads a second at
+ * 265 ms each); it also keeps this store from filling the lane's park queue, which every other service read shares.
+ */
+export const HUD_SEAT_LOADS_IN_FLIGHT = 8;
 export const HUD_RETRY_MS = 15_000;
 /**
  * AUDIT-C item 4 (OPPONENT-HUD-FIX-1): a failed or timed-out load is retried on its own timer at these delays (from
@@ -495,6 +504,7 @@ type Entry =
       /** when the stored row was last read or written by this process */
       readAt: number;
     }
+  /** requestedAt: when the read was sent; Infinity while it still waits for a seat slot */
   | { state: 'loading'; requestedAt: number }
   | { state: 'failed'; retryAt: number };
 
@@ -1391,6 +1401,24 @@ export class OpponentHudStore {
     }
   }
 
+  /** Seat loads holding a slot, and the ones waiting for one, oldest first (HUD_SEAT_LOADS_IN_FLIGHT). */
+  private seatSlotsHeld = 0;
+  private readonly seatSlotWaiters: (() => void)[] = [];
+  /** The slot was counted for this waiter by releaseSeatSlot, so a new load can never take it in between. */
+  private waitForSeatSlot(): Promise<void> | null {
+    if (this.seatSlotsHeld < HUD_SEAT_LOADS_IN_FLIGHT) {
+      this.seatSlotsHeld += 1;
+      return null;
+    }
+    noteFire('opponent_hud_load_waited_seen');
+    return new Promise((resolve) => this.seatSlotWaiters.push(resolve));
+  }
+  private releaseSeatSlot(): void {
+    const next = this.seatSlotWaiters.shift();
+    if (next) next();
+    else this.seatSlotsHeld -= 1;
+  }
+
   private readonly inFlightLoads = new Map<string, Promise<void>>();
   private readonly backgroundLoadPromises = new WeakSet<Promise<void>>();
 
@@ -1437,11 +1465,45 @@ export class OpponentHudStore {
       this.backgroundLoadPromises.add(tracked);
     }
     for (const k of keys) this.inFlightLoads.set(k, tracked);
+    // A READ IS TIMED FROM WHEN IT IS SENT: a seat load past the bound waits here with no clock running. While it
+    // waits its players read as "loading, not yet sent", so another event for them joins it however long it waits.
+    // Retries and catch-ups run in the background lane and take no seat slot.
+    const seatLoad = !backgroundOnly && coveredFrom === undefined;
+    const slot = seatLoad ? this.waitForSeatSlot() : null;
+    if (slot) {
+      for (const u of mine)
+        this.cache.set(key(family, u), {
+          state: 'loading',
+          requestedAt: Number.POSITIVE_INFINITY,
+        });
+      await slot;
+    }
+    let slotHeld = seatLoad;
+    const freeSlot = (): void => {
+      if (!slotHeld) return;
+      slotHeld = false;
+      this.releaseSeatSlot();
+    };
+    if (slot && !this.armedState) {
+      // switched off while it waited: nothing is sent and nothing stays marked as loading
+      for (const k of keys) {
+        if (this.cache.get(k)?.state === 'loading') this.cache.delete(k);
+        if (this.inFlightLoads.get(k) === tracked) this.inFlightLoads.delete(k);
+      }
+      freeSlot();
+      finish();
+      return;
+    }
     const startedAt = this.deps.now();
     for (const u of mine)
-      this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
+      if (this.cache.get(key(family, u))?.state !== 'ready')
+        this.cache.set(key(family, u), { state: 'loading', requestedAt: startedAt });
     const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), HUD_DB_TIMEOUT_MS);
+    const t = setTimeout(() => {
+      ac.abort();
+      // a read that ignores its abort must not keep the slot from the next table
+      freeSlot();
+    }, HUD_DB_TIMEOUT_MS);
     (t as { unref?: () => void }).unref?.();
     try {
       const rows = await this.deps.read(mine, family, ac.signal);
@@ -1504,6 +1566,7 @@ export class OpponentHudStore {
       this.window.loadFailed += 1;
     } finally {
       clearTimeout(t);
+      freeSlot();
       for (const k of keys) if (this.inFlightLoads.get(k) === tracked) this.inFlightLoads.delete(k);
       finish();
     }

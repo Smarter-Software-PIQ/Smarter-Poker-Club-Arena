@@ -129,7 +129,7 @@ describe('Dec 29 Money Integrity Daily Summary root-cause hardening laws', () =>
 
   it('reliability_owner_money_summary deduplicates by canonical problem_key and ca_owner_money_incident_line translates all raw codes', () => {
     const summary = newestFunctionDef('smarter_private.reliability_owner_money_summary').body;
-    expect(summary).toContain('DISTINCT ON (x0.problem_key)');
+    expect(summary).toContain('PARTITION BY x0.problem_key');
     expect(summary).toContain("'fa:' ||");
     expect(summary).toContain("'di:' ||");
     expect(summary).toContain("to_regclass('public.messenger_send_requests')");

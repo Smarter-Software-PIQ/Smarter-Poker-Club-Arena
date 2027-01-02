@@ -64,7 +64,20 @@ import { bodyReader, functionsOf, unseenBodyHold } from './unseen-function-bodie
 
 export const MERGE_WINDOW_CONTEXT = 'Migration merge window';
 export const MERGE_WINDOW_OVERRIDE_LABEL = 'migration-outage-override';
-export const MERGE_IN_FLIGHT_MARGIN_MINUTES = 3;
+/**
+ * A MERGE LEAVES ROOM FOR ITS OWN INSTALL (2027-01-01). The window closes this
+ * many minutes before the applier starts to hold installs, because the merge
+ * still has to be given a machine, check out and send. #15748 merged at
+ * 1:24:44 PM, inside a 3-minute margin; its dispatch job got a machine at
+ * 1:32:04, two minutes after the hold began, so its migration waited until
+ * 4:10 PM and no build that held the file could be certified for the 4:00 PM
+ * cycle, the stuck-knockout fix (#15768) among them.
+ * Measured wait for that job's machine, 199 runs, 2026-12-31 18:51 to
+ * 2027-01-01 13:39 Chicago: median 18 s, p90 171, p95 274, p99 390, longest
+ * 437. Three minutes covers 181 of the 199, five 191, seven 198, eight all.
+ * The longest wait plus about 30 s of checkout is 467 s, inside 480.
+ */
+export const MERGE_IN_FLIGHT_MARGIN_MINUTES = 8;
 export const KEEPER_HORIZON_MINUTES = 25;
 export const KEEPER_MAX_MINUTES = 40;
 /** After the close, an unclean closing pass is retried this often, for at most the grace below. */
@@ -77,7 +90,7 @@ export const ONE_SWEEP_BUDGET_MINUTES = 20;
 const MIGRATION_PATH = /^supabase\/migrations\/[^/]+\.sql$/;
 const OVERRIDE_LINE = /^\s*Outage override:\s*(.+?)\s*$/im;
 const MINUTE = 60_000;
-export const DRAFT_HELD = 'Draft: mark it ready, then it merges 10-27 min after a cycle or 4:15-4:27 AM';
+export const DRAFT_HELD = 'Draft: mark it ready, then it merges 10-22 min after a cycle or 4:15-4:22 AM';
 /**
  * A WINDOW OPENS ONLY ACTIVE PULL REQUESTS (2026-11-27, release custody). Each
  * window wrote about 154 statuses at its open and 154 at its close, against
@@ -97,7 +110,7 @@ export const DRAFT_HELD = 'Draft: mark it ready, then it merges 10-27 min after 
  */
 export const ACTIVE_PR_DAYS = 7;
 export const ACTIVE_PR_MS = ACTIVE_PR_DAYS * 24 * 60 * MINUTE;
-export const INACTIVE_HELD = `Inactive ${ACTIVE_PR_DAYS}+ days: push or edit the PR, then it merges 10-27 min after a cycle or 4:15-4:27 AM`;
+export const INACTIVE_HELD = `Inactive ${ACTIVE_PR_DAYS}+ days: push or edit the PR, then it merges 10-22 min after a cycle or 4:15-4:22 AM`;
 
 /** True when updatedAt is within ACTIVE_PR_DAYS of nowMs, or cannot be read. */
 export function pullRequestActive(updatedAt, nowMs) {
@@ -271,7 +284,7 @@ export function mergeWindowVerdict({ nowMs, cadence, baseRef, files, labels, bod
   return {
     state: 'failure',
     description: cut(
-      `${held} 10-27 min after a cycle or 4:15-4:27 AM` +
+      `${held} 10-22 min after a cycle or 4:15-4:22 AM` +
         (next === null ? '' : `; next ${chicagoTime(next)}`) +
         `. Everything else publishes now`
     ),

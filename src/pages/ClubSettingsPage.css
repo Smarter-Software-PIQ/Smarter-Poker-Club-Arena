@@ -166,7 +166,6 @@
 @media (max-width: 480px) {
   .club-settings-page .form-row {
     flex-direction: column;
-    gap: 0;
   }
 }
 
