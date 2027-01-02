@@ -7,5 +7,5 @@ counted by `fn_ca_mint_velocity_watch`, and the duplicate-grant exemption in
 `fn_ca_quick_reconcile` (3f) and `fn_chip_integrity_report` accepts both
 counterparties. The exclusion is pinned to that exact declared shape, never a
 key prefix. Whatever counterparty the newest seeder declares must be one all
-three detectors accept. Midway's drift lock (`fn_ca_is_midway_scope`) stays
-exactly as it is.
+three detectors accept. The door of findings (`fn_ca_is_midway_scope`) has let every
+real club in since 20270102132720; the grant stays out by its shape, in any club.
