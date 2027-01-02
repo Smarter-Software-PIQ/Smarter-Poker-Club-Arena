@@ -381,7 +381,7 @@ BEGIN
   INSERT INTO smarter_private.club_horse_stage (stage, moved_by) VALUES ('every_club', 'probe') ON CONFLICT (singleton) DO NOTHING;
   INSERT INTO smarter_private.club_horse_settings (club_id, enabled, max_horses, max_chips, enabled_at)
     VALUES ('00000000-0000-4000-8000-00000000c1ab', true, 3, 500, now());
-  UPDATE smarter_private.club_horse_stage SET stage = 'certification', moved_by = 'probe';
+  UPDATE smarter_private.club_horse_stage SET stage = 'certification', moved_by = 'probe' WHERE singleton;
   IF (SELECT enabled OR stopped_reason IS DISTINCT FROM 'platform' FROM smarter_private.club_horse_settings
        WHERE club_id = '00000000-0000-4000-8000-00000000c1ab') THEN RAISE EXCEPTION 'the switch stopped nobody'; END IF;
   RAISE EXCEPTION 'probe-unwind';
