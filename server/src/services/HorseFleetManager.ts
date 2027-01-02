@@ -30,7 +30,13 @@ import {
   playingHumansAtCashTable,
   withinHumanDepartureDwellFor,
 } from './HorseUnionCashPlan.js';
-import { clubHorseArrivals, fleetSeatsIn, freeForAClub } from './ClubHorseArrivals.js';
+import {
+  CLUB_EVENT_BEAT_MS,
+  ClubHorseEvents,
+  clubHorseArrivals,
+  fleetSeatsIn,
+  freeForAClub,
+} from './ClubHorseArrivals.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * HORSE FLEET MANAGER — Server-Side Cash Table Seeding
@@ -949,6 +955,9 @@ export class HorseFleetManager {
 
   private isRunning = false;
   private seedInterval: ReturnType<typeof setInterval> | null = null;
+  /** A club outside a union asks for its events on a beat of its own (ClubHorseEvents). */
+  private clubEventsInterval: ReturnType<typeof setInterval> | null = null;
+  private readonly clubEvents = new ClubHorseEvents();
   /**
    * Every background seeding promise owned by this service. Clearing the
    * interval only prevents the next pass; it does not stop the pass that has
@@ -1413,6 +1422,13 @@ export class HorseFleetManager {
       }
       this.launchSeedCycle(generation, 'HorseFleet.Seed_cycle_error');
     }, 30000);
+    this.clubEventsInterval = setInterval(() => {
+      // An entry is a buy-in: none in a freeze, and none by an engine that is giving the floor up.
+      if (isMaintenanceFrozen() || !this.lifecycleIsCurrent(generation)) return;
+      void this.trackLifecycleJob(
+        runInBackgroundDbLane('HorseFleetManager', () => this.clubEvents.beat(Date.now()))
+      );
+    }, CLUB_EVENT_BEAT_MS);
 
     console.log('[HorseFleet] Running - seeding in background, checking every 30s');
   }
@@ -1451,6 +1467,8 @@ export class HorseFleetManager {
       clearInterval(this.seedInterval);
       this.seedInterval = null;
     }
+    if (this.clubEventsInterval) clearInterval(this.clubEventsInterval);
+    this.clubEventsInterval = null;
 
     const drain = (async () => {
       await this.drainLifecycleJobs();
@@ -6500,6 +6518,7 @@ export class HorseFleetManager {
             bookingLoad,
             (id) => onDuty(id, book?.states.get(id), dutyNowMs, dutyWeekday, dutyDay)
           );
+          this.clubEvents.remember(free, dutyNowMs);
           for (const came of await clubHorseArrivals(free))
             this.notifyCashTableWoken(came.table_id, came.cluster_id);
         }

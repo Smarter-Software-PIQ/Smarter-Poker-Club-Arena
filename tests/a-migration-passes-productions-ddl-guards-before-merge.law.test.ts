@@ -242,6 +242,7 @@ COMMIT;`;
       );
       expect(q).not.toMatch(/SELECT DISTINCT[^\n]*runs\.run/);
       expect(q).toContain("n.nspname IN ('public', 'smarter_private')");
+      expect(q).toContain("q.prosrc ~ '[0-9a-f]{32}'");
     }
     expect(PINS_SQL_PUBLIC_PATH).toContain('SET search_path = public');
     expect(GUARD_TABLES).toEqual([

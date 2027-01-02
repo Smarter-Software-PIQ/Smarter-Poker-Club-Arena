@@ -4489,7 +4489,7 @@ function LiveTablePage({
       setPineappleDeadline((prev) => (prev === authoritative ? prev : authoritative));
       return;
     }
-    setPineappleDeadline((prev) => prev ?? Date.now() + actionTimeSecondsRef.current * 1000);
+    setPineappleDeadline((prev) => prev ?? serverNow() + actionTimeSecondsRef.current * 1000);
   }, [heroPineappleCards, tableState.discardDeadline]);
 
   // Mirror the discard clock into the shared decision channel so the tab strip
@@ -8980,7 +8980,7 @@ function LiveTablePage({
     const tick = () => {
       if (!isVisibleRef.current) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const left = Math.max(0, Math.ceil((ritDeadlineRef.current - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((ritDeadlineRef.current - serverNow()) / 1000));
       setRitTimer(left);
     };
     tick();
@@ -9536,7 +9536,8 @@ function LiveTablePage({
    *  the deadline is derived once per activation rather than per tick. */
   const timeBankDeadlineRef = useRef<number | null>(null);
   if (timeBankActive && timeBankDeadlineRef.current === null) {
-    timeBankDeadlineRef.current = Date.now() + Math.max(0, timeBankTimeRemaining) * 1000;
+    // The tab strip reads every deadline with serverNow(), so this one is built from it too.
+    timeBankDeadlineRef.current = serverNow() + Math.max(0, timeBankTimeRemaining) * 1000;
   } else if (!timeBankActive && timeBankDeadlineRef.current !== null) {
     timeBankDeadlineRef.current = null;
   }
@@ -9562,7 +9563,7 @@ function LiveTablePage({
       sitOutSince,
       isTournament: tableState.isTournament,
     });
-    return remaining === null ? undefined : Date.now() + remaining;
+    return remaining === null ? undefined : serverNow() + remaining;
     /* NO `sitOutTick` DEPENDENCY. The value is `sitOutSince + SITOUT_MAX_MS` —
        an absolute deadline, algebraically constant for a given sit-out — so a
        per-second recompute would produce the identical number. The tick drives
@@ -10256,6 +10257,15 @@ function LiveTablePage({
 
   // FIX 96: Run It Twice handlers — Bible V8 §4.20 + Dan's rules
   // 2-phase flow: Chooser picks runs (1/2/3), others accept/decline
+  /* AN ENDED OFFER CANNOT BE ANSWERED AGAIN (2027-01-02). The engine said the
+     offer was over and the page asked the player to accept again, twice, with
+     the panel still up. The answer was heard; there was nothing left to answer. */
+  const closeEndedRitOffer = () => {
+    ritDeadlineRef.current = 0;
+    setShowRIT(false);
+    toast?.info('The Run It Offer Has Already Ended.');
+  };
+
   const handleRITChooserDecide = async (runs: 1 | 2 | 3) => {
     // POKERBROS PARITY 2026-08-26: choosing 2/3 keeps the panel OPEN in the
     // waiting state (checks tick as responders agree; rit_all_accepted or
@@ -10275,7 +10285,8 @@ function LiveTablePage({
            stayed there: the chooser believed they had chosen while the engine
            had recorded nothing. Give the choice back and say why. */
         if (runs !== 1) setRitChooserHasDecided(false);
-        toast?.error('Your Run It Choice Was Not Received. Choose Again.');
+        if (result.offerOver) closeEndedRitOffer();
+        else toast?.error('Your Run It Choice Was Not Received. Choose Again.');
       }
     }
   };
@@ -10293,7 +10304,8 @@ function LiveTablePage({
         // answered. It did not accept; take the check back and say so.
         setRitHeroAccepted(false);
         if (userId) setRitAcceptedIds((prev) => prev.filter((id) => id !== userId));
-        toast?.error('Your Answer Was Not Received. Accept Again.');
+        if (result.offerOver) closeEndedRitOffer();
+        else toast?.error('Your Answer Was Not Received. Accept Again.');
       }
     }
   };
@@ -16706,7 +16718,7 @@ function LiveTablePage({
         const allPlayerIds = (handState.allPlayerIds as string[]) || [];
         const maxRuns = (handState.maxRuns as number) || 2;
         const timeoutSeconds = Number(handState.timeoutSeconds) || 10;
-        const deadlineTs = Number(handState.deadline_ts) || Date.now() + timeoutSeconds * 1000;
+        const deadlineTs = Number(handState.deadline_ts) || serverNow() + timeoutSeconds * 1000;
 
         // The waiting strip rides the felt for EVERYONE — spectators and
         // folded players watch the question hang exactly like the reference,
@@ -16737,7 +16749,7 @@ function LiveTablePage({
         setRitOpponent(
           tableStateRef.current?.players?.find((pp) => pp?.id === chooserId)?.name || 'Player'
         );
-        setRitTimer(Math.max(0, Math.ceil((deadlineTs - Date.now()) / 1000)));
+        setRitTimer(Math.max(0, Math.ceil((deadlineTs - serverNow()) / 1000)));
         setDecisionDeadline({ kind: 'rit', at: deadlineTs });
         // The decision clock is already running: show its controls immediately.
         if (ritPanelOpenTimerRef.current) clearTimeout(ritPanelOpenTimerRef.current);
@@ -32898,7 +32910,10 @@ function LiveTablePage({
       const purchase = await tournamentService.processAddOn(
         tableState.tournamentId,
         userId,
-        expectedTotal
+        expectedTotal,
+        addOnPeriod.active
+          ? { chips: addOnPeriod.addOnChips, endsAtMs: addOnPeriod.endsAtMs }
+          : undefined
       );
       if (!isCurrentPurchase()) return false;
       if (purchase?.success !== true) return false;
@@ -33137,7 +33152,7 @@ function LiveTablePage({
       automaticAddOn &&
       !autoAddOnAttempted &&
       addOnAffordable &&
-      (addOnPeriod.endsAtMs ?? 0) > Date.now()
+      (addOnPeriod.endsAtMs ?? 0) > serverNow()
     ) {
       autoAddOnAttemptRef.current = tournamentPurchaseContext;
       void confirmTournamentAddOn(addOnPrice).catch((error) => {

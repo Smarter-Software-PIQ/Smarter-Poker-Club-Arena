@@ -71,7 +71,12 @@ import {
   type HorseWinnerReadState,
 } from './HorseWinnerRead.js';
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
-import { decisionHudCounts } from './opponentHud/OpponentHud.js';
+import {
+  decisionHudCounts,
+  decisionHudFamily,
+  decisionHudOpponent,
+} from './opponentHud/OpponentHud.js';
+import type { HudCount } from './opponentHud/OpponentHudProfile.js';
 import {
   sharedFoldTo3BetRead,
   sharedOmahaManiacReRaiseWidth,
@@ -114,6 +119,30 @@ import {
   shownRiverCallSamples,
   finalRiverCallers,
 } from './HorseRiverCallEvidence.js';
+import {
+  nlhFormatSharedBandDeltaOf,
+  nlhFormatSharedExploitCountersOf,
+  nlhFormatSharedFoldTo3BetOf,
+  nlhFormatSharedRiverFoldOf,
+} from './opponentKnowledge/decisionOpponentKnowledge.js';
+
+export interface DecisionHudSmallBetSnapshot {
+  readonly family: string | null;
+  readonly lc?: Readonly<Record<string, HudCount>> | undefined;
+  readonly eff?: Readonly<Record<string, HudCount>> | undefined;
+}
+
+export function readDecisionHudSmallBetSnapshot(opponentId: string): DecisionHudSmallBetSnapshot {
+  const hudFam = decisionHudFamily();
+  if (!hudFam) return { family: null };
+  const hudOpp = decisionHudOpponent(opponentId, hudFam);
+  const hudEff = decisionHudCounts(opponentId, hudFam);
+  return {
+    family: hudFam,
+    lc: hudOpp?.lc,
+    eff: hudEff ?? hudOpp?.eff,
+  };
+}
 /**
  * ===============================================================================
  * HORSE MIND - Real-Time Opponent Intelligence (V3 - 2026-07-23)
@@ -508,6 +537,9 @@ export interface DecisionReadOptions {
    *  the own row bandFor reads holds under 8 hands, the raise rate and VPIP of the band read come from the platform's
    *  shared row of this game and format through the shared opponent read. Absent = unchanged. */
   thinViewBandReadsPlatformRecord?: boolean;
+  /** NLH-B5 format-isolated Hand-1 NLH shared memory (`nlh_cash` vs `nlh_tournament`, `K = 12` shrinkage) under
+   *  `isW4cOptionActive` when `{ opponentRecord }` or `opponentHud` is installed. Absent = unchanged. */
+  nlhSharedFormatMemory?: boolean;
   postflopFoldRate?: boolean;
   /** omahaManiacReRaiseWidthMeasured (2026-11-15): a maniac's re-raise is
    *  read at his own measured re-raise rate once it rests on
@@ -3382,8 +3414,20 @@ export class HorseMind {
           )
         : undefined;
     if (hudCounters) noteFire('opponent_hud_exploit_counters');
-    const durableOrLifetime = hudCounters ?? durable;
     const oneRecord = this.decisionReadOptions.opponentRecordIsOnePerPlayer === true;
+    const nlhSharedCounters =
+      !hudCounters &&
+      !oneRecord &&
+      this.decisionReadOptions.nlhSharedFormatMemory === true &&
+      family === 'holdem' &&
+      variant === 'nlh'
+        ? nlhFormatSharedExploitCountersOf(
+            userId,
+            this.decisionMode,
+            durable ?? this.exploitCounters.get(`${scope}|${userId}`)
+          )
+        : undefined;
+    const durableOrLifetime = hudCounters ?? nlhSharedCounters ?? durable;
     const siblings =
       durable && variant && !oneRecord
         ? opponentMemoryDonors(this.decisionMode, size).map(([mode, donorSize]) =>
@@ -6106,6 +6150,12 @@ export class HorseMind {
         lo += sharedBand.deltaLo;
         this.notePreflopSharedReadActed();
       }
+    } else if (
+      this.decisionReadOptions.nlhSharedFormatMemory === true &&
+      !omahaEnv &&
+      this.decisionScope?.startsWith('holdem:')
+    ) {
+      lo += nlhFormatSharedBandDeltaOf(userId, this.decisionMode, line);
     }
 
     // 2026-10-16 OPPONENT EXPLOIT: a credibly non-horse opener's range is
@@ -7094,7 +7144,19 @@ export class HorseMind {
 
   static riverFoldRate(id: string): number | null {
     const s = this.readStats(id);
-    if (!s || s.riverBetOpps < 8) return null;
+    if (!s || s.riverBetOpps < 8) {
+      if (
+        this.decisionReadOptions.nlhSharedFormatMemory === true &&
+        this.decisionScope?.startsWith('holdem:')
+      ) {
+        return nlhFormatSharedRiverFoldOf(
+          id,
+          this.decisionMode,
+          s ? [s.riverBetOpps, s.riverBetFolds] : null
+        );
+      }
+      return null;
+    }
     return this.shrunkResponseRate('riverFold', s.riverBetFolds, s.riverBetOpps);
   }
 
@@ -8288,6 +8350,12 @@ export class HorseMind {
         this.noteSoftTendencyPriorActed();
         return rate;
       }
+    }
+    if (
+      this.decisionReadOptions.nlhSharedFormatMemory === true &&
+      this.decisionScope?.startsWith('holdem:')
+    ) {
+      return nlhFormatSharedFoldTo3BetOf(id, this.decisionMode, s ? [s.f3bOpps, s.f3bFolds] : null);
     }
     return null;
   }

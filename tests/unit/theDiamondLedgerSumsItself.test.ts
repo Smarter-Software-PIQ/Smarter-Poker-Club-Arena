@@ -118,7 +118,7 @@ describe('the ledger rows name the other player', () => {
   it('the page reads only the names on its own rows, never the whole friend list', () => {
     expect(page).toContain("describeRow(row, 'Sent To')");
     expect(page).toContain("describeRow(row, 'Received From')");
-    expect(page).toContain('readFriends(ids)');
+    expect(page).toContain('readWalletFriends(user.id, ids)');
     expect(page).not.toContain("activeTab === 'receive') && friends === null");
   });
 });

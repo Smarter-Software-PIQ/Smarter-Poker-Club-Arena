@@ -27,9 +27,15 @@
  * multi-board pots are out of scope: half a pot or one board of three is a
  * different question.
  */
-import type { ActionRecord, Card, SeatPlayer } from '../types.js';
+import type { ActionRecord, Card, HorseDecision, SeatPlayer } from '../types.js';
 import { tokenCallIsATokenOfPotAndStack } from './HorseTokenCallPrice.js';
-import { omahaDrawQuality, omahaRiverBeatProbability, scoreOmahaHiPartial } from './HorseEval.js';
+import { actsAfterOnLaterStreets } from './HorseSeatRoles.js';
+import {
+  omahaDrawQuality,
+  omahaNutStatus,
+  omahaRiverBeatProbability,
+  scoreOmahaHiPartial,
+} from './HorseEval.js';
 import {
   omahaStrategyGameInScope,
   omahaStrategyConstant,
@@ -536,6 +542,178 @@ export function ploPairedBoardRiverMustCheck(i: PairedBoardRiverCheckInput): boo
     }
   }
   return lastAggressor === i.hero.user_id && calledAfter;
+}
+
+export const PAIRED_RIVER_IP_THIN_VALUE_MIN_EQ = 0.74;
+export const PAIRED_RIVER_IP_THIN_VALUE_MIN_FRAC = 0.46;
+export const PAIRED_RIVER_IP_THIN_VALUE_MAX_FRAC = 0.54;
+export const PAIRED_RIVER_IP_KEEP_MAX_FRAC = 0.58;
+
+const PAIRED_RANK_NUM: Readonly<Record<string, number>> = Object.freeze({
+  '2': 2,
+  '3': 3,
+  '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
+  '9': 9,
+  T: 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+  A: 14,
+});
+
+/**
+ * Fix 3 (#64168189 `e=0.825` Trips w/ Ace kicker IP, #64170296 `e=0.782` Nut Flush on low-paired
+ * `pairRank <= 8` board IP): when Hero acts LAST (`inPosition === true`) on a single-paired river
+ * after every live opponent with chips has ALREADY checked the river (closing action if checked),
+ * rescues strong value hands (`equity >= 0.74`) that hold either:
+ *  (a) Trips matching the single board pair with an Ace or King kicker from Hero's hole cards, OR
+ *  (b) Nut Flush (`higherFlushRanks === 0`) on a low-paired (`pairRank <= 8`) river,
+ * capping their river value sizing to a disciplined `0.46 - 0.54` pot thin-value bet instead of
+ * `all_in` / `100%` pot or wiping to `0` (`check`). Pure, deterministic, zero PRNG draws.
+ */
+export function ploPairedBoardIpMonsterThinValueBet(i: {
+  readonly decision: HorseDecision;
+  readonly gameVariant: string | undefined;
+  readonly hiLo: boolean;
+  readonly multiBoard: boolean;
+  readonly board: Card[];
+  readonly hero: SeatPlayer;
+  readonly players: readonly SeatPlayer[];
+  readonly dealerSeat?: number;
+  readonly pot: number;
+  readonly bigBlind: number;
+  readonly toCall?: number | null;
+  readonly minRaiseTo?: number | null;
+  readonly maxRaiseTo?: number | null;
+  readonly legalActions?: readonly string[];
+  readonly actionHistory?: readonly ActionRecord[];
+  readonly memoEquity?: number | null;
+}): HorseDecision | null {
+  const variant = String(i.gameVariant ?? '').toLowerCase();
+  if (!PLO_PAIRED_BOARD_VARIANTS.has(variant)) return null;
+  if (i.hiLo || i.multiBoard) return null;
+  if (!Array.isArray(i.board) || i.board.length !== 5) return null;
+  if (typeof i.toCall === 'number' && Number.isFinite(i.toCall) && i.toCall > 0.005) return null;
+  const hole = i.hero.cards;
+  if (!Array.isArray(hole) || hole.length < 4) return null;
+  if (Array.isArray(i.legalActions) && !i.legalActions.includes('bet')) return null;
+
+  // Single-paired board only (unique ranks === 4; double-paired / trips-on-board always check sub-boats)
+  const boardRankCounts = new Map<string, number>();
+  for (const c of i.board) boardRankCounts.set(c.rank, (boardRankCounts.get(c.rank) ?? 0) + 1);
+  if (boardRankCounts.size !== 4) return null;
+  let pairedRank: string | null = null;
+  for (const [r, cnt] of boardRankCounts) {
+    if (cnt === 2) pairedRank = r;
+    else if (cnt > 2) return null;
+  }
+  if (pairedRank === null) return null;
+
+  // Hero must act LAST (`inPosition === true`) and every live non-all-in opponent must have checked this river
+  if (typeof i.dealerSeat !== 'number' || !Number.isFinite(i.dealerSeat)) return null;
+  const liveOpps = (i.players ?? []).filter(
+    (p) => p && p.seat !== i.hero.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+  );
+  if (liveOpps.length === 0) return null;
+  const seatView = {
+    dealerSeat: i.dealerSeat,
+    players: [i.hero, ...liveOpps],
+  };
+  const riverCheckedSeats = new Set<number>();
+  const riverCheckedUserIds = new Set<string>();
+  for (const a of i.actionHistory ?? []) {
+    if (String(a.stage) !== 'river') continue;
+    if (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') return null;
+    if (a.action === 'check') {
+      if (typeof a.seat === 'number') riverCheckedSeats.add(a.seat);
+      if (typeof a.userId === 'string') riverCheckedUserIds.add(a.userId);
+    }
+  }
+  let anyActiveChecker = false;
+  for (const opp of liveOpps) {
+    const active = !opp.is_all_in && (opp.stack ?? 0) > 0.005;
+    if (!active) continue;
+    if (!actsAfterOnLaterStreets(seatView, i.hero.seat, opp.seat)) return null;
+    if (!riverCheckedSeats.has(opp.seat) && !riverCheckedUserIds.has(opp.user_id)) return null;
+    anyActiveChecker = true;
+  }
+  if (!anyActiveChecker) return null;
+
+  const ns = omahaNutStatus(hole, i.board);
+  const cat = ns.category;
+  if (cat !== 4 && cat !== 6) return null;
+
+  const pairRankVal = PAIRED_RANK_NUM[pairedRank] ?? 99;
+  if (cat === 4) {
+    // Trips matching the board pair with an Ace or King kicker from Hero's hole cards (#64168189)
+    if (!hole.some((c) => c.rank === pairedRank)) return null;
+    let bestHoleKicker = 0;
+    for (const c of hole) {
+      if (c.rank === pairedRank) continue;
+      const rv = PAIRED_RANK_NUM[c.rank] ?? 0;
+      if (rv > bestHoleKicker) bestHoleKicker = rv;
+    }
+    if (bestHoleKicker < 13) return null;
+  } else {
+    // Nut Flush (`cat === 6`, `higherFlushRanks === 0`) on a low-paired (`pairRank <= 8`) river (#64170296)
+    if (ns.higherFlushRanks !== 0 || pairRankVal > 8) return null;
+  }
+
+  const eq =
+    typeof i.memoEquity === 'number' && Number.isFinite(i.memoEquity)
+      ? i.memoEquity
+      : deterministicPairedBoardHeroEquity(hole, i.board);
+  if (!(eq >= PAIRED_RIVER_IP_THIN_VALUE_MIN_EQ - 1e-9)) return null;
+
+  const pot = Number.isFinite(i.pot) ? Math.max(0, i.pot) : 0;
+  const stack = Number.isFinite(i.hero.stack) ? Math.max(0, i.hero.stack) : 0;
+  if (!(pot > 0.005) || !(stack > 0.005)) return null;
+  const bb = Number.isFinite(i.bigBlind) && i.bigBlind > 0 ? i.bigBlind : 1;
+  const minR =
+    typeof i.minRaiseTo === 'number' && Number.isFinite(i.minRaiseTo) && i.minRaiseTo > 0
+      ? i.minRaiseTo
+      : bb;
+  const maxR =
+    typeof i.maxRaiseTo === 'number' && Number.isFinite(i.maxRaiseTo) && i.maxRaiseTo > 0
+      ? Math.min(i.maxRaiseTo, stack)
+      : Math.min(pot, stack);
+  if (!(maxR >= minR - 1e-6)) return null;
+
+  // Keep incoming bet directly if already disciplined thin-value sized (<= 0.58 * pot)
+  if (
+    i.decision.action === 'bet' &&
+    typeof i.decision.amount === 'number' &&
+    Number.isFinite(i.decision.amount) &&
+    i.decision.amount >= Math.max(minR, pot * PAIRED_RIVER_IP_THIN_VALUE_MIN_FRAC) - 1e-6 &&
+    i.decision.amount <= Math.min(maxR, pot * PAIRED_RIVER_IP_KEEP_MAX_FRAC) + 1e-6
+  ) {
+    return i.decision;
+  }
+
+  // Deterministic card-hashed thin-value size in [0.46, 0.54] * pot (zero PRNG draws)
+  let h = 2166136261 >>> 0;
+  for (const c of [...hole, ...i.board]) {
+    const k = `${c.rank}${c.suit}`;
+    for (let idx = 0; idx < k.length; idx++) {
+      h ^= k.charCodeAt(idx);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+  }
+  const unit = (h % 1000) / 1000;
+  const frac =
+    PAIRED_RIVER_IP_THIN_VALUE_MIN_FRAC +
+    unit * (PAIRED_RIVER_IP_THIN_VALUE_MAX_FRAC - PAIRED_RIVER_IP_THIN_VALUE_MIN_FRAC);
+  const step = bb >= 1 ? 1 : 0.01;
+  const raw = pot * frac;
+  const snapped = Math.round(raw / step) * step;
+  const amt = Math.round(Math.max(minR, Math.min(maxR, snapped)) * 100) / 100;
+  if (!(amt > 0) || amt >= stack - 0.005) return null;
+  const out: HorseDecision = { ...i.decision, action: 'bet', amount: amt };
+  return out;
 }
 
 const PLO6_DECK_RANKS: ReadonlyArray<Card['rank']> = [

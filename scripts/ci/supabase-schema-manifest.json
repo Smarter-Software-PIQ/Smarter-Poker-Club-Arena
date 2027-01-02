@@ -4651,7 +4651,6 @@
     "fn_leaderboard_program_commitment",
     "fn_leaderboard_reward_contexts",
     "fn_leaderboard_snapshot_gaps",
-    "fn_leaderboard_tournament_hands",
     "fn_leaderboard_tournament_hands_from",
     "fn_league_pooled",
     "fn_leave_club_atomic",

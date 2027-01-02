@@ -9,9 +9,11 @@
 const WORLD_HUB_WEB_ORIGIN = 'https://smarter.poker';
 const HOST_HOME_GAME_START_URL = `${WORLD_HUB_WEB_ORIGIN}/start/home-game`;
 const MAX_BOUNTY_REF_LENGTH = 64;
-const PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE = /^(?:player|guest|anonymous|user)$/i;
+const PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE =
+  /^(?:player|guest|anonymous|user|null|undefined|none)$/i;
+const VALID_BOUNTY_REF_TOKEN_RE = /^[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)*$/;
 
-export const VALID_RETURN_CLOCK_CODE_RE = /^[A-Z0-9_-]{3,16}$/i;
+export const VALID_RETURN_CLOCK_CODE_RE = /^[A-Z0-9-]{4,24}$/i;
 export const LIVE_WAITLIST_WARMUP_STORAGE_KEY = 'ca:live_waitlist_warmup:v1';
 export const PLAYER_TO_HOST_CLOCK_BOUNTY_SOURCE = 'club_arena_bounty';
 
@@ -58,9 +60,10 @@ function defaultSessionStorage(): Storage | null {
 }
 
 /**
- * Strictly validates `?return_clock=<CODE>` against `/^[A-Z0-9_-]{3,16}$/i`
+ * Strictly validates `?return_clock=<CODE>` against `/^[A-Z0-9-]{4,24}$/i`
  * so `javascript:`, `https:`, `//`, path traversal, and XSS payloads can never
- * be injected into `https://smarter.poker/table-scan/<CODE>`.
+ * be injected into `https://smarter.poker/table-scan/<CODE>`, and Club Arena
+ * stays in 1:1 parity with World Hub `/table-scan/[code]` and `/tv/[code]`.
  */
 export function sanitizeReturnClockCode(rawCode: string | null | undefined): string | null {
   if (typeof rawCode !== 'string') return null;
@@ -92,18 +95,22 @@ export function parseLiveWaitlistWarmupParams(
   };
 }
 
+export function hasHostRescueQueryContext(searchParams: URLSearchParams): boolean {
+  return (
+    parseBooleanFlag(searchParams.get('rescue')) ||
+    parseBooleanFlag(searchParams.get('rainout')) ||
+    parseBooleanFlag(searchParams.get('auto')) ||
+    Boolean(searchParams.get('table')?.trim())
+  );
+}
+
 export function stripLiveWaitlistWarmupParams(searchParams: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(searchParams);
   next.delete('return_clock');
-  const hasHostRescueContext =
-    parseBooleanFlag(next.get('rescue')) ||
-    parseBooleanFlag(next.get('rainout')) ||
-    parseBooleanFlag(next.get('auto')) ||
-    Boolean(next.get('table')?.trim()) ||
-    Boolean(next.get('title')?.trim()) ||
-    Boolean(next.get('org')?.trim());
-  if (!hasHostRescueContext) {
+  if (!hasHostRescueQueryContext(next)) {
     next.delete('warmup');
+    next.delete('title');
+    next.delete('org');
   }
   return next;
 }
@@ -198,11 +205,28 @@ export function clearLiveWaitlistWarmupSession(
   }
 }
 
+function foldPlayerBountyDiacritics(input: string): string {
+  return input
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/ß/g, 'ss')
+    .replace(/[øØ]/g, (ch) => (ch === 'Ø' ? 'O' : 'o'))
+    .replace(/[łŁ]/g, (ch) => (ch === 'Ł' ? 'L' : 'l'))
+    .replace(/[đĐ]/g, (ch) => (ch === 'Đ' ? 'D' : 'd'))
+    .replace(/æ/g, 'ae')
+    .replace(/Æ/g, 'AE')
+    .replace(/œ/g, 'oe')
+    .replace(/Œ/g, 'OE');
+}
+
 export function isPlaceholderPlayerBountyHandle(
   rawValue: string | number | null | undefined
 ): boolean {
   if (rawValue == null) return false;
-  const normalized = String(rawValue).trim().replace(/\s+/g, ' ');
+  const normalized = foldPlayerBountyDiacritics(String(rawValue))
+    .replace(/[@'\u2018\u2019#()]+/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
   return PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE.test(normalized);
 }
 
@@ -212,7 +236,7 @@ export function sanitizePlayerBountyRef(
   if (rawUserIdOrHandle == null) return null;
   if (typeof rawUserIdOrHandle === 'number' && !Number.isFinite(rawUserIdOrHandle)) return null;
   const trimmed = String(rawUserIdOrHandle).trim();
-  if (!trimmed || trimmed.length > MAX_BOUNTY_REF_LENGTH) return null;
+  if (!trimmed || trimmed.length > MAX_BOUNTY_REF_LENGTH * 2) return null;
   if (
     hasControlChars(trimmed) ||
     /[<>`"\\/]/.test(trimmed) ||
@@ -221,8 +245,17 @@ export function sanitizePlayerBountyRef(
   ) {
     return null;
   }
-  const normalized = trimmed.replace(/\s+/g, ' ').trim();
-  if (!normalized || PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE.test(normalized)) {
+  const normalized = foldPlayerBountyDiacritics(trimmed)
+    .replace(/[@'\u2018\u2019#()]+/g, '')
+    .replace(/[^A-Za-z0-9_.\s-]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    normalized.length < 2 ||
+    normalized.length > MAX_BOUNTY_REF_LENGTH ||
+    PLACEHOLDER_PLAYER_BOUNTY_HANDLE_RE.test(normalized) ||
+    !VALID_BOUNTY_REF_TOKEN_RE.test(normalized)
+  ) {
     return null;
   }
   return normalized;

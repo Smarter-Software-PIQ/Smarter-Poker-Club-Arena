@@ -134,7 +134,7 @@ vi.mock('@/lib/supabase', () => ({
         range: () => chain,
         maybeSingle: async () => ({ data: { player_number: 1042 }, error: null }),
         then: (resolve: any, reject: any) =>
-          (fx.friendsFail && (table === 'friendships' || table === 'profiles')
+          (fx.friendsFail && (table === 'friendships' || table === 'ca_listed_profiles')
             ? Promise.resolve({ data: null, error: { message: 'down' } })
             : Promise.resolve({
                 data:
@@ -142,7 +142,7 @@ vi.mock('@/lib/supabase', () => ({
                     ? fx.friends.length
                       ? [{ friend_id: '33333333-3333-4333-8333-333333333333' }]
                       : []
-                    : table === 'profiles'
+                    : table === 'ca_listed_profiles'
                       ? fx.friends
                       : [],
                 error: null,
@@ -1478,4 +1478,19 @@ describe('the friend list is read only when something is typed', () => {
     fireEvent.focus(screen.getByLabelText('Recipient', { selector: 'input' }));
     expect(screen.getByRole('option', { name: 'Player' })).toBeTruthy();
   });
+
+  it.each(['1.5', '1e3', '-5', '0'])(
+    'refuses %s as an amount and never asks to confirm',
+    async (typed) => {
+      await mount('Send');
+      await typeRecipient('pl');
+      fireEvent.click(screen.getByRole('option', { name: 'Player' }));
+      fireEvent.change(screen.getByPlaceholderText('1'), { target: { value: typed } });
+      fx.confirm.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Send Diamonds' }));
+      await flush();
+      expect(fx.confirm).not.toHaveBeenCalled();
+      expect(fx.transfer).not.toHaveBeenCalled();
+    }
+  );
 });

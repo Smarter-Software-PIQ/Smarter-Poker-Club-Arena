@@ -248,6 +248,9 @@ try {
   query(db, migrationText('20261114220925'));
   query(db, migrationText('20261114222043'));
   query(db, migrationText('20261115151713'));
+  // The sit-out takes its table before its seat, as production has since November 23. Without it this database held the
+  // body before that fix, and a sit-out still being saved deadlocked with the blind-off that follows it (2027-01-02).
+  query(db, "SELECT set_config('test.engine', 'true', false);\n" + migrationText('20261123024034'));
   query(
     db,
     'ALTER TABLE public.cash_player_session ADD COLUMN IF NOT EXISTS hr_big_win_required integer NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS hr_big_win_played integer NOT NULL DEFAULT 0;'

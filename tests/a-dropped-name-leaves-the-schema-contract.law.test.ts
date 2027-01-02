@@ -14,6 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { migrationCorpus } from './helpers/migrationCorpus';
 
 const ROOT = resolve(__dirname, '..');
 const CI = join(ROOT, 'scripts/ci');
@@ -99,5 +100,20 @@ describe('a dropped name leaves the schema contract', () => {
     ]);
     expect([...functions.keys()]).toEqual(['gone']);
     expect([...columns.keys()]).toEqual(['t.old']);
+  });
+
+  it('names no function that only exists in the private schema', () => {
+    // fn_leaderboard_tournament_hands lives in smarter_private and was listed beside its public
+    // neighbour on December 31, so the contract blessed a browser call production would refuse.
+    const isPublic = new Set<string>();
+    const isPrivate = new Set<string>();
+    for (const { sql } of migrationCorpus())
+      for (const [, schema, name] of sql.matchAll(
+        /\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:"?(\w+)"?\.)?"?(\w+)"?\s*\(/gi
+      ))
+        (schema?.toLowerCase() === 'smarter_private' ? isPrivate : isPublic).add(name);
+    const named: string[] = json(join(CI, 'supabase-schema-manifest.json')).functions;
+    expect(isPrivate.has('fn_leaderboard_tournament_hands')).toBe(true);
+    expect(named.filter((name) => isPrivate.has(name) && !isPublic.has(name))).toEqual([]);
   });
 });

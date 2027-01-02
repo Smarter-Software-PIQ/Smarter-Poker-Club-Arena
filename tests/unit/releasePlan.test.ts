@@ -334,6 +334,44 @@ describe('release-plan: the first-parent walk and the certified candidate', () =
     expect(plan.decision.blockers[0]).toMatch(/carries no server\/\*\* change/);
   });
 
+  // 2027-01-02, run 53275592386: a2db6293 was being certified, estimated 13.7 minutes before the
+  // selection. The report said 04:00 would keep the engine; 04:00 sealed a2db6293.
+  it('CERTIFYING: the owed commit is being tested and should be done in time, and nothing less', async () => {
+    const owed = chain([
+      [5, ['server/src/GameServer.ts']],
+      [4, ['docs/x.md']],
+      [1, ['server/src/Old.ts']],
+    ]);
+    const plan = await assembleReleasePlan(
+      base({
+        fetch: stubFetch({
+          commits: owed,
+          health: health(sha(1)),
+          certs: { [sha(5)]: 'pending', [sha(4)]: 'success' },
+        }),
+      })
+    );
+    const timing = { state: 'estimated', targetSha: sha(5), marginMinutes: 13.7, runUrl: 'run' };
+    const judged = (change: object, rest: object = {}) =>
+      decide({
+        ...plan,
+        ...rest,
+        backupReadiness: { state: 'matched', timing: { ...timing, ...change } },
+      });
+    expect(judged({}).verdict).toBe(VERDICTS.CERTIFYING);
+    expect(judged({}).exitCode).toBe(0);
+    expect(judged({}).candidate).toBeNull();
+    expect(judged({}).reasons.join('\n')).toMatch(/is certifying .* 13\.7 min before/);
+    expect(judged({ marginMinutes: -1 }).verdict).toBe(VERDICTS.NOT_READY);
+    expect(judged({ state: 'UNKNOWN' }).verdict).toBe(VERDICTS.NOT_READY);
+    // Backup is busy with something else, or with a commit that already failed.
+    expect(judged({ targetSha: sha(4) }).verdict).toBe(VERDICTS.NOT_READY);
+    expect(judged({}, { declared: [{ file: 'x.sql', valid: false, refusal: 'no' }] }).verdict).toBe(
+      VERDICTS.NOT_READY
+    );
+    expect(judged({}, { queue: { state: 'UNKNOWN', reason: 'x' } }).verdict).toBe(VERDICTS.UNKNOWN);
+  });
+
   it('NOT_READY: a queued window migration that the static rules refuse, even with a certified candidate', async () => {
     const dir = migrationsDir({ '20261107000001_sleeps.sql': BAD_WINDOW });
     const plan = await assembleReleasePlan(
@@ -445,7 +483,13 @@ describe('release-plan: UNKNOWN is its own outcome (CLAUDE.md 10.86)', () => {
 
 describe('release-plan: exit codes and static helpers', () => {
   it('three distinct exit codes, UNKNOWN never shares one with a green verdict', () => {
-    expect(EXIT_CODES).toEqual({ READY: 0, NOTHING_OWED: 0, NOT_READY: 1, UNKNOWN: 3 });
+    expect(EXIT_CODES).toEqual({
+      READY: 0,
+      NOTHING_OWED: 0,
+      CERTIFYING: 0,
+      NOT_READY: 1,
+      UNKNOWN: 3,
+    });
   });
 
   it('declaredWindowMigrations validates each declared file statically and honours SUPERSEDED BY', () => {

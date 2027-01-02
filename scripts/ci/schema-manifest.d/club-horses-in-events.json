@@ -1,0 +1,5 @@
+{
+  "_owner": "Migration 20270102073255: Horses in the Sit & Gos and tournaments of a club outside every union.",
+  "tables": [],
+  "functions": ["fn_club_horses_arrive_at_events", "fn_club_horses_set_events"]
+}

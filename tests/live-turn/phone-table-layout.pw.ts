@@ -33,7 +33,7 @@ import {
   desktopLayoutViolations,
   readDesktopTableLayout,
 } from '../e2e/support/desktopLiveTableLayout';
-import { misreadWagers } from '../e2e/support/wagerOwnership';
+import { buttonOverShownCards, misreadWagers } from '../e2e/support/wagerOwnership';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PLAYER, newBackend, signIn } from '../stale-client/mock-backend';
@@ -75,6 +75,15 @@ const HERO_SIX: Card[] = [
   { rank: '2', suit: 'h' },
   { rank: '9', suit: 's' },
   { rank: 'J', suit: 'd' },
+];
+/** What an opponent turns over when an all-in is called. */
+const SHOWN_HAND: Card[] = [
+  { rank: 'A', suit: 's' },
+  { rank: 'Q', suit: 'd' },
+  { rank: '9', suit: 'c' },
+  { rank: '7', suit: 'h' },
+  { rank: '6', suit: 's' },
+  { rank: '3', suit: 'c' },
 ];
 const villain = (n: number) => `0bb0ffee-0000-4000-8000-0000000000${String(60 + n)}`;
 const NAMES = [
@@ -523,9 +532,39 @@ class TableEngine {
     this.street(ring, this.s.seats, collected ? 'flop' : 'preflop');
   }
 
+  /** An all-in is called: these seats' hands are face up and the board runs out.
+   *  `bet` is what is still in front of them, before the pot takes it. */
+  runout(
+    seats: number[],
+    dealerSeat: number,
+    stage: 'preflop' | 'flop' | 'turn' | 'river',
+    bet = 0
+  ): void {
+    const count = this.s.game?.cards ?? 2;
+    this.state = {
+      ...this.state,
+      current_player: '',
+      pot: 2_000,
+      players: this.state.players.map((p) => ({
+        ...p,
+        is_folded: !seats.includes(p.seat),
+        cards: seats.includes(p.seat) ? SHOWN_HAND.slice(0, count) : [],
+      })),
+    } as typeof this.state;
+    this.street(
+      Object.fromEntries(seats.map((seat) => [seat, { bet, allIn: true }])),
+      dealerSeat,
+      stage
+    );
+  }
+
   /** A new hand: every chip off the felt, nothing kept from the last one. */
   freshHand(dealerSeat: number): void {
-    this.state = { ...this.state, hand_number: this.state.hand_number + 1 };
+    this.state = {
+      ...this.state,
+      hand_number: this.state.hand_number + 1,
+      players: this.state.players.map((p) => ({ ...p, cards: [], is_folded: false })),
+    };
     this.street({}, dealerSeat);
   }
 
@@ -3079,5 +3118,73 @@ test.describe('a bet reads as the player who made it, whatever the game', () => 
             engine.dispose();
           }
         });
+    });
+});
+
+/* The Rake, 2027-01-02, on a desktop: "player directly to my right was allin and
+ * while the runout was being played, the round white dealer button was covering
+ * his hole cards". Every seat holds the button once, and the hands on both sides
+ * of it turn over with the chips still down, then the board runs out. */
+test.describe('the dealer button never covers a shown hand', () => {
+  for (const [label, width, height, seats, cards, bounty] of [
+    // His own game: a nine-seat hold'em Free Buy, where a bounty tag takes more of the rail.
+    ["nine players, a hold'em bounty tournament on a desktop", 1440, 900, 9, 2, true],
+    ['nine players, PLO5 on a desktop', 1440, 900, 9, 5, false],
+    ['six players, PLO6 on a laptop', 1280, 800, 6, 6, false],
+    ['nine players, PLO5 on a phone', 390, 700, 9, 5, false],
+  ] as const)
+    test.describe(label, () => {
+      test.use({
+        viewport: { width, height },
+        isMobile: width < 600,
+        hasTouch: width < 600,
+        deviceScaleFactor: width < 600 ? SHOT_DPR : 1,
+      });
+      test('through a called all-in and its runout', async ({ page }) => {
+        test.setTimeout(240_000);
+        const engine = await openTable(page, {
+          name: label,
+          width,
+          height,
+          seats,
+          art: { hero: 'wolf', opponents: ['aztec', 'wolf'] },
+          ...(bounty ? { tournament: 'mtt' as const, bounties: true } : { game: { cards } }),
+        });
+        const clear = (what: string) =>
+          expect
+            .poll(async () => (await page.evaluate(buttonOverShownCards)).join('; '), {
+              message: `${label}: ${what}`,
+              timeout: 6_000,
+              intervals: [500],
+            })
+            .toBe('');
+        try {
+          for (let dealer = 1; dealer <= seats; dealer++) {
+            const showing = [((dealer + seats - 2) % seats) + 1, dealer, (dealer % seats) + 1];
+            engine.freshHand(dealer);
+            await expect(page.locator('.seat__bet-chips')).toHaveCount(0);
+            await page.waitForTimeout(900);
+            engine.street(
+              Object.fromEntries(showing.map((seat) => [seat, { bet: 1_000, allIn: true }])),
+              dealer
+            );
+            await expect(page.locator('.seat__allin-puck')).toHaveCount(3, { timeout: 15_000 });
+            await page.waitForTimeout(700);
+            engine.runout(showing, dealer, 'preflop', 1_000);
+            await expect(page.locator('.seat__cards--opponent.seat__cards--revealed')).toHaveCount(
+              showing.filter((seat) => seat !== 1).length
+            );
+            await page.waitForTimeout(900);
+            await clear(`seat ${dealer} deals, the hands turn over`);
+            for (const stage of ['flop', 'river'] as const) {
+              engine.runout(showing, dealer, stage);
+              await page.waitForTimeout(1_000);
+              await clear(`seat ${dealer} deals, the ${stage}`);
+            }
+          }
+        } finally {
+          engine.dispose();
+        }
+      });
     });
 });

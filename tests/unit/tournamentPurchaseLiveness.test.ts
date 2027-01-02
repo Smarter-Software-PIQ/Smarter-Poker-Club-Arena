@@ -26,6 +26,7 @@ vi.mock('../../src/core/MasterBus', () => ({
 }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError }));
 import { tournamentService } from '../../src/services/TournamentService';
+import { __resetServerClock, recordServerTime } from '../../src/utils/serverClock';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -579,5 +580,76 @@ describe('every refusal a player can meet is still worded the way the page reads
       'Insufficient club chips',
     ])
       spoken('rebuy', said);
+  });
+});
+
+describe('the add-on on the screen is bought with one request (3 Chip Turbo, 2027-01-01)', () => {
+  const offer = { chips: 1000, endsAtMs: Date.parse('2027-01-02T05:07:40.977Z') };
+
+  it('sends the purchase at once, never a read first', async () => {
+    const read = vi.spyOn(tournamentService, 'getTournament');
+    rpc.mockResolvedValue(receipt('addon'));
+    await tournamentService.processAddOn('one-request', 'player', 10, offer);
+    expect(read).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]).toEqual([
+      'process_tournament_rebuy',
+      expect.objectContaining({
+        p_tournament_id: 'one-request',
+        p_rebuy_type: 'addon',
+        p_cost: 10,
+        p_chips: 1000,
+        p_client_token: null,
+      }),
+    ]);
+  });
+
+  it('a page without the offer still reads the event', async () => {
+    const read = vi
+      .spyOn(tournamentService, 'getTournament')
+      .mockResolvedValue(tournament('addon', 'no-offer'));
+    vi.spyOn(tournamentService, 'getCurrentLevelState').mockReturnValue({ levelIndex: 3 } as never);
+    rpc.mockResolvedValue(receipt('addon'));
+    await tournamentService.processAddOn('no-offer', 'player', 10);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a price the database no longer charges is refused in words, and nothing stays pending', async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: { code: 'P0001', message: 'Price mismatch: client quoted 10, server computed 12' },
+    });
+    await expect(
+      tournamentService.processAddOn('price-moved', 'player', 10, offer)
+    ).rejects.toThrow('The Add-On Price Has Changed. No Chips Were Charged.');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('times the tap on the server clock, not the phone clock', async () => {
+    const closed = {
+      data: null,
+      error: {
+        code: '55000',
+        message: 'Add-On Period Is Closed Or The Prize Pool Is Already Finalized',
+      },
+    };
+    rpc.mockResolvedValue(closed);
+    // The phone runs 20 seconds behind; the server is already 10 seconds past the end.
+    vi.setSystemTime(offer.endsAtMs - 10_000);
+    recordServerTime(offer.endsAtMs + 10_000);
+    await expect(tournamentService.processAddOn('late-tap', 'player', 10, offer)).rejects.toThrow(
+      /Add-On Period Has Ended/
+    );
+    expect(reportError).not.toHaveBeenCalled();
+    __resetServerClock();
+    vi.setSystemTime(offer.endsAtMs - 1_000);
+    await expect(
+      tournamentService.processAddOn('in-time-tap', 'player', 10, offer)
+    ).rejects.toThrow(/Add-On Period Has Ended/);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      'TournamentService.Addon_RPC_outcome_unconfirmed',
+      expect.objectContaining({ code: 'ADDON_NOT_SERVED' })
+    );
   });
 });

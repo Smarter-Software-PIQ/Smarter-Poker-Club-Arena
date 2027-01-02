@@ -14,6 +14,11 @@ import { restingAvatarBox, tableRenderScale } from './avatarCrownBounds';
  * squeezed by the tournament panel. The bet keeps its place in front of its
  * player; the button is what gives way, once, to the nearest clear spot that
  * still reads as its own player's.
+ *
+ * NOR A SHOWN HAND (2027-01-02). It is drawn over every seat, and face-up cards
+ * were only something it would rather miss: a spot found before an all-in was
+ * called was kept when the cards turned over under it. Cards a player can read
+ * now rank with the bets.
  */
 
 /** Where the button stands once its glide between seats settles, in page px. */
@@ -204,6 +209,8 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
       };
     }).filter((box) => box.width > 0 && box.height > 0);
   const wagers = boxesOf('.seat__bet-chips');
+  // Hands that can be read: tabled ones, and the hero's own.
+  const shown = boxesOf('.seat__cards--revealed .seat__card,.seat__cards--hero .seat__card');
   const air = scale;
   // The hero uses a separate private card row and can be the dealer too.
   // Reserve actual artwork, plates and captions even on the phone fast path.
@@ -227,8 +234,8 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
         ),
       ]
     : wagersOnly
-      ? wagers.concat(boxesOf('.seat__info'))
-      : wagers;
+      ? wagers.concat(shown, boxesOf('.seat__info'))
+      : wagers.concat(shown);
   const chairs = Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper'));
   const same = (a: string, b: string | undefined) =>
     Math.abs(parseFloat(a) - parseFloat(b ?? '')) < 0.01;
@@ -255,6 +262,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
     ? required
     : [
         ...wagers,
+        ...shown,
         ...boxesOf(
           '.seat__info,.hud-box,.seat__action,.community-area,.community-cards__hand-name-text,.pot-display'
         ),
@@ -296,6 +304,7 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
         [...hard, ...soft],
         hard,
         required,
+        wagers,
       ],
       canvas,
       air,
@@ -305,9 +314,10 @@ export function clearDealerButton(scaler: HTMLElement, wagersOnly = false): void
   if (enlarged && spot === rest && !validRest) {
     // The shortest felts can have no bare spot left beside a top player's shove.
     // The button may then lean on a portrait or a caption, never on a bet, a
-    // plate, the board or the pot.
+    // shown hand, a plate, the board or the pot.
     const figures = [
       ...wagers,
+      ...shown,
       ...boxesOf(
         '.seat__info,.hud-box,.community-area,.community-cards__hand-name-text,.pot-display'
       ),

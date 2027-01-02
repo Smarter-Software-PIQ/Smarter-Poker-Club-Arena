@@ -271,6 +271,68 @@ describe('it creates nothing it could not finish or retire', () => {
     );
   });
 
+  /** An event with somebody in it: an owner may not close it until they have left. */
+  const unstarted = (leaves: boolean) => {
+    const event = { status: 'REGISTERING', inside: ['C'] };
+    const calls: string[] = [];
+    const notes: unknown[][] = [];
+    let now = Date.parse('2027-01-02T18:00:00Z');
+    vi.setSystemTime(now);
+    const run = () =>
+      endStandaloneTournament({
+        svc: async (path: string) =>
+          path.startsWith('tournaments?')
+            ? [{ status: event.status }]
+            : path.startsWith('tournament_players?')
+              ? event.inside.map((user_id) => ({ user_id }))
+              : path.startsWith('table_seats?')
+                ? []
+                : [{ version: 1 }],
+        rpc: async (token: string, fn: string) => {
+          calls.push(`${token} ${fn}`);
+          if (fn === 'fn_unregister_from_tournament') {
+            if (leaves) event.inside = [];
+            return { status: 200, body: leaves ? { ok: true } : { ok: false, reason: 'no' } };
+          }
+          if (event.inside.length)
+            return { status: 200, body: { ok: false, reason: 'players_registered' } };
+          event.status = 'CANCELLED';
+          return { status: 200, body: { ok: true } };
+        },
+        ownerToken: 'owner',
+        tournamentId: 'event',
+        players: [{ userId: 'C', token: 'token-c' }],
+        sleep: async (ms: number) => void vi.setSystemTime((now += ms)),
+        note: (...told: unknown[]) => void notes.push(told),
+      });
+    return {
+      run,
+      calls,
+      notes,
+      minutes: () => (now - Date.parse('2027-01-02T18:00:00Z')) / 60_000,
+    };
+  };
+
+  it('takes its player out of an event that never filled, then closes it (run 53332217293)', async () => {
+    const t = unstarted(true);
+    await t.run();
+    expect(t.calls).toEqual([
+      'token-c fn_unregister_from_tournament',
+      'owner fn_execute_managed_game_command',
+    ]);
+    expect(t.notes.map(([, ok]) => ok)).toEqual([true, true]);
+    expect(t.minutes()).toBeLessThan(1);
+  });
+
+  it('says why an event could not be called off after two minutes, not ten', async () => {
+    const t = unstarted(false);
+    await t.run();
+    expect(t.notes).toEqual([
+      ['call off the unfinished tournament', false, 'players_registered; C: no'],
+    ]);
+    expect(t.minutes()).toBeLessThanOrEqual(2.1);
+  });
+
   it('closes an event that never started, once, and waits for the chairs to empty', async () => {
     const statuses = ['REGISTERING', 'REGISTERING', 'CANCELLED', 'CANCELLED'];
     const seats = [[{ table_id: 't' }], []];
@@ -282,11 +344,13 @@ describe('it creates nothing it could not finish or retire', () => {
           ? [{ status: statuses.shift() }]
           : path.startsWith('table_seats?')
             ? seats.shift()
-            : [{ version: 4 }],
+            : path.startsWith('tournament_players?')
+              ? []
+              : [{ version: 4 }],
       rpc,
       ownerToken: 'owner',
       tournamentId: 'event',
-      memberIds: STANDALONE_ROLES.slice(),
+      players: STANDALONE_ROLES.map((userId) => ({ userId, token: userId })),
       sleep: async () => {},
       note: (name: string, ok: boolean) => notes.push([name, ok]),
     });
@@ -297,7 +361,7 @@ describe('it creates nothing it could not finish or retire', () => {
       { p_action: 'close', p_expected_version: 4 },
     ]);
     expect(notes).toEqual([
-      ['close the unfinished tournament', true],
+      ['call off the unfinished tournament', true],
       ['the tournament is over', true],
     ]);
   });
@@ -1025,6 +1089,7 @@ describe('every part of the certificate is run by it', () => {
     ['runClosingCase', './standalone-club-close-case.mjs'],
     ['runMessengerChipsCase', './standalone-club-messenger-case.mjs'],
     ['runHorsesCase', './standalone-club-horses-case.mjs'],
+    ['runHorseEventsCase', './standalone-club-horse-events-case.mjs'],
   ])('%s', (name, file) => {
     expect(caseSource).toContain(`import('${file}')`);
     expect(caseSource).toMatch(new RegExp(`await ${name}\\(`));
@@ -1100,9 +1165,9 @@ describe('a run of the Horses alone', () => {
 
   it('always answers that the whole club was not certified', () => {
     expect(source).toMatch(
-      /if \(only === ONLY_HORSES\)\s+return \{ unknown: \(await horses\(\)\) \?\? 'this run was asked for the Horses alone' \};/
+      /if \(only === ONLY_HORSES\) \{[^}]*await horses\(\), await horseEvents\(\)[^}]*\|\| 'this run was asked for the Horses alone' \}/
     );
-    expect(source).toMatch(/const untried = await horses\(\);/);
+    expect(source).toMatch(/for \(const run of \[horses, horseEvents\]\)/);
     expect(
       verdict({
         gate: { carries: true },

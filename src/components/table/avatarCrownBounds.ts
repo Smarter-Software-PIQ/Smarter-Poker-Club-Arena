@@ -452,8 +452,25 @@ export function restingAvatarBox(image: HTMLElement, scale: number): DOMRect {
   );
 }
 
+/** The table whose render scale is known for the length of one placement pass. */
+let scaleHeld: { element: HTMLElement; scale: number } | null = null;
+
+/** Runs one synchronous placement pass with its table's render scale read once.
+ * Nothing a pass writes can resize the table itself (it moves chairs, cards and
+ * chips inside it), and every helper a pass calls asked for the scale again. */
+export function withTableScale<T>(element: HTMLElement, pass: () => T): T {
+  const outer = scaleHeld;
+  scaleHeld = { element, scale: tableRenderScale(element) };
+  try {
+    return pass();
+  } finally {
+    scaleHeld = outer;
+  }
+}
+
 /** Project CSS layout pixels without turning fractional widths into a scale. */
 export function tableRenderScale(element: HTMLElement): number {
+  if (scaleHeld?.element === element) return scaleHeld.scale;
   const style = getComputedStyle(element);
   let width = parseFloat(style.width);
   if (style.boxSizing !== 'border-box')

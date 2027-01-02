@@ -41,7 +41,12 @@ function read(raw: string | null, scope: Scope): Intent | null {
     throw new Error('The Saved Schedule Request Could Not Be Verified.');
   return value;
 }
-export class ScheduleCreateRefusedError extends Error {}
+export class ScheduleCreateRefusedError extends Error {
+  constructor(message?: string) {
+    super(message);
+    this.name = 'ScheduleCreateRefusedError';
+  }
+}
 export class ScheduleCreateRetiredError extends Error {
   constructor(
     readonly scheduleId: string,

@@ -37,8 +37,12 @@ export function frameCutout(box: Box, frames: readonly Box[], scale: number): st
 const meets = (a: Box, b: Box) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-/** Recess every lifted avatar under the frames above it. Idempotent. */
+const LIFTED = '.seat-wrapper--showing, .seat-wrapper--hero';
+
+/** Recess every lifted avatar under the frames above it. Idempotent, and it
+ * measures nothing while no seat is lifted. */
 export function recessLiftedAvatars(scaler: HTMLElement): void {
+  if (!scaler.querySelector(LIFTED) && !scaler.querySelector('[data-under-frame]')) return;
   const seats = [...scaler.querySelectorAll<HTMLElement>('.seat-wrapper')].map((wrapper) => ({
     wrapper,
     avatar: wrapper.querySelector<HTMLElement>('.seat__avatar'),
@@ -47,7 +51,8 @@ export function recessLiftedAvatars(scaler: HTMLElement): void {
   }));
   const layer = (wrapper: HTMLElement) => Number(getComputedStyle(wrapper).zIndex) || 0;
   const cuts = seats.map(({ wrapper, avatar, art, frame }) => {
-    if (!avatar || !art?.height || !frame?.height) return { avatar, clip: '' };
+    if (!avatar || !art?.height || !frame?.height || !wrapper.matches(LIFTED))
+      return { avatar, clip: '' };
     const over = seats.filter(
       (above) =>
         above.wrapper !== wrapper &&

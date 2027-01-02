@@ -1,0 +1,13 @@
+{
+  "source": "src/engine/HorseOmahaCashDiscipline.ts",
+  "rules": {
+    "OMAHA_EMPIRICAL_SMALL_BET_RAISE_PRIOR": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_EMPIRICAL_SMALL_BET_FOLD_PRIOR": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_EMPIRICAL_CROSS_CTX_WEIGHT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_EMPIRICAL_OTHER_OMAHA_WEIGHT": "a bound, cap, floor or smoothing weight a measured value is held inside; the bound itself is stated",
+    "OMAHA_EMPIRICAL_MIN_WEIGHTED_OPPS": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_EMPIRICAL_LOW_FOLD_MAX": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_EMPIRICAL_RAISE_MIN": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands",
+    "OMAHA_OOP_FOUR_BET_COMMIT_SHARE": "a commitment, eligibility or read threshold set by design; a reader of the rule can move it without any new hands"
+  }
+}

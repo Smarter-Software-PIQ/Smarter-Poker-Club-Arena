@@ -57,7 +57,11 @@ import type { HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { variantInfo } from './HorseEval.js';
 import { ploPairedBoardMustFold } from './HorsePloPairedBoardFold.js';
-import { shouldBlockShortAllInCallFloorOverride } from './HorseTournamentStackPreservation.js';
+import {
+  isTournamentStackPreservationFrameActive,
+  shouldBlockShortAllInCallFloorOverride,
+} from './HorseTournamentStackPreservation.js';
+import { readTournamentUtilityPostflopEquity } from './HorseTournamentUtility.js';
 
 /** The shove (or the amount to add) must be UNDER this many big blinds. */
 export const SHORT_ALL_IN_MAX_BB = 3;
@@ -227,20 +231,55 @@ export function shortAllInCallFloor(
   }
   // A real paired-board stack-off keeps its fold (see the header).
   if (pairedBoardStackOff(hero, gs)) return decision;
-  const equity =
-    gs.stage === 'preflop'
-      ? null
-      : typeof deadCheckEquity === 'function'
-        ? deadCheckEquity()
-        : deadCheckEquity;
-  if (
-    gs.stage !== 'preflop' &&
-    typeof equity === 'number' &&
-    Number.isFinite(equity) &&
-    equity < SHORT_ALL_IN_DEAD_EQUITY &&
-    equity < spot.requiredEquity
-  ) {
-    return decision;
+  if (gs.stage !== 'preflop') {
+    const rawEquity = typeof deadCheckEquity === 'function' ? deadCheckEquity() : deadCheckEquity;
+    if (isTournamentStackPreservationFrameActive()) {
+      const utilityEq = readTournamentUtilityPostflopEquity(
+        hero.user_id,
+        hero.seat,
+        gs.stage,
+        Math.max(0, finite(gs.pot)),
+        spot.toCall
+      );
+      let effectiveEquity: number | null = null;
+      if (typeof deadCheckEquity === 'number' && Number.isFinite(deadCheckEquity)) {
+        effectiveEquity = deadCheckEquity;
+      } else if (
+        utilityEq !== null &&
+        typeof rawEquity === 'number' &&
+        Number.isFinite(rawEquity)
+      ) {
+        effectiveEquity = Math.min(utilityEq, rawEquity);
+      } else if (utilityEq !== null) {
+        effectiveEquity = utilityEq;
+      } else if (typeof rawEquity === 'number' && Number.isFinite(rawEquity)) {
+        const liveOpponents = (gs.players ?? []).filter(
+          (p) =>
+            p &&
+            p.seat !== hero.seat &&
+            p.user_id !== hero.user_id &&
+            !p.is_folded &&
+            !(p.is_sitting_out && !p.is_all_in)
+        ).length;
+        effectiveEquity =
+          typeof deadCheckEquity === 'function' && liveOpponents >= 2
+            ? Math.pow(
+                Math.max(0, Math.min(1, rawEquity)),
+                1 + 0.55 * Math.min(3, liveOpponents - 1)
+              )
+            : rawEquity;
+      }
+      if (effectiveEquity !== null && effectiveEquity < spot.requiredEquity) {
+        return decision;
+      }
+    } else if (
+      typeof rawEquity === 'number' &&
+      Number.isFinite(rawEquity) &&
+      rawEquity < SHORT_ALL_IN_DEAD_EQUITY &&
+      rawEquity < spot.requiredEquity
+    ) {
+      return decision;
+    }
   }
   const call = legalCall(hero, gs, spot.toCall);
   if (!call) return decision;

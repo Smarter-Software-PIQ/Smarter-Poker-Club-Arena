@@ -1,0 +1,20 @@
+/* Club Health: the weeks as plain chrome rows. Not .arena-ops-rows: on this page
+   those wear the picture cards of the tool list, and a week is a figure. */
+.arena-workspace .club-health__weeks {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.arena-workspace .club-health__weeks > li {
+  display: flex;
+  min-width: 0;
+}
+.arena-workspace .club-health__weeks .arena-ops-row {
+  flex: 1;
+}
+/* Wrapped, not a direct child: a case whose own child is a ledger row gives up its rim. */
+.arena-workspace .club-health__balance {
+  margin: 0 0 6px;
+}

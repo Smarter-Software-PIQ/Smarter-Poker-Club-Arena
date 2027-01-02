@@ -33,6 +33,18 @@ describe('a refused table decision says so', () => {
     ).toBe(true);
   });
 
+  it('an offer that already ended closes the panel and never asks for the answer again', () => {
+    for (const marker of [
+      "respondToRIT(tableId, { response: 'accept' });",
+      "reportError(result.error, 'TablePage.Chooser_decide_failed');",
+    ]) {
+      expect(after(marker, 'if (result.offerOver) closeEndedRitOffer();')).toBe(true);
+    }
+    const close = 'const closeEndedRitOffer = () => {';
+    expect(after(close, 'setShowRIT(false);')).toBe(true);
+    expect(after(close, "toast?.info('The Run It Offer Has Already Ended.');")).toBe(true);
+  });
+
   it('a refused Show Hand tells the player', () => {
     expect(
       after(

@@ -2,8 +2,9 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import LiveWaitlistWarmupStrip from '../src/components/common/LiveWaitlistWarmupStrip';
 import type { CreateClubRescueDefaults } from '../src/utils/rainoutRescue';
 
 const h = vi.hoisted(() => ({
@@ -87,10 +88,14 @@ vi.mock('../src/components/modals/CreateClubModal', () => ({
     isOpen,
     onClose,
     rescueDefaults,
+    onRescueClubCreated,
   }: {
     isOpen: boolean;
     onClose: () => void;
     rescueDefaults?: CreateClubRescueDefaults | null;
+    onRescueClubCreated?: (
+      receipt: import('../src/utils/rainoutRescue').CreatedRescueClubReceipt
+    ) => void;
   }) => {
     h.lastModalRescueDefaults = rescueDefaults;
     return isOpen
@@ -105,6 +110,25 @@ vi.mock('../src/components/modals/CreateClubModal', () => ({
             'button',
             { type: 'button', onClick: onClose },
             'Close Stub Create Modal'
+          ),
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: () => {
+                onRescueClubCreated?.({
+                  id: 'stub-warmup-id',
+                  clubCode: '76543',
+                  name: rescueDefaults?.defaultClubName ?? 'Warmup Club',
+                  tableCode: rescueDefaults?.tableCode ?? null,
+                  inviteUrl: 'https://smarter.poker/hub/club-arena?join=76543',
+                  broadcastUrl: null,
+                  ...(rescueDefaults?.mode ? { mode: rescueDefaults.mode } : {}),
+                });
+                onClose();
+              },
+            },
+            'Emit Stub Receipt Without BroadcastUrl'
           )
         )
       : null;
@@ -138,6 +162,7 @@ vi.mock('../src/components/home/PendingInviteForward', () => ({ default: () => n
 
 import HomePage, * as HomePageModule from '../src/pages/HomePage';
 import {
+  VALID_TABLE_CODE_RE,
   buildRainoutRescueClubDefaults,
   buildWorldHubRescueReturnUrl,
   hasExplicitArrivalIntent,
@@ -240,7 +265,21 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     }
   });
 
-  it('validates and uppercases single-hyphen and multi-hyphen regional circuit table codes up to 24 chars', () => {
+  it('validates and uppercases 4..24 char alphanumeric and hyphen table codes matching World Hub /tv/[code] and /table-scan/[code]', () => {
+    expect(VALID_TABLE_CODE_RE.source).toBe('^[A-Z0-9-]{4,24}$');
+    expect(VALID_TABLE_CODE_RE.flags).toContain('i');
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&table=atx9')).tableCode).toBe(
+      'ATX9'
+    );
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&table=849201')).tableCode).toBe(
+      '849201'
+    );
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&table=HG-1')).tableCode).toBe(
+      'HG-1'
+    );
+    expect(parseRainoutRescueParams(new URLSearchParams('rescue=1&table=H-849201')).tableCode).toBe(
+      'H-849201'
+    );
     expect(
       parseRainoutRescueParams(new URLSearchParams('rescue=1&table=HG-849201')).tableCode
     ).toBe('HG-849201');
@@ -265,25 +304,33 @@ describe('parseRainoutRescueParams unit validation and sanitization', () => {
     expect(
       parseRainoutRescueParams(new URLSearchParams('rescue=1&table=circuit-atx')).tableCode
     ).toBe('CIRCUIT-ATX');
+    expect(
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&table=abcd-1234567890123456'))
+        .tableCode
+    ).toBe('ABCD-1234567890123456');
+    expect(
+      parseRainoutRescueParams(new URLSearchParams('rescue=1&table=abcdefghijklmnopqrstuvwx'))
+        .tableCode
+    ).toBe('ABCDEFGHIJKLMNOPQRSTUVWX');
   });
 
-  it('rejects XSS, injection, >24-char, and malformed table codes as null', () => {
+  it('rejects XSS, injection, <4-char, underscore, >24-char, and malformed table codes as null', () => {
     const malformed = [
       '<script>alert(1)</script>',
       'HG-849201"><img src=x onerror=alert(1)>',
       'javascript:alert(1)',
-      'H-849201',
-      'ABCDEFGHIJK-849201',
-      'HG-1',
-      'BL-ATX-1',
-      'HG-12345678901234567',
+      'A',
+      'AB',
+      'ABC',
+      'ATX',
+      'H-1',
+      'ABCDEFGHIJKLMNOPQRSTUVWX1',
       'BL-AUSTIN-TEXAS-CHAMP-2026',
-      'HG--849201',
-      '-HG-849201',
-      'HG-849201-',
       'HG_849201',
+      'BL_ATX_01',
+      'ROOM_42',
       'HG-849 201',
-      '849201',
+      'HG-849201/evil',
       '',
     ];
     for (const bad of malformed) {
@@ -455,10 +502,19 @@ describe('buildRainoutRescueClubDefaults and buildWorldHubRescueReturnUrl helper
     expect(generic.tableCode).toBeNull();
   });
 
-  it('builds World Hub /tv/<CODE>?rescueUrl=... broadcast return URLs and rejects invalid inputs', () => {
+  it('builds World Hub /tv/<CODE>?rescueUrl=... or ?warmupUrl=...&mode=warmup broadcast return URLs and rejects invalid inputs', () => {
     const fullUrl = 'https://smarter.poker/hub/club-arena?join=54321';
     expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl)).toBe(
       `https://smarter.poker/tv/HG-849201?rescueUrl=${encodeURIComponent(fullUrl)}`
+    );
+    expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl, 'rescue')).toBe(
+      `https://smarter.poker/tv/HG-849201?rescueUrl=${encodeURIComponent(fullUrl)}`
+    );
+    expect(buildWorldHubRescueReturnUrl('hg-849201', fullUrl, 'warmup')).toBe(
+      `https://smarter.poker/tv/HG-849201?warmupUrl=${encodeURIComponent(fullUrl)}&mode=warmup`
+    );
+    expect(buildWorldHubRescueReturnUrl('bl-atx-01', 54321, 'warmup')).toBe(
+      `https://smarter.poker/tv/BL-ATX-01?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=54321')}&mode=warmup`
     );
 
     expect(buildWorldHubRescueReturnUrl('BL-AUSTIN99', 54321)).toBe(
@@ -529,7 +585,7 @@ describe('Rainout Rescue #SmarterDesign source contracts', () => {
     expect(actionBarIdx).toBeGreaterThan(0);
     expect(bannerIdx).toBeGreaterThan(actionBarIdx);
     expect(homeTsx).toContain('Rainout Rescue Ready');
-    expect(homeTsx).toContain('Move Table ${rescueContext.tableCode} Online In 60 Seconds');
+    expect(homeTsx).toContain('Move Table ${activeBannerTableCode} Online In 60 Seconds');
     expect(homeTsx).toContain('Move Your Live Poker Night Online In 60 Seconds');
     expect(homeTsx).toContain('Format: ${rescueContext.gameFormat}');
     expect(homeTsx).toContain('Seats: ${rescueContext.expectedPlayers} Players');
@@ -1453,13 +1509,17 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
 
     const receiptHeading = await screen.findByTestId('rainout-rescue-receipt-heading');
     expect(receiptHeading).toHaveTextContent('Online Warmup Club Ready - Share With Your Players');
+    const expectedWarmupBroadcastUrl = `https://smarter.poker/tv/CH-GALA-26?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}&mode=warmup`;
+    expect((screen.getByTestId('rainout-rescue-broadcast-return') as HTMLAnchorElement).href).toBe(
+      expectedWarmupBroadcastUrl
+    );
     expect(onRescueClubCreated).toHaveBeenCalledWith({
       id: 'club-warmup-uuid-1',
       clubCode: '76543',
       name: 'Austin Gala Online Club',
       tableCode: 'CH-GALA-26',
       inviteUrl: 'https://smarter.poker/hub/club-arena?join=76543',
-      broadcastUrl: `https://smarter.poker/tv/CH-GALA-26?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}`,
+      broadcastUrl: expectedWarmupBroadcastUrl,
       mode: 'warmup',
     });
 
@@ -1615,8 +1675,14 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
       expect(screen.getByTestId('rainout-rescue-auto-copied-badge')).toHaveTextContent(
         'Invite Link Copied Automatically'
       );
-      expect(screen.getByTestId('rainout-rescue-broadcast-return')).toHaveTextContent(
+      const warmupBroadcastReturn = screen.getByTestId(
+        'rainout-rescue-broadcast-return'
+      ) as HTMLAnchorElement;
+      expect(warmupBroadcastReturn).toHaveTextContent(
         'Broadcast Online Club To Table BL-ATX-01 Players'
+      );
+      expect(warmupBroadcastReturn.href).toBe(
+        `https://smarter.poker/tv/BL-ATX-01?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=87654')}&mode=warmup`
       );
       firstView.unmount();
 
@@ -1650,5 +1716,287 @@ describe('Phase 11 Year-Round Online Warmup & Off-Night Club flow (?warmup=1)', 
         configurable: true,
       });
     }
+  });
+
+  it('#284 clears untouched rescue/warmup presets on modal close or normal re-open without leaking into localStorage drafts, while preserving intentional user edits', async () => {
+    const actualModalModule = await vi.importActual<
+      typeof import('../src/components/modals/CreateClubModal')
+    >('../src/components/modals/CreateClubModal');
+    const RealCreateClubModal = actualModalModule.default;
+
+    const warmupDefaults = buildRainoutRescueClubDefaults({
+      mode: 'warmup',
+      eventTitle: 'Austin Gala',
+      tableCode: 'CH-GALA-26',
+      gameFormat: 'NLH',
+      playerCount: 9,
+      fillWithHorses: true,
+    });
+    const draftKey = `club-arena:create-draft:v1:${h.userId}`;
+
+    const onClose = vi.fn();
+    const view = render(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+
+    // Pre-populated with warmup defaults, customization expanded, nothing saved to localStorage
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe(
+      'Austin Gala Online Club'
+    );
+    expect((screen.getByLabelText('Description (Optional)') as HTMLTextAreaElement).value).toBe(
+      warmupDefaults.defaultDescription
+    );
+    expect(
+      screen.getByRole('button', { name: 'Hide Customization' }).getAttribute('aria-expanded')
+    ).toBe('true');
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Close modal without touching inputs -> no close confirmation dialog, state resets cleanly
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: false,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Re-open in normal Create A Club mode (rescueDefaults = null, no saved draft)
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByLabelText('Description (Optional)', { hidden: true }) as HTMLTextAreaElement)
+        .value
+    ).toBe('');
+    expect(
+      screen
+        .getByRole('button', { name: 'Customize Club (Optional)' })
+        .getAttribute('aria-expanded')
+    ).toBe('false');
+    expect(screen.queryByText('Draft Restored')).not.toBeInTheDocument();
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Also test direct transition from rescueDefaults -> null while staying open (without close in between)
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe(
+      'Austin Gala Online Club'
+    );
+
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByLabelText('Description (Optional)', { hidden: true }) as HTMLTextAreaElement)
+        .value
+    ).toBe('');
+    expect(
+      screen
+        .getByRole('button', { name: 'Customize Club (Optional)' })
+        .getAttribute('aria-expanded')
+    ).toBe('false');
+    expect(localStorage.getItem(draftKey)).toBeNull();
+
+    // Now open with rescueDefaults and manually edit Club Name -> draft SHOULD persist and restore
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: warmupDefaults,
+      })
+    );
+    await settle();
+    fireEvent.change(screen.getByLabelText('Club Name'), {
+      target: { value: 'Custom Friday Warmup' },
+    });
+    await settle();
+    expect(localStorage.getItem(draftKey)).not.toBeNull();
+
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: false,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+    view.rerender(
+      React.createElement(RealCreateClubModal, {
+        isOpen: true,
+        onClose,
+        rescueDefaults: null,
+      })
+    );
+    await settle();
+    expect((screen.getByLabelText('Club Name') as HTMLInputElement).value).toBe(
+      'Custom Friday Warmup'
+    );
+  });
+
+  it('#283 emits ?warmupUrl=...&mode=warmup from HomePage post-creation broadcast CTA in warmup mode', async () => {
+    mountHome('/?warmup=1&table=bl-atx-01&format=NLH&players=9&title=Austin%20Gala');
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Online Warmup Club' }));
+    await screen.findByRole('dialog', { name: 'Create A Club' });
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Stub Receipt Without BroadcastUrl' }));
+    await settle();
+
+    const broadcastBtn = (await screen.findByTestId(
+      'rainout-rescue-broadcast-return'
+    )) as HTMLAnchorElement;
+    expect(broadcastBtn.href).toBe(
+      `https://smarter.poker/tv/BL-ATX-01?warmupUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}&mode=warmup`
+    );
+  });
+
+  it('#285 suppresses HomePage host "Create Online Warmup Club" banner for both valid 17..24-char and malformed return_clock player arrivals', async () => {
+    for (const playerQuery of [
+      '/?warmup=1&return_clock=ABCD-1234567890123456',
+      '/?warmup=1&return_clock=TOO-LONG-RETURN-CLOCK-CODE-25C',
+      '/?warmup=1&return_clock=javascript:alert(1)',
+      '/?warmup=1&return_clock=',
+    ]) {
+      h.lastModalRescueDefaults = null;
+      const view = mountHome(playerQuery);
+      await settle();
+      expect(
+        screen.queryByTestId('rainout-rescue-banner'),
+        `expected host banner suppressed for ${playerQuery}`
+      ).not.toBeInTheDocument();
+      expect(h.lastModalRescueDefaults).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('Phase 25: dismissing LiveWaitlistWarmupStrip on /?warmup=1&return_clock=HG-849201&title=Friday%20Poker strips warmup & title cleanly without popping open Host banner', async () => {
+    render(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/?warmup=1&return_clock=HG-849201&title=Friday%20Poker'] },
+        React.createElement(LiveWaitlistWarmupStrip),
+        React.createElement(HomePage),
+        React.createElement(LocationProbe)
+      )
+    );
+    await settle();
+
+    expect(screen.getByTestId('live-waitlist-warmup-strip')).toHaveAttribute(
+      'data-clock-code',
+      'HG-849201'
+    );
+    expect(screen.queryByTestId('rainout-rescue-banner')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('live-waitlist-warmup-dismiss'));
+    await settle();
+
+    expect(screen.queryByTestId('live-waitlist-warmup-strip')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location-search')).toHaveTextContent('');
+    expect(screen.queryByTestId('rainout-rescue-banner')).not.toBeInTheDocument();
+    expect(h.lastModalRescueDefaults).toBeNull();
+  });
+
+  it('Phase 25: strips one-shot auto=1 once CreateClubModal auto-opens and preserves createdRescueReceipt.tableCode across subsequent URL parameter updates', async () => {
+    function QueryMutatorControls() {
+      const navigate = useNavigate();
+      return React.createElement(
+        'div',
+        null,
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () =>
+              navigate('/?rescue=1&table=HG-849201&format=MIXED&players=6&utm_source=refresh', {
+                replace: true,
+              }),
+          },
+          'Mutate Query Params After Close'
+        ),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            onClick: () => navigate('/?utm_source=post_create_clear', { replace: true }),
+          },
+          'Clear Rescue Query Params After Create'
+        )
+      );
+    }
+
+    render(
+      React.createElement(
+        MemoryRouter,
+        {
+          initialEntries: [
+            '/?rescue=1&auto=1&table=HG-849201&format=MIXED&players=6&horses=1&title=Rainy%20Mixed',
+          ],
+        },
+        React.createElement(HomePage),
+        React.createElement(LocationProbe),
+        React.createElement(QueryMutatorControls)
+      )
+    );
+    await settle();
+
+    // CreateClubModal auto-opens once and auto=1 is stripped from searchParams immediately
+    expect(await screen.findByRole('dialog', { name: 'Create A Club' })).toBeInTheDocument();
+    expect(screen.getByTestId('location-search').textContent).not.toContain('auto=');
+    expect(screen.getByTestId('location-search').textContent).toContain('rescue=1');
+    expect(screen.getByTestId('location-search').textContent).toContain('table=HG-849201');
+
+    // Close modal, then mutate other query params -> modal must NOT re-open a second time
+    fireEvent.click(screen.getByRole('button', { name: 'Close Stub Create Modal' }));
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Create A Club' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mutate Query Params After Close' }));
+    await settle();
+    expect(screen.queryByRole('dialog', { name: 'Create A Club' })).not.toBeInTheDocument();
+
+    // Re-open manually and complete club creation -> banner preserves createdRescueReceipt.tableCode even after URL params clear
+    fireEvent.click(screen.getByRole('button', { name: 'Create Private Rescue Club' }));
+    await screen.findByRole('dialog', { name: 'Create A Club' });
+    fireEvent.click(screen.getByRole('button', { name: 'Emit Stub Receipt Without BroadcastUrl' }));
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Rescue Query Params After Create' }));
+    await settle();
+
+    const banner = screen.getByTestId('rainout-rescue-banner');
+    expect(banner).toHaveTextContent('Move Table HG-849201 Online In 60 Seconds');
+    const broadcastAnchor = screen.getByTestId(
+      'rainout-rescue-broadcast-return'
+    ) as HTMLAnchorElement;
+    expect(broadcastAnchor).toHaveTextContent('Broadcast Online Club To Table HG-849201 Players');
+    expect(broadcastAnchor.href).toBe(
+      `https://smarter.poker/tv/HG-849201?rescueUrl=${encodeURIComponent('https://smarter.poker/hub/club-arena?join=76543')}`
+    );
   });
 });

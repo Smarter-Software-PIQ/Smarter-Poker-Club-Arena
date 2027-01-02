@@ -5,6 +5,7 @@
  */
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { hasLocalSession } from '../../lib/authUtils';
 import { applySeo, isDiscoverableAppPath, normalisePath, resolveSeo } from '../../lib/seo';
 
 export default function RouteSeo() {
@@ -12,7 +13,10 @@ export default function RouteSeo() {
   useEffect(() => {
     const path = normalisePath(pathname);
     const seo = resolveSeo(pathname, search);
-    applySeo(seo);
+    // A signed-in player at one of these addresses sees the app's own page, which names its own tab
+    // (Weekly Challenges, Cashier). The public page's title is for whoever is shown the public page.
+    const keepTitle = path !== '/features' && isDiscoverableAppPath(path) && hasLocalSession();
+    applySeo(seo, keepTitle);
     if (path !== '/' && path !== '/help' && !isDiscoverableAppPath(path)) return;
     let cancelled = false;
     if (path === '/help') {
@@ -26,7 +30,7 @@ export default function RouteSeo() {
     void import('../../seo/routeDiscoverSeo').then(async (mod) => {
       if (cancelled) return;
       if (path === '/') await mod.applyLandingSeo(seo);
-      else await mod.applyDiscoverPathSeo(pathname, search, path);
+      else await mod.applyDiscoverPathSeo(pathname, search, path, keepTitle);
     });
     return () => {
       cancelled = true;

@@ -29,3 +29,4 @@ ALTER TABLE public.seat_departure_requests ADD CONSTRAINT seat_departure_request
 ALTER TABLE public.hand_wallet_return_pending ADD CONSTRAINT hand_wallet_return_pending_kind_check CHECK ((kind = ANY (ARRAY['deleted_player_wallet'::text, 'deleted_agent_wallet'::text, 'horse_split_late_credit'::text])));
 ALTER TABLE public.ca_horse_club_split_late_returns ADD CONSTRAINT ca_horse_club_split_late_returns_amount_check CHECK ((amount > (0)::numeric));
 ALTER TABLE public.table_seats ADD CONSTRAINT table_seats_stack_nonneg CHECK ((stack >= (0)::numeric));
+CREATE TRIGGER zzzz_deleted_member_credit AFTER UPDATE OF chip_balance, held_chips, locked_chips ON public.club_members FOR EACH ROW WHEN (((new.chip_balance > old.chip_balance) OR (new.held_chips < old.held_chips) OR (new.locked_chips < old.locked_chips))) EXECUTE FUNCTION public.fn_ca_deleted_wallet_credit();

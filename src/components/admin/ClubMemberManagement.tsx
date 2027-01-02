@@ -21,6 +21,7 @@ import { reportError } from '../../utils/errorReporter';
 import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
+import { PLAYER_NAME_COLUMNS, playerDisplayName } from '../../utils/playerDisplayName';
 
 interface ClubMemberManagementProps {
   clubId: string;
@@ -29,7 +30,8 @@ interface ClubMemberManagementProps {
 
 interface Member {
   id: string;
-  username: string;
+  /** The arena name: the alias first, never the raw username. */
+  name: string;
   avatarUrl: string;
   role: ClubRole;
   balance: number;
@@ -43,6 +45,8 @@ interface Member {
   handsPlayed: number;
   joinedAt: Date;
   isBanned: boolean;
+  /** Removed by club staff, who can bring them back. Anybody else who left is not listed. */
+  removed: boolean;
 }
 
 /** The chips a membership row holds. Exported so the refusal is testable. */
@@ -127,9 +131,12 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       const { data, error } = await supabase
         .from('club_members')
         .select(
-          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, total_rake:total_rake_paid, listed:ca_listed_profiles!user_id!inner()'
+          'user_id, role, chip_balance, held_chips, locked_chips, promo_balance, credit_used, hands_played, created_at, status, membership_lifecycle_status, departure_reason, total_rake:total_rake_paid, listed:ca_listed_profiles!user_id!inner()'
         )
         .eq('club_id', resolvedId)
+        // Members, and the players staff removed. This used to ask for every row, so a removed
+        // player stayed in the list as a member and everybody who ever left was counted.
+        .or('membership_lifecycle_status.eq.active,departure_reason.eq.Removed By Club Staff')
         .order('created_at', { ascending: true })
         .limit(500)
         .abortSignal(signal);
@@ -147,7 +154,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
         const chunk = cmUserIds.slice(i, i + PROFILE_CHUNK_SIZE);
         const { data: cmProfiles, error: profilesError } = await supabase
           .from('ca_listed_profiles')
-          .select('id, username, avatar_url:arena_avatar_url')
+          .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .in('id', chunk)
           .abortSignal(signal);
         if (profilesError) throw profilesError;
@@ -161,15 +168,11 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
           .filter((m) => cmProfileMap[m.user_id])
           .map((m: any) => {
             const profile = cmProfileMap[m.user_id];
+            const name = playerDisplayName(profile);
             return {
               id: m.user_id,
-              username: profile?.username || 'Unknown',
-              avatarUrl: getAvatarWithFallback(
-                profile?.avatar_url,
-                m.user_id,
-                profile?.username || 'Unknown',
-                40
-              ),
+              name,
+              avatarUrl: getAvatarWithFallback(profile?.avatar_url, m.user_id, name, 40),
               role: m.role || 'player',
               balance: Number(m.chip_balance) || 0,
               chipsAtRisk: chipsHeldByMembership(m),
@@ -177,6 +180,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
               handsPlayed: Number(m.hands_played) || 0,
               joinedAt: new Date(m.created_at),
               isBanned: m.status === 'banned',
+              removed: m.membership_lifecycle_status === 'departed',
             };
           })
       );
@@ -247,7 +251,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
     if (busyId) return;
     if (member.chipsAtRisk > 0) {
       toast.error(
-        `${member.username} Holds Or Owes ${member.chipsAtRisk.toLocaleString()} Chips In This Club. Settle Them Before Marking The Membership Departed.`
+        `${member.name} Holds Or Owes ${member.chipsAtRisk.toLocaleString()} Chips In This Club. Settle Them Before Marking The Membership Departed.`
       );
       return;
     }
@@ -257,13 +261,13 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       const seats = await liveSeatTableIds(resolvedId, member.id);
       if (seats.length > 0) {
         toast.error(
-          `${member.username} Is Seated At ${seats.length} ${seats.length === 1 ? 'Table' : 'Tables'}. Remove Them From Play First.`
+          `${member.name} Is Seated At ${seats.length} ${seats.length === 1 ? 'Table' : 'Tables'}. Remove Them From Play First.`
         );
         return;
       }
       const confirmed = await confirmDialog({
         title: 'Mark Member Departed',
-        message: `Mark ${member.username} As Departed From The Club? Access Ends, While Their Membership And Role History Stay Retained.`,
+        message: `Mark ${member.name} As Departed From The Club? Access Ends, While Their Membership And Role History Stay Retained.`,
         confirmText: 'Mark Departed',
         variant: 'danger',
       });
@@ -271,7 +275,8 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
 
       await MembershipService.removeMember(resolvedId, member.id);
 
-      if (isMounted.current) toast.success('Member Marked Departed; History Retained');
+      if (isMounted.current)
+        toast.success(`${member.name} Was Removed. Bring Back Is At The Top Of This List.`);
       loadMembers();
     } catch (err) {
       reportError(err, 'ClubMemberManagement.kickMember');
@@ -281,8 +286,28 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
     }
   };
 
-  let filteredMembers = members.filter((m) =>
-    m.username.toLowerCase().includes(searchTerm.toLowerCase())
+  /** One tap, no question: it gives back what removing took, and can be removed again. */
+  const bringBack = async (member: Member) => {
+    if (busyId) return;
+    setBusyId(member.id);
+    try {
+      await MembershipService.bringBackMember(clubId, member.id);
+      if (isMounted.current) toast.success(`${member.name} Is Back In The Club`);
+      loadMembers();
+    } catch (err) {
+      reportError(err, 'ClubMemberManagement.bringBack');
+      if (isMounted.current)
+        toast.error(safeErrorMessage(err, 'This Player Could Not Be Brought Back'));
+    } finally {
+      if (isMounted.current) setBusyId(null);
+    }
+  };
+
+  const current = members.filter((m) => !m.removed);
+  const removed = members.filter((m) => m.removed);
+
+  let filteredMembers = current.filter((m) =>
+    m.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   if (roleFilter !== 'all') {
@@ -298,7 +323,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
       case 'joined':
         return b.joinedAt.getTime() - a.joinedAt.getTime();
       default:
-        return a.username.localeCompare(b.username);
+        return a.name.localeCompare(b.name);
     }
   });
 
@@ -341,7 +366,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
   return (
     <div className="member-management">
       <div className="member-management__header">
-        <h3>Members ({members.length.toLocaleString()})</h3>
+        <h3>Members ({current.length.toLocaleString()})</h3>
         <input
           type="text"
           placeholder="Search..."
@@ -349,6 +374,37 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
           onChange={(e) => setSearchTerm(e.target.value)}
         />
       </div>
+
+      {removed.length > 0 && (
+        <section className="member-management__removed" aria-label="Removed Players">
+          <h4>Removed Players ({removed.length.toLocaleString()})</h4>
+          {removed.map((member) => (
+            <div key={member.id} className="member-row">
+              <span className="avatar" aria-hidden="true">
+                <img src={member.avatarUrl} alt="" loading="lazy" />
+              </span>
+              <div className="info">
+                <span className="name">{member.name}</span>
+                <span className="stats">
+                  Comes Back As {ROLE_LABEL[normaliseRole(member.role)]}, With Their History
+                </span>
+              </div>
+              {isAdmin && (
+                <div className="arena-switch">
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    aria-label={`Bring Back ${member.name}`}
+                    onClick={() => bringBack(member)}
+                  >
+                    Bring Back
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <div className="member-management__filters">
         <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
@@ -389,7 +445,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
             </span>
             <div className="info">
               <span className="name">
-                {member.username}
+                {member.name}
                 <span className="role" style={{ color: roleColor(member.role) }}>
                   {ROLE_LABEL[normaliseRole(member.role)]}
                 </span>
@@ -403,9 +459,13 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
               </span>
             </div>
             {isAdmin && member.role !== 'owner' && (
-              <div className="actions">
+              <div className="actions arena-switch">
                 <select
-                  value={ASSIGNABLE_HERE.includes(normaliseRole(member.role)) ? member.role : ''}
+                  value={
+                    ASSIGNABLE_HERE.includes(normaliseRole(member.role))
+                      ? normaliseRole(member.role)
+                      : ''
+                  }
                   onChange={(e) => updateRole(member.id, e.target.value as ClubRole)}
                 >
                   {/* An agent tier is not offered: it needs a rate chosen with it. */}
@@ -432,7 +492,7 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
                   type="button"
                   className="kick"
                   disabled={busyId !== null}
-                  aria-label={`Remove ${member.username} From The Club`}
+                  aria-label={`Remove ${member.name} From The Club`}
                   title={
                     member.chipsAtRisk > 0
                       ? 'Holds Or Owes Chips In This Club. Settle Before Removing.'

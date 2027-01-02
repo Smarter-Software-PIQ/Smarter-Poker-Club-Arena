@@ -1,236 +1,40 @@
-import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
 import {
-  SCRATCH_POSTGRES_PORT,
-  scratchPostgresListenOptions,
-  scratchPostgresSocket,
-  showServerLogWhenStartFails,
-} from '../helpers/scratchPostgres';
+  allHome,
+  ANN,
+  bin,
+  BOB,
+  cashOut,
+  CAT,
+  CLUB,
+  club,
+  CO_OWNER,
+  DEEP_STACK,
+  DUEL,
+  ENGINE,
+  environment,
+  HORSES,
+  id,
+  OTHER_CLUB,
+  OTHER_TABLE,
+  OWNER,
+  pause,
+  person,
+  REAL_CLUB,
+  SECOND,
+  session,
+  STRANGER,
+  TABLE,
+  UNION,
+  type Club,
+} from '../helpers/clubHorsesDb';
 
 /**
  * AN OWNER OF A CLUB OUTSIDE EVERY UNION BORROWS HORSES (owner order, 2027-01-01), on real isolated PostgreSQL with
- * production's own bodies for the buy-in, the cash-out, the rebuy, the journals and every guard on a chair and a
- * membership (tests/fixtures/club-horses-db), and the migration as shipped. A Horse is paid only by the club's
+ * production's own bodies (tests/helpers/clubHorsesDb.ts) and the migration as shipped. A Horse is paid only by the club's
  * bank, never past the owner's limit; it sits only with a person; and every chip comes home.
  */
-const ROOT = resolve(__dirname, '../..');
-const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8');
-const fixture = (name: string) => read(`tests/fixtures/club-horses-db/${name}.sql`);
-const MIGRATION = read(
-  'supabase/migrations/20270101202711_an_owner_can_turn_on_horses_in_a_club_outside_every_union.sql'
-);
-const ONE_BUSY_CLUB = read(
-  'supabase/migrations/20270101212629_one_busy_club_skips_only_itself_when_horses_arrive.sql'
-);
-
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const [OWNER, CO_OWNER, ANN, BOB, CAT, STRANGER] = [1, 2, 3, 4, 5, 6].map(id);
-const HORSES = Array.from({ length: 20 }, (_, i) => id(50 + i));
-const [CLUB, OTHER_CLUB, REAL_CLUB, UNION] = [101, 102, 103, 104].map(id);
-const [TABLE, SECOND, DUEL, OTHER_TABLE] = [201, 202, 203, 204].map(id);
-const DEEP_STACK = '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
-
-const bin = [
-  '/opt/homebrew/opt/postgresql@17/bin',
-  '/opt/homebrew/bin',
-  '/usr/lib/postgresql/18/bin',
-  '/usr/lib/postgresql/17/bin',
-  '/usr/lib/postgresql/16/bin',
-  '/usr/bin',
-].find((dir) => ['initdb', 'pg_ctl', 'psql'].every((name) => existsSync(`${dir}/${name}`)));
-const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-let scratch = '';
-let socket = '';
-let started = false;
-let made = 0;
-
-const environment = (db: string): NodeJS.ProcessEnv => {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    LC_ALL: 'C',
-    PGHOST: socket,
-    PGPORT: SCRATCH_POSTGRES_PORT,
-    PGDATABASE: db,
-    PGUSER: asRoot ? 'nobody' : process.env.USER || 'runner',
-    PGSSLMODE: 'disable',
-  };
-  delete env.PGSERVICE;
-  delete env.PGSERVICEFILE;
-  return env;
-};
-const run = (db: string, cmd: string, args: string[], input?: string) => {
-  const drop = asRoot && cmd !== 'psql';
-  return execFileSync(
-    drop ? 'runuser' : `${bin}/${cmd}`,
-    drop ? ['-u', 'nobody', '--', `${bin}/${cmd}`, ...args] : args,
-    { cwd: scratch, env: environment(db), input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }
-  );
-};
-const ENGINE = `SELECT set_config('request.jwt.claim.role','service_role',false) \\g /dev/null\n`;
-const person = (who: string) =>
-  `SELECT set_config('request.jwt.claim.sub','${who}',false), set_config('request.jwt.claim.role','authenticated',false) \\g /dev/null\n`;
-
-/** One fresh copy of the seeded estate. */
-const club = () => {
-  const db = `c${++made}`;
-  run('postgres', 'psql', ['-X', '-q', '-c', `CREATE DATABASE ${db} TEMPLATE estate`]);
-  const ask = (who: string, text: string) =>
-    run(db, 'psql', ['-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1'], who + text).trim();
-  const engine = (text: string) => ask(ENGINE, text);
-  const as = (who: string, call: string) => JSON.parse(ask(person(who), `SELECT ${call};`));
-  const api = {
-    db,
-    engine,
-    as,
-    refusal: (text: string) => {
-      try {
-        engine(text);
-      } catch (error) {
-        return String((error as { stderr?: string }).stderr);
-      }
-      return '';
-    },
-    state: () => JSON.parse(engine(`SELECT smarter_private.club_horses_state('${CLUB}');`)),
-    set: (on: boolean, horses = 3, chips = 1000, who = OWNER, where = CLUB) =>
-      as(who, `public.fn_club_horses_set('${where}',${on},${horses},${chips})`),
-    sit: (who: string, seat: number, table = TABLE, amount = 200) =>
-      engine(`SELECT public.atomic_table_buyin('${who}','${table}',${seat},${amount},false,NULL,gen_random_uuid());
-        UPDATE public.table_seats SET joined_at = now() - interval '10 minutes' WHERE user_id = '${who}';`),
-    /** The engine's floor asks; the pace between two Horses is wound forward first. */
-    arrive: (candidates = 'NULL::uuid[]') => {
-      engine(
-        `UPDATE smarter_private.club_horse_visits SET opened_at = opened_at - interval '10 minutes';`
-      );
-      return JSON.parse(engine(`SELECT public.fn_club_horses_arrive(${candidates});`));
-    },
-    /** The engine's own sweep of chairs whose player asked to leave. */
-    sweep: () =>
-      engine(`SELECT public.fn_cashout_seat_occupancy(user_id, table_id, seat_number, occupancy_id, 'voluntary')
-                FROM public.table_seats WHERE leave_pending AND left_at IS NULL;`),
-    leave: (who: string) =>
-      engine(`SELECT public.fn_cashout_seat_occupancy(user_id, table_id, seat_number, occupancy_id, 'voluntary')
-                FROM public.table_seats WHERE user_id = '${who}' AND left_at IS NULL;`),
-    /** A hand: chips cross the felt. */
-    wins: (winner: string, loser: string, amount: number) =>
-      engine(`UPDATE public.table_seats SET stack = stack - ${amount} WHERE user_id = '${loser}' AND left_at IS NULL;
-              UPDATE public.table_seats SET stack = stack + ${amount} WHERE user_id = '${winner}' AND left_at IS NULL;`),
-    seated: () =>
-      engine(`SELECT s.user_id FROM public.table_seats s JOIN public.profiles p ON p.id = s.user_id
-               WHERE s.left_at IS NULL AND p.is_horse ORDER BY s.joined_at, 1;`)
-        .split('\n')
-        .filter(Boolean),
-    leaving: () =>
-      Number(
-        engine(`SELECT count(*) FROM public.table_seats s JOIN public.profiles p ON p.id = s.user_id
-                      WHERE s.left_at IS NULL AND p.is_horse AND s.leave_pending;`)
-      ),
-    bank: (where = CLUB) =>
-      Number(engine(`SELECT chip_treasury FROM public.clubs WHERE id = '${where}';`)),
-    /** Every chip there is, to the cent, wherever it stands. */
-    chips: () =>
-      engine(`SELECT (SELECT sum(chip_treasury + promo_balance) FROM public.clubs)
-                   + (SELECT sum(chip_balance + promo_balance) FROM public.club_members)
-                   + (SELECT coalesce(sum(stack), 0) FROM public.table_seats WHERE left_at IS NULL);`),
-    /** Every balance a Horse or the bank holds is what its journal legs say. */
-    unexplained: () =>
-      engine(`WITH legs AS (
-          SELECT to_type AS kind, to_entity_id AS who, club_id, amount AS d FROM public.chip_ledger
-          UNION ALL SELECT from_type, from_entity_id, club_id, -amount FROM public.chip_ledger)
-        SELECT coalesce(string_agg(x.who::text || ' ' || x.held || ' ' || x.said, '; '), '') FROM (
-          SELECT c.id AS who, c.chip_treasury AS held, coalesce((SELECT sum(d) FROM legs WHERE kind = 'club_treasury' AND who = c.id), 0) AS said
-            FROM public.clubs c
-          UNION ALL
-          SELECT m.user_id, m.chip_balance, coalesce((SELECT sum(d) FROM legs WHERE kind = 'player_wallet' AND who = m.user_id AND club_id = m.club_id), 0)
-            FROM public.club_members m WHERE m.user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits)) x WHERE x.held <> x.said;`),
-    /** The Horses that are members of the club now. */
-    members: () =>
-      Number(
-        engine(`SELECT count(*) FROM public.club_members WHERE club_id = '${CLUB}' AND user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits)
-                      AND membership_lifecycle_status = 'active';`)
-      ),
-  };
-  return api;
-};
-type Club = ReturnType<typeof club>;
-
-/** Nothing of a Horse is left in the club, and no chip was made or lost. */
-const allHome = (c: Club, chips: string) => {
-  c.arrive(`'{}'::uuid[]`); // the floor's next look ends the memberships
-  expect(c.state()).toMatchObject({ playing: 0, chips_out: 0 });
-  expect(c.seated()).toEqual([]);
-  expect(c.members()).toBe(0);
-  expect(
-    c.engine(
-      `SELECT coalesce(sum(chip_balance + promo_balance), 0) FROM public.club_members WHERE user_id IN (SELECT horse_id FROM smarter_private.club_horse_visits);`
-    )
-  ).toMatch(/^0(\.00)?$/);
-  expect(c.chips()).toBe(chips);
-  expect(c.unexplained()).toBe('');
-};
-
-beforeAll(() => {
-  if (!bin) throw new Error('PostgreSQL binaries are required for the borrowed Horses regression');
-  scratch = mkdtempSync(resolve(tmpdir(), 'club-horses-'));
-  if (asRoot) chmodSync(scratch, 0o777);
-  socket = scratchPostgresSocket();
-  const data = resolve(scratch, 'data');
-  const log = resolve(scratch, 'postgres.log');
-  run('postgres', 'initdb', ['-D', data, '-A', 'trust']);
-  showServerLogWhenStartFails(log, () =>
-    run('postgres', 'pg_ctl', [
-      '-D',
-      data,
-      '-l',
-      log,
-      '-o',
-      scratchPostgresListenOptions(socket),
-      '-w',
-      'start',
-    ])
-  );
-  started = true;
-  run('postgres', 'psql', ['-X', '-q', '-c', 'CREATE DATABASE estate']);
-  const install = (text: string) =>
-    run('estate', 'psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1'], text);
-  install(
-    `${fixture('estate')}\n${fixture('tables')}\nSET check_function_bodies = off;\n${fixture('functions')}
-     ${fixture('replaced')}\n${fixture('stubs')}\n${fixture('triggers')}`
-  );
-  install(MIGRATION);
-  install(ONE_BUSY_CLUB);
-  install(`
-    INSERT INTO public.profiles(id, username, email, is_horse, horse_status, status)
-      SELECT ('00000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'p' || i,
-        CASE WHEN i = 1 THEN 'ca-customization-cert-postdeploy-standing-owner@example.invalid' ELSE 'p' || i || '@example.test' END,
-        i >= 50, CASE WHEN i >= 50 THEN 'available' END, 'active' FROM generate_series(1, 69) i WHERE i < 10 OR i >= 50;
-    INSERT INTO public.ca_horse_active_roster(horse_id, rank, hands, chosen_at) SELECT id, 1, 1, now() FROM public.profiles WHERE is_horse;
-    INSERT INTO public.ca_horse_fleet_register(horse_id) SELECT id FROM public.profiles WHERE is_horse;
-    INSERT INTO public.ca_horse_club_split_state(singleton, phase) VALUES (true, 'enforcing');
-    INSERT INTO public.ca_horse_club_assignments(horse_id, club_id) SELECT id, '${DEEP_STACK}' FROM public.profiles WHERE is_horse;
-    INSERT INTO public.clubs(id, name, owner_id, chip_treasury, union_id) VALUES
-      ('${CLUB}','River','${OWNER}',10000,NULL), ('${OTHER_CLUB}','Creek','${OWNER}',5000,NULL),
-      ('${REAL_CLUB}','Ocean','${ANN}',5000,NULL), ('${UNION}','Union House','${STRANGER}',0,NULL);
-    INSERT INTO public.unions(id, name, owner_id) VALUES ('${UNION}','Union','${STRANGER}');
-    SELECT set_config('app.club_membership_source','join_club',false) \\g /dev/null
-    INSERT INTO public.club_members(club_id, user_id, role, status) VALUES
-      ('${CLUB}','${OWNER}','owner','active'), ('${CLUB}','${CO_OWNER}','co_owner','active'),
-      ('${CLUB}','${ANN}','player','active'), ('${CLUB}','${BOB}','player','active'), ('${CLUB}','${CAT}','player','active'),
-      ('${OTHER_CLUB}','${BOB}','player','active'), ('${REAL_CLUB}','${ANN}','owner','active');
-    SELECT set_config('app.ledger_autoskip_club_members','1',false) \\g /dev/null
-    UPDATE public.club_members SET chip_balance = 1000 WHERE role = 'player';
-    INSERT INTO public.tables(id, club_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant) VALUES
-      ('${TABLE}','${CLUB}','Hold''em','waiting',1,2,80,200,6,'nlh'), ('${SECOND}','${CLUB}','Second','waiting',1,2,80,200,6,'nlh'),
-      ('${DUEL}','${CLUB}','Heads Up','waiting',1,2,80,200,2,'nlh'), ('${OTHER_TABLE}','${OTHER_CLUB}','Creek','waiting',1,2,80,200,6,'nlh');
-  `);
-}, 120_000);
-afterAll(() => {
-  if (started)
-    run('postgres', 'pg_ctl', ['-D', resolve(scratch, 'data'), '-m', 'immediate', '-w', 'stop']);
-  for (const dir of [scratch, socket]) if (dir) rmSync(dir, { recursive: true, force: true });
-});
 
 describe('who may turn Horses on', () => {
   it('an owner and a co-owner, in a club the stage includes, and nobody else', () => {
@@ -821,22 +625,6 @@ describe('a club is never stuck with Horses in it', () => {
   });
 });
 
-/** One session of its own: what it said, and how long it took. */
-const session = (c: Club, text: string) =>
-  new Promise<{ said: string; ms: number }>((done) => {
-    const from = Date.now();
-    const child = spawn(`${bin}/psql`, ['-X', '-At', '-q'], { env: environment(c.db) });
-    let said = '';
-    child.stdout.on('data', (part) => (said += part));
-    child.stderr.on('data', (part) => (said += part));
-    child.on('close', () => done({ said, ms: Date.now() - from }));
-    child.stdin.end(text);
-  });
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const cashOut = (who: string) =>
-  `SELECT public.fn_cashout_seat_occupancy(user_id, table_id, seat_number, occupancy_id, 'voluntary')
-     FROM public.table_seats WHERE user_id = '${who}' AND left_at IS NULL;`;
-
 describe("a person's own leave is never refused or held up because of a Horse", () => {
   it("with the bank busy, the setting busy and the Horse in somebody else's hands", async () => {
     const c = club();
@@ -909,7 +697,7 @@ describe("a person's own leave is never refused or held up because of a Horse", 
   }, 60_000);
 });
 
-describe('a union table, the Diamond Arena and a tournament never reach any of it', () => {
+describe('a union table, the Diamond Arena and a person in a tournament never reach any of it', () => {
   const [ARENA, HUB] = [id(110), 'fade0000-0000-0000-0000-000000000001'];
   const [UNION_TABLE, ARENA_TABLE, EVENT_TABLE, EVENT] = [id(210), id(211), id(212), id(310)];
   const estate = () => {
@@ -1007,15 +795,16 @@ describe('a union table, the Diamond Arena and a tournament never reach any of i
     }
   });
 
-  it('a tournament, even in a club that has Horses on loan', () => {
+  it('a person in a tournament, even in a club that has Horses on loan', () => {
     const c = estate();
     c.engine(sit(BOB, EVENT_TABLE, 2, CLUB));
     c.engine(sitOut(BOB, EVENT_TABLE));
     c.engine(
       `UPDATE public.table_seats SET left_at = now() WHERE user_id = '${BOB}' AND table_id = '${EVENT_TABLE}';`
     );
+    // Since 2027-01-02 a Horse may be lent for one event, so here alone it is asked whether it was lent for this one.
     expect(c.refusal(sit(HORSES[14], EVENT_TABLE, 3, CLUB))).toContain(
-      'AUTOMATED_PLAYER_HOUSE_BOARD_ONLY'
+      'REACHED club_horse_lent_for'
     );
   });
 });
@@ -1030,4 +819,24 @@ it('a browser can neither lend, nor ask for arrivals, nor read the books', () =>
     c.engine(`SELECT bool_or(has_table_privilege(r, 'smarter_private.' || t, 'SELECT')) FROM unnest(ARRAY['anon','authenticated','service_role']) r,
        unnest(ARRAY['club_horse_stage','club_horse_settings','club_horse_visits']) t;`)
   ).toBe('f');
+});
+
+it('a Horse nobody lent for an event is refused its entry and its chair, and a cash loan is not one', () => {
+  const c = club();
+  c.set(true);
+  c.sit(CAT, 1);
+  c.arrive();
+  const [lent] = c.seated();
+  const [event, table] = [id(311), id(213)];
+  c.engine(`SET session_replication_role = replica;
+    INSERT INTO public.tournaments(id, club_id, name, status) VALUES ('${event}','${CLUB}','Nightly','REGISTERING');
+    INSERT INTO public.tables(id, club_id, tournament_id, name, status, small_blind, big_blind, min_buy_in, max_buy_in, max_players, game_variant)
+      VALUES ('${table}','${CLUB}','${event}','Event','running',1,2,80,200,6,'nlh');
+    SET session_replication_role = origin;`);
+  for (const who of [lent, HORSES[14]])
+    expect(
+      c.refusal(
+        `INSERT INTO public.table_seats(table_id, user_id, club_id, seat_number, stack) VALUES ('${table}','${who}','${CLUB}',3,100);`
+      )
+    ).toContain('AUTOMATED_PLAYER_HOUSE_BOARD_ONLY');
 });

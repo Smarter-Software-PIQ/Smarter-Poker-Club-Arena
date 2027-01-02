@@ -131,7 +131,11 @@
   },
   "lint-staged": {
     "src/**/*.{ts,tsx}": [
+      "node scripts/dev/check-staged-client-guards.mjs",
       "eslint --fix"
+    ],
+    "src/**/*.css": [
+      "node scripts/dev/check-staged-client-guards.mjs"
     ],
     "tests/**/*.{ts,tsx}": [
       "eslint --fix"

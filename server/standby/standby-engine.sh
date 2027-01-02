@@ -1430,6 +1430,24 @@ v=d
 for k in sys.argv[1].split('.'): v=v.get(k) if isinstance(v,dict) else None
 print('' if v is None else v)" "$1"; }
 
+# THE LIVE ENGINE IS ASKED AGAIN WHILE IT IS BEING REPLACED (2027-01-02). It
+# answers nobody for two or three minutes of every cutover, eight times a day. A
+# certification that reached its rehearsal at 07:01:08 Chicago asked once, was
+# told 503, and refused 39bdb629 as serving_baseline_unknown though nothing was
+# wrong with it. This waits for an answer for up to 8 minutes, longer than the
+# break; an engine that is silent longer still refuses the certificate.
+SERVING_ANSWER_WAIT_S=480
+serving_release() {
+  local deadline=$(( $(date +%s) + SERVING_ANSWER_WAIT_S )) sha
+  while :; do
+    sha=$(curl -fsS -m 10 https://engine.smarter.poker/health | health_field releaseSha) || sha=''
+    if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then printf '%s\n' "$sha"; return 0; fi
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    log "the live engine gave no release; asking again in 15 s"
+    sleep 15
+  done
+}
+
 wait_live() {
   local deadline=$(( $(date +%s) + $1 )) h l
   while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -3892,8 +3910,7 @@ cmd_certify() {
   local player_reconnect=false rehearsal_failure=null
   local SWAP_PEAK_DB_CONNECTIONS=null rollback_db_conns=null forward_db_conns=null swap_peak_db_connections=null
   if [ "$verdict" = pass ]; then
-    if ! serving=$(curl -fsS -m 10 https://engine.smarter.poker/health | health_field releaseSha) \
-       || ! [[ "$serving" =~ ^[0-9a-f]{40}$ ]]; then
+    if ! serving=$(serving_release); then
       record 'serving_baseline_unknown'
     elif [ "$serving" != "$sha" ]; then
       STANDBY_SERVING_SHA="$serving"

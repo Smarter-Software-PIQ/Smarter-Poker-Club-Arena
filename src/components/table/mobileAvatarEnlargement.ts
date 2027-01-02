@@ -372,17 +372,25 @@ export function mobileAvatarPaintSupported(scaler: HTMLElement, page: HTMLElemen
   );
 }
 
+/** The chairs in order round the table, each chair's angle worked out once. */
+function ringOrder(scaler: HTMLElement): HTMLElement[] {
+  return Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper'), (wrapper) => ({
+    wrapper,
+    angle:
+      (Math.atan2(50 - parseFloat(wrapper.style.left), parseFloat(wrapper.style.top) - 50) +
+        2 * Math.PI) %
+      (2 * Math.PI),
+  }))
+    .sort((a, b) => a.angle - b.angle)
+    .map(({ wrapper }) => wrapper);
+}
+
 function profileFor(image: HTMLImageElement, scaler: HTMLElement, page: HTMLElement) {
   if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const key = mobileProfileKey(page);
-  const ring = Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper')).sort((a, b) => {
-    const angle = (e: HTMLElement) =>
-      (Math.atan2(50 - parseFloat(e.style.left), parseFloat(e.style.top) - 50) + 2 * Math.PI) %
-      (2 * Math.PI);
-    return angle(a) - angle(b);
-  });
+  const ring = ringOrder(scaler);
   if (
     page.dataset.killEnabled !== 'false' ||
     ![2, 3, 4, 5, 6].includes(Number(page.dataset.holeCardCount))
@@ -843,12 +851,7 @@ export function enlargeMobileAvatars(
   if (!surface) return;
   const felt = surface.getBoundingClientRect();
   const ratio = tableRenderScale(scaler);
-  const ring = Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper')).sort((a, b) => {
-    const angle = (e: HTMLElement) =>
-      (Math.atan2(50 - parseFloat(e.style.left), parseFloat(e.style.top) - 50) + 2 * Math.PI) %
-      (2 * Math.PI);
-    return angle(a) - angle(b);
-  });
+  const ring = ringOrder(scaler);
   const profileKey = mobileProfileKey(page);
   const profiles = MOBILE_PROFILES[profileKey];
   if (
@@ -945,55 +948,73 @@ export function enlargeMobileAvatars(
     width: viewport.width,
     height: viewport.bottom + 1e6,
   };
-  const apply = (item: Prepared, choice: PaintChoice, clipBottom: number) => {
-    const { e } = item;
-    state?.choices.set(e.image, choice);
-    // Keep brightness/saturation (including folds). An enlarged soft shadow
-    // must not spread onto felt that the original art left clear.
-    // The active spotlight is a transient CSS leaf filter, never part of
-    // the locked portrait paint. Capturing it here would leave the previous
-    // actor bright after the turn moves to another chair.
-    const transientStatus =
-      e.seat.matches('.seat--away, .seat--sitting_out') ||
-      !!e.seat.closest('.table-page--winner-flash, .seat-wrapper--dim');
-    const spotlight =
-      e.seat.closest('.seat-wrapper--spot') && !e.seat.classList.contains('seat--folded');
-    const filter =
-      spotlight || transientStatus
-        ? e.image.style.getPropertyValue('--sp-mobile-filter') || 'none'
-        : getComputedStyle(e.image)
-            .filter.replace(/drop-shadow\((?:[^()]|\([^()]*\))*\)/g, '')
-            .trim();
-    // A no-op function composes with transient CSS effects; the keyword none does not.
-    e.image.style.setProperty(
-      '--sp-mobile-filter',
-      !filter || filter === 'none' ? 'brightness(1)' : filter
-    );
-    const normal = parseFloat(e.avatar.style.getPropertyValue('--sp-opponent-art-scale')) || 1;
-    const chrome = getComputedStyle(e.avatar);
-    const appearance = {
-      border: chrome.borderTopWidth,
-      'border-style': chrome.border,
-      background: chrome.background,
-      shadow: chrome.boxShadow,
-      overflow: chrome.overflow,
-    };
-    for (const [name, value] of Object.entries(appearance))
-      e.avatar.style.setProperty(`--sp-mobile-${name}`, value);
-    e.avatar.style.setProperty('--sp-mobile-art-scale', String(choice.scale));
-    e.avatar.style.setProperty('--sp-mobile-art-x', `${choice.x / (ratio * normal)}px`);
-    e.avatar.style.setProperty('--sp-mobile-art-y', `${choice.y / (ratio * normal)}px`);
-    if (Number.isFinite(clipBottom)) {
+  /** Paints every portrait in three steps: read them all, write them all, then
+   * read where they landed and clip them. Each portrait's reads depend only on
+   * that portrait, so the answers are those of one at a time; but writing one
+   * and reading it back before the next made the browser lay the table out
+   * again for every chair, on every pass (2027-01-02). */
+  const applyAll = (
+    paints: ReadonlyArray<{ item: Prepared; choice: PaintChoice; clipBottom: number }>
+  ) => {
+    const reads = paints.map(({ item: { e }, choice }) => {
+      state?.choices.set(e.image, choice);
+      // Keep brightness/saturation (including folds). An enlarged soft shadow
+      // must not spread onto felt that the original art left clear.
+      // The active spotlight is a transient CSS leaf filter, never part of
+      // the locked portrait paint. Capturing it here would leave the previous
+      // actor bright after the turn moves to another chair.
+      const transientStatus =
+        e.seat.matches('.seat--away, .seat--sitting_out') ||
+        !!e.seat.closest('.table-page--winner-flash, .seat-wrapper--dim');
+      const spotlight =
+        e.seat.closest('.seat-wrapper--spot') && !e.seat.classList.contains('seat--folded');
+      const filter =
+        spotlight || transientStatus
+          ? e.image.style.getPropertyValue('--sp-mobile-filter') || 'none'
+          : getComputedStyle(e.image)
+              .filter.replace(/drop-shadow\((?:[^()]|\([^()]*\))*\)/g, '')
+              .trim();
+      const chrome = getComputedStyle(e.avatar);
+      return {
+        filter,
+        normal: parseFloat(e.avatar.style.getPropertyValue('--sp-opponent-art-scale')) || 1,
+        appearance: {
+          border: chrome.borderTopWidth,
+          'border-style': chrome.border,
+          background: chrome.background,
+          shadow: chrome.boxShadow,
+          overflow: chrome.overflow,
+        },
+      };
+    });
+    paints.forEach(({ item: { e }, choice }, i) => {
+      const { filter, normal, appearance } = reads[i];
+      // A no-op function composes with transient CSS effects; the keyword none does not.
+      e.image.style.setProperty(
+        '--sp-mobile-filter',
+        !filter || filter === 'none' ? 'brightness(1)' : filter
+      );
+      for (const [name, value] of Object.entries(appearance))
+        e.avatar.style.setProperty(`--sp-mobile-${name}`, value);
+      e.avatar.style.setProperty('--sp-mobile-art-scale', String(choice.scale));
+      e.avatar.style.setProperty('--sp-mobile-art-x', `${choice.x / (ratio * normal)}px`);
+      e.avatar.style.setProperty('--sp-mobile-art-y', `${choice.y / (ratio * normal)}px`);
+      painted.set(e.seat, choice.parts);
+    });
+    const clips = paints.map(({ item: { e }, clipBottom }) => {
+      if (!Number.isFinite(clipBottom)) return null;
       const imageBox = e.image.getBoundingClientRect();
-      const clip = Math.max(
+      return `${Math.max(
         0,
         ((imageBox.bottom - clipBottom) / imageBox.height) * e.image.offsetHeight
-      );
-      const value = `${clip}px`;
+      )}px`;
+    });
+    paints.forEach(({ item: { e } }, i) => {
+      const value = clips[i];
+      if (value === null) return;
       state?.clips.set(e.image, value);
       e.image.style.setProperty('--sp-mobile-clip-bottom', value);
-    }
-    painted.set(e.seat, choice.parts);
+    });
   };
   const peers = (item: Prepared) => {
     const list = item.obstacles.slice();
@@ -1035,17 +1056,20 @@ export function enlargeMobileAvatars(
   if (!lock?.uniform && (paintPending || showdownPending)) prepared.length = 0;
   if (prepared.length && lock?.uniform) {
     const size = lock.uniform;
-    prepared.forEach((item) => {
-      const clipBottom = Math.min(item.paintBottom, item.plateTop);
-      const cached = state?.choices.get(item.e.image);
-      apply(
-        item,
-        cached && cached.scale === size
-          ? rebaseChoice(cached, item.origin, k)!
-          : fixedChoice(item.e.parts, item.origin, clipBottom, size),
-        clipBottom
-      );
-    });
+    applyAll(
+      prepared.map((item) => {
+        const clipBottom = Math.min(item.paintBottom, item.plateTop);
+        const cached = state?.choices.get(item.e.image);
+        return {
+          item,
+          choice:
+            cached && cached.scale === size
+              ? rebaseChoice(cached, item.origin, k)!
+              : fixedChoice(item.e.parts, item.origin, clipBottom, size),
+          clipBottom,
+        };
+      })
+    );
   } else if (prepared.length) {
     // Fit as if every chair were occupied, so the locked size still holds when
     // the ring fills: each empty chair takes a stand-in portrait (its mirror
@@ -1283,12 +1307,13 @@ export function enlargeMobileAvatars(
         if (readable(rungs[i])) best = fitsAll(rungs[i]);
     }
     if (lock && best) lock.uniform = best[0].scale;
-    prepared.forEach((item, i) => {
-      const choice = best
-        ? best[i]
-        : { scale: 1, x: 0, y: 0, parts: item.e.parts, origin: item.origin };
-      apply(item, choice, Math.min(item.paintBottom, item.plateTop));
-    });
+    applyAll(
+      prepared.map((item, i) => ({
+        item,
+        choice: best ? best[i] : { scale: 1, x: 0, y: 0, parts: item.e.parts, origin: item.origin },
+        clipBottom: Math.min(item.paintBottom, item.plateTop),
+      }))
+    );
   }
   // A portrait left unzoomed by this fit keeps no zoom-only filter or clip.
   scaler.querySelectorAll<HTMLImageElement>('.seat__avatar-img').forEach((image) => {
@@ -1347,6 +1372,7 @@ export function enlargeMobileFrames(
       o.getBoundingClientRect() as PaintBox,
     ])
   );
+  const grown: Array<{ info: HTMLElement; rect: DOMRect; next: PaintBox }> = [];
   for (const info of scaler.querySelectorAll<HTMLElement>('.seat:not(.seat--empty) .seat__info')) {
     const rect = info.getBoundingClientRect();
     const obstacles = objects
@@ -1379,14 +1405,20 @@ export function enlargeMobileFrames(
     if (!choice) continue;
     state?.frames.set(info, choice);
     if (choice.scale === 1) continue;
-    if (info.style.getPropertyValue('--sp-frame-w')) {
+    const next = choice.parts[0];
+    boxes.set(info, next);
+    grown.push({ info, rect, next });
+  }
+  // The plates are measured above and written below, never one at a time: a
+  // frame is drawn over its plate and moves nothing that was measured.
+  for (const { info } of grown)
+    if (info.style.getPropertyValue('--sp-frame-w'))
       for (const name of frameProperties) info.style.removeProperty(name);
-    }
-    const style = getComputedStyle(info),
-      next = choice.parts[0];
+  const frames = grown.map(({ info, rect, next }) => {
+    const style = getComputedStyle(info);
     const borderLeftWidth = parseFloat(style.borderLeftWidth) || 0;
     const borderTopWidth = parseFloat(style.borderTopWidth) || 0;
-    const values = {
+    return {
       x: `${(next.left - rect.left) / ratio - borderLeftWidth}px`,
       y: `${(next.top - rect.top) / ratio - borderTopWidth}px`,
       w: `${next.width / ratio}px`,
@@ -1397,8 +1429,9 @@ export function enlargeMobileFrames(
       radius: style.borderRadius,
       shadow: style.boxShadow,
     };
-    for (const [name, value] of Object.entries(values))
+  });
+  grown.forEach(({ info }, i) => {
+    for (const [name, value] of Object.entries(frames[i]))
       info.style.setProperty(`--sp-frame-${name}`, value);
-    boxes.set(info, next);
-  }
+  });
 }

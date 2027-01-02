@@ -55,3 +55,58 @@ export async function clubHorseArrivals(free: readonly string[]): Promise<ClubHo
     return [];
   }
 }
+
+/**
+ * ITS SIT & GOS AND TOURNAMENTS (owner order, 2027-01-02). The database owns these too: which event, the pace, the loan,
+ * the entry and the way home (public.fn_club_horses_arrive_at_events, 20270102073255).
+ *
+ * The engine only asks, on a short beat of its own. A Horse comes in over two looks, and the floor's cycle is thirty
+ * seconds at best and can overrun by minutes, so a person in a Spin would be left waiting. What a beat offers is what the
+ * floor last found free; the database checks each one again. When the floor has not looked for a while nobody is offered,
+ * and the call is still made, because the same door brings Horses home.
+ */
+export const CLUB_EVENT_BEAT_MS = 10_000;
+const FREE_IS_KNOWN_MS = 5 * 60_000;
+/** Until the door is installed it is asked for once in a while, and nothing is reported. */
+const NOT_INSTALLED_MS = 10 * 60_000;
+
+export class ClubHorseEvents {
+  private free: readonly string[] = [];
+  private freeAt = Number.NEGATIVE_INFINITY;
+  private asking = false;
+  private notBefore = 0;
+
+  /** The floor found these free just now. */
+  remember(horseIds: readonly string[], nowMs: number): void {
+    this.free = horseIds;
+    this.freeAt = nowMs;
+  }
+
+  async beat(nowMs: number): Promise<void> {
+    if (this.asking || nowMs < this.notBefore) return;
+    this.asking = true;
+    try {
+      const offered = nowMs - this.freeAt <= FREE_IS_KNOWN_MS ? this.free : [];
+      const { data, error } = await supabase.rpc('fn_club_horses_arrive_at_events', {
+        p_candidates: offered,
+      });
+      if (error?.code === 'PGRST202' || error?.code === '42883') {
+        this.notBefore = nowMs + NOT_INSTALLED_MS;
+        return;
+      }
+      if (error) {
+        reportError(new Error(error.message), 'HorseFleet.club_horses_arrive_at_events');
+        return;
+      }
+      const answer = data as { joined?: unknown[]; refused?: unknown[] } | null;
+      if (answer?.joined?.length || answer?.refused?.length)
+        console.log(
+          `[HorseFleet] club Horses in events: ${JSON.stringify({ joined: answer.joined, refused: answer.refused }).slice(0, 600)}`
+        );
+    } catch (err) {
+      reportError(err, 'HorseFleet.club_horses_arrive_at_events');
+    } finally {
+      this.asking = false;
+    }
+  }
+}

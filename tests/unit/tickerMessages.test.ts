@@ -53,7 +53,6 @@ function upcoming(over: Partial<UpcomingTournament> = {}): UpcomingTournament {
     buyIn: 9,
     buyInFee: 2,
     registered: 24,
-    isRegistered: false,
     ...over,
   };
 }

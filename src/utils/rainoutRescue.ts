@@ -90,6 +90,8 @@ export const EXPLICIT_ARRIVAL_INTENT_KEYS = [
   'invite',
 ] as const;
 
+export const VALID_TABLE_CODE_RE = /^[A-Z0-9-]{4,24}$/i;
+
 export function hasExplicitArrivalIntent(rawSearch: string): boolean {
   if (!rawSearch || rawSearch.length <= 1) return false;
   const params = new URLSearchParams(rawSearch);
@@ -103,13 +105,12 @@ export function hasExplicitArrivalIntent(rawSearch: string): boolean {
       return normalized === '1' || normalized === 'true';
     }
     if (key === 'return_clock') {
-      return /^[A-Z0-9_-]{3,16}$/i.test(trimmed);
+      return VALID_TABLE_CODE_RE.test(trimmed);
     }
     return true;
   });
 }
 
-const VALID_TABLE_CODE_RE = /^[A-Z0-9]{2,10}(?:-[A-Z0-9]{2,16})+$/;
 const MAX_TABLE_CODE_LENGTH = 24;
 const NUMERIC_STRING_RE = /^-?\d+(?:\.\d+)?$/;
 const DEFAULT_EXPECTED_PLAYERS = 9;
@@ -450,11 +451,16 @@ export function buildClubArenaInviteUrl(clubJoinUrlOrCode: string | number): str
 
 export function buildWorldHubRescueReturnUrl(
   tableCode: string | null | undefined,
-  clubJoinUrlOrCode: string | number | null | undefined
+  clubJoinUrlOrCode: string | number | null | undefined,
+  mode?: RainoutArrivalMode
 ): string | null {
   const validTableCode = sanitizeTableCode(tableCode ?? null);
   if (!validTableCode || clubJoinUrlOrCode == null) return null;
   const clubJoinUrl = buildClubArenaInviteUrl(clubJoinUrlOrCode);
   if (!clubJoinUrl) return null;
-  return `${WORLD_HUB_WEB_ORIGIN}/tv/${encodeURIComponent(validTableCode)}?rescueUrl=${encodeURIComponent(clubJoinUrl)}`;
+  const encodedTable = encodeURIComponent(validTableCode);
+  const encodedUrl = encodeURIComponent(clubJoinUrl);
+  return mode === 'warmup'
+    ? `${WORLD_HUB_WEB_ORIGIN}/tv/${encodedTable}?warmupUrl=${encodedUrl}&mode=warmup`
+    : `${WORLD_HUB_WEB_ORIGIN}/tv/${encodedTable}?rescueUrl=${encodedUrl}`;
 }

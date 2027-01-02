@@ -233,8 +233,11 @@ describe('the post-seal Backup certifies the next candidate (O24)', () => {
     // rehearses; the custody proof has just shown that to be the sealed build.
     const standby = read('server/standby/standby-engine.sh');
     const certifyBody = standby.slice(standby.indexOf('cmd_certify() {'));
-    expect(certifyBody).toMatch(
-      /serving=\$\(curl -fsS -m 10 https:\/\/engine\.smarter\.poker\/health \| health_field releaseSha\)/
+    // Since 2027-01-02 it asks again while a cutover keeps the live engine silent.
+    expect(certifyBody).toContain('if ! serving=$(serving_release); then');
+    const ask = standby.slice(standby.indexOf('serving_release() {'));
+    expect(ask.slice(0, ask.indexOf('\n}\n'))).toContain(
+      'curl -fsS -m 10 https://engine.smarter.poker/health | health_field releaseSha'
     );
     expect(certifyBody).toContain('certified_player_swap "$sha" "$serving"');
     expect(certifyBody).toContain('"rehearsedServingSha": sys.argv[2]');

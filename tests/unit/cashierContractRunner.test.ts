@@ -119,6 +119,26 @@ describe('cashier database contract runner', () => {
     expect(pin).toBe(hash);
   });
 
+  it('accepts the membership read by its own key only as the body of the migration it names', () => {
+    const migration = readFileSync(
+      resolve(
+        __dirname,
+        '../../supabase/migrations/20270102103051_one_membership_is_read_by_its_own_key.sql'
+      ),
+      'utf8'
+    );
+    const body = migration.match(
+      /CREATE OR REPLACE FUNCTION public\.fn_cashier_member_is_active[\s\S]*?AS \$function\$([\s\S]*?)\$function\$/
+    )![1];
+    const contract = readPsqlFreeContract();
+    expect(contract).toContain(
+      `'one_row_successor_hash', '${createHash('md5').update(body).digest('hex')}'`
+    );
+    expect(contract).toContain(
+      "IF v_membership_one_row_installed AND v_item ? 'one_row_successor_hash' THEN"
+    );
+  });
+
   it('pins only the approved launch boundary addition to the Club Bank read', () => {
     const launch = readFileSync(
       resolve(

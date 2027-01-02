@@ -12,10 +12,10 @@
  *
  * This module extends the deterministic `[0.80, 0.95]` pot-increment nut-value band across:
  *   1. PLO6 cash (pot-limit postflop nut-class bets and raises at 95%-100% of the pot increment),
- *   2. NLH cash (no-limit postflop nut-class bets and raises at 96%-100% of the pot increment; deliberate
- *      overbets > 100% pot and sub-96% value sizes are left untouched),
- *   3. PLO4 / PLO5 / PLO6 / NLH tournaments when deep enough that the wager is not a stack-committing jam
- *      (`heroAdditional < 0.70 * effectiveStack`).
+ *   2. NLH cash (no-limit postflop nut-class and near-nut `cat >= 6` Full House / Nut Flush bets and raises at
+ *      96%-100% of the pot increment; deliberate overbets > 100% pot and sub-96% value sizes are left untouched),
+ *   3. PLO4 / PLO5 / PLO6 / NLH tournaments when non-all-in (`heroAdditional < 0.92 * effectiveStack`, including
+ *      the `[0.70, 0.92)` effective-stack band previously flattened to `100.0%` pot).
  *
  * Pure and 100% deterministic: keyed strictly on Hero's own hole cards and the dealt community cards
  * (zero `Math.random()`, zero `fastRandom()`, zero `user_id`, zero clock). Preserves exact all-in jams,
@@ -26,7 +26,7 @@
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { RANKS, SUITS } from './PokerEngine.js';
-import { scoreHoldem, variantInfo, type VariantInfo } from './HorseEval.js';
+import { nlhNutStatus, scoreHoldem, variantInfo, type VariantInfo } from './HorseEval.js';
 import { omahaCurrentNuts } from './HorseOmahaCurrentNuts.js';
 import { omahaNutClassNow } from './HorseOmahaMadeHandDefense.js';
 import {
@@ -41,8 +41,8 @@ import { hasRiverNuts } from './HorseRiverNuts.js';
 export const NLH_NUT_VALUE_FULL_POT_FROM = 0.96;
 /** Maximum pot-increment fraction treated as a flat full-pot wager (deliberate > 1.0x overbets stay untouched). */
 export const NUT_VALUE_FULL_POT_CEILING = 1.0;
-/** Tournament non-committing depth ceiling: only vary nut bets strictly below 70% of effective stack. */
-export const TOURNAMENT_NUT_BAND_MAX_EFFECTIVE_STACK_FRAC = 0.7;
+/** Tournament non-committing depth ceiling: vary nut bets strictly below 92% of effective stack (including [0.70, 0.92)). */
+export const TOURNAMENT_NUT_BAND_MAX_EFFECTIVE_STACK_FRAC = 0.92;
 
 const BOARD_LEN: Readonly<Record<string, number>> = Object.freeze({ flop: 3, turn: 4, river: 5 });
 
@@ -178,6 +178,64 @@ export function hasHoldemCurrentNuts(hero: SeatPlayer, gs: HorseGameStateV2): bo
   return beatsAtLeastOne;
 }
 
+/**
+ * Hold'em exact current nuts OR near-nut monster (`cat >= 6` Nut Flush, non-underfull Full House, or Quads+)
+ * improving strictly over the public board alone, so `fullPotNearPotWager` never flattens near-nut Full Houses
+ * (`AA` on `A-7-7-2-3`) or paired-board Nut Flushes (`As Ks` on `Qs Js 4s 4d 2c`) to `100.0%` pot every time.
+ */
+export function hasHoldemCurrentNutsOrNearNutMonster(
+  hero: SeatPlayer,
+  gs: HorseGameStateV2
+): boolean {
+  if (hasHoldemCurrentNuts(hero, gs)) return true;
+  const want = BOARD_LEN[gs.stage as string];
+  const board = gs.communityCards ?? [];
+  if (want === undefined || board.length !== want) return false;
+  if (!Array.isArray(hero.cards) || hero.cards.length !== 2) return false;
+  const dead = hero.knownDeadCards ?? [];
+  const known = [...hero.cards, ...board, ...dead];
+  if (known.some((c) => !validCard(c))) return false;
+  const seen = new Set(known.map(cardKey));
+  if (seen.size !== known.length) return false;
+
+  const totalLen = 2 + board.length;
+  const heroScore = scoreHoldem([...hero.cards, ...board], totalLen, false);
+  if (board.length === 5 && heroScore <= scoreHoldem(board, 5, false)) return false;
+  const cat = Math.floor(heroScore / 0x100000);
+  if (cat < 6) return false;
+  if (cat >= 8) return true;
+
+  const boardRankCounts = new Map<number, number>();
+  for (const c of board) {
+    const rv = RANK_CODE[c.rank] ?? 0;
+    if (rv > 0) boardRankCounts.set(rv, (boardRankCounts.get(rv) ?? 0) + 1);
+  }
+  let maxBoardRankCount = 0;
+  let pairCount = 0;
+  let maxUnpairedBoardRank = 0;
+  for (const [rv, cnt] of boardRankCounts) {
+    if (cnt > maxBoardRankCount) maxBoardRankCount = cnt;
+    if (cnt >= 2) pairCount++;
+    if (cnt === 1 && rv > maxUnpairedBoardRank) maxUnpairedBoardRank = rv;
+  }
+
+  const h0 = RANK_CODE[hero.cards[0]!.rank] ?? 0;
+  const h1 = RANK_CODE[hero.cards[1]!.rank] ?? 0;
+  if (board.length < 5 && (boardRankCounts.get(h0) ?? 0) >= 3 && h0 === h1) return false;
+
+  const ns = nlhNutStatus([hero.cards[0]!, hero.cards[1]!], [...board], false);
+  if (cat === 7) {
+    if (ns.underfull) return false;
+    // If trips sit completely on the board, require pocket pair >= highest unpaired board card.
+    if (maxBoardRankCount >= 3 && !(h0 === h1 && h0 >= maxUnpairedBoardRank)) {
+      return false;
+    }
+    return true;
+  }
+  // cat === 6: Nut Flush (`higherFlushRanks === 0`) on non-double-paired / non-trips board
+  return ns.higherFlushRanks === 0 && pairCount < 2 && maxBoardRankCount < 3;
+}
+
 /** Exact cross-game postflop nut-class predicate for PLO4/PLO5/PLO6 and NLH (public board + Hero's own cards). */
 export function hasCrossGamePostflopNutClass(
   hero: SeatPlayer,
@@ -192,7 +250,7 @@ export function hasCrossGamePostflopNutClass(
         true
     );
   }
-  return hasHoldemCurrentNuts(hero, gs);
+  return hasHoldemCurrentNutsOrNearNutMonster(hero, gs);
 }
 
 /**

@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaOpponentLifetimeHud",
+  "ledger": {
+    "receipts": []
+  },
+  "referenceDecisionSources": {
+    "src/engine/HorseOmahaCashDiscipline.ts": "OMAHA-M1 PLO4, PLO5, and PLO6 cash turn nut-redraw and small-bet river straight/flush overcall defense, cash turn/river omahaOwnBetRules check-to-bet underpair and un-boated bare-trips blocks, capped-3-bettor IP turn ev_bet preservation, ultra-low-SPR 3-bet-pot flop commitment rescue, de-stacked first-in open playability, OOP 3-bet/4-bet cold-call and limp-4-bet discipline with HU AAxx opener defense, and smooth Empirical-Bayes small-bet response blending with 3-bet-pot micro-bet floor (2027-01-02)"
+  }
+}

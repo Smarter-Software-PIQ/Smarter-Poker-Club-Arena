@@ -1115,13 +1115,31 @@ describe('LAW 3: Classic NLH VPIP-Floor Raise Call-Down Block & Classic/Lightnin
         nlhFloorCushionSlack: 2,
       })
     ).toBe(true);
-    // Late position (CO = 3 behind, BTN = 2 behind) does NOT wait:
+    // All non-BB seats (CO = 3 behind, BTN = 2 behind, SB = 1 behind) wait on cushion >= 2; BB (0 behind) does NOT:
     expect(
       vpipVoluntaryEarlyPositionNlhTrashWait({
         active: true,
         isOmaha: false,
         cards: cards('7c 2d'),
         playersBehind: 3,
+        nlhFloorCushionSlack: 3,
+      })
+    ).toBe(true);
+    expect(
+      vpipVoluntaryEarlyPositionNlhTrashWait({
+        active: true,
+        isOmaha: false,
+        cards: cards('7c 2d'),
+        playersBehind: 1,
+        nlhFloorCushionSlack: 2,
+      })
+    ).toBe(true);
+    expect(
+      vpipVoluntaryEarlyPositionNlhTrashWait({
+        active: true,
+        isOmaha: false,
+        cards: cards('7c 2d'),
+        playersBehind: 0,
         nlhFloorCushionSlack: 3,
       })
     ).toBe(false);
@@ -1206,7 +1224,7 @@ describe('LAW 3: Classic NLH VPIP-Floor Raise Call-Down Block & Classic/Lightnin
       'fold'
     );
 
-    // Late position BTN with same 83o on same Lightning cushion still limps!
+    // Late position BTN with same 83o on same Lightning cushion (>= 2) also waits and folds!
     const lightningBtnCushion = buildSixMaxCashPreflop({
       heroSeat: 4,
       heroCards: '8h 3d',
@@ -1222,7 +1240,7 @@ describe('LAW 3: Classic NLH VPIP-Floor Raise Call-Down Block & Classic/Lightnin
       },
     });
     expect(decideAndVerifyReceipts(lightningBtnCushion.hero, lightningBtnCushion.gs).action).toBe(
-      'call'
+      'fold'
     );
 
     // Cliff (12/29 entered -> cushionHands = 1, within 1 hand of dropping below 40%): UTG 72o limps 100%!

@@ -10,6 +10,10 @@ const mocks = vi.hoisted(() => ({
   tables: {} as Record<string, Array<Record<string, unknown>>>,
   raiseAlert: vi.fn(async (..._args: unknown[]) => undefined),
   reportError: vi.fn(),
+  fixtureAccount: vi.fn((_owner: unknown): { data: boolean | null; error: unknown } => ({
+    data: false,
+    error: null,
+  })),
 }));
 
 vi.mock('./supabase/client.js', () => {
@@ -44,10 +48,12 @@ vi.mock('./supabase/client.js', () => {
     };
     return q;
   };
-  const rpc = async (name: string) =>
+  const rpc = async (name: string, args: Record<string, unknown> = {}) =>
     name === 'fn_ca_guarantee_funding'
       ? { data: { guarantee: 5, net_coverage: 2.7, house_posted: 2.3 }, error: null }
-      : { data: null, error: null };
+      : name === 'fn_ca_is_fixture_account'
+        ? mocks.fixtureAccount(args.p_user_id)
+        : { data: null, error: null };
   return { supabase: { from, rpc }, mintServiceClient: () => ({ from, rpc }) };
 });
 vi.mock('./errorReporter.js', () => ({ reportError: mocks.reportError }));
@@ -86,7 +92,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.tables = {
     ca_arena_settings: [{ id: 1, club_id: ARENA, tournaments_enabled: false }],
-    clubs: [{ id: CLUB, union_id: null }],
+    clubs: [{ id: CLUB, union_id: null, owner_id: 'owner' }],
     tournaments: [closedEvent],
   };
 });
@@ -122,4 +128,26 @@ it('reads only closed guarantees from the last twelve hours, and leaves a closed
   const hosts = await fundedOverlayHosts(NOW);
   expect(hosts).toHaveLength(2);
   expect(hosts[1]).toBe(CLUB);
+});
+
+/** The event of 2027-01-01 was a release check's own, and so were 13 of the 15 money alerts open a day later. */
+const reported = async (answer: { data: boolean | null; error: unknown }) => {
+  // Each event is reported once in a process, so each case closes one of its own.
+  const id = `${EVENT.slice(0, -2)}${String(mocks.fixtureAccount.mock.calls.length + 10)}`;
+  const { reportFundedOverlaysOnce } = await import('./HorseOverlayGuard.js');
+  mocks.tables.tournaments = [{ ...closedEvent, id: `${id}${answer.data}` }];
+  mocks.fixtureAccount.mockReturnValueOnce(answer);
+  await reportFundedOverlaysOnce(CLUB, () => true, NOW);
+  expect(mocks.fixtureAccount).toHaveBeenCalledWith('owner');
+  return mocks.raiseAlert.mock.calls.length;
+};
+
+it("a release check's own event files nothing about itself", async () => {
+  expect(await reported({ data: true, error: null })).toBe(0);
+});
+
+it("a real club's event is reported, and so is one whose owner could not be asked about", async () => {
+  expect(await reported({ data: false, error: null })).toBe(1);
+  mocks.raiseAlert.mockClear();
+  expect(await reported({ data: null, error: { message: 'timeout' } })).toBe(1);
 });

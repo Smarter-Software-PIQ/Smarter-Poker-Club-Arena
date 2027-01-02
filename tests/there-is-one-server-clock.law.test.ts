@@ -204,6 +204,12 @@ describe('LAW 5 - server-stamped deadlines use serverNow()', () => {
     'restartWindowUntil',
     'resume_expected_at',
     'server_time_ms',
+    // 2027-01-02: these five were still read on the phone's clock. Seven players
+    // in thirty days carried a phone 5 seconds to 5 minutes ahead: a Run It offer
+    // showed them 0 seconds, and Auto Add-On never bought for a phone a minute ahead.
+    'ritDeadlineRef',
+    'deadlineTs',
+    'endsAtMs',
   ];
 
   const stampPatterns = SERVER_STAMPS.map((id) => ({
@@ -248,6 +254,12 @@ describe('LAW 5 - server-stamped deadlines use serverNow()', () => {
     ['src/lib/sitOutDeadline.ts', 'params.now ?? serverNow()'],
     ['src/hooks/useMaintenanceBreak.ts', 'state.breakEndsAtMs - serverNow()'],
     ['src/services/EngineStateClient.ts', 'serverNow() < this.restartWindowUntil'],
+    ['src/pages/TablePage.tsx', 'ritDeadlineRef.current - serverNow()'],
+    ['src/pages/TablePage.tsx', '(addOnPeriod.endsAtMs ?? 0) > serverNow()'],
+    ['src/pages/TablePage.tsx', 'serverNow() + Math.max(0, timeBankTimeRemaining) * 1000'],
+    ['src/pages/TablePage.tsx', 'remaining === null ? undefined : serverNow() + remaining'],
+    ['src/services/tournamentEventBridge.ts', '(endsAt - serverNow()) / 60000'],
+    ['src/services/TournamentService.ts', 'const clickedAtMs = serverNow()'],
   ])('%s reads the engine clock', (rel, expr) => {
     expect(readFileSync(join(ROOT, rel), 'utf8')).toContain(expr);
   });

@@ -93,13 +93,13 @@ describe('it fails in the safe direction', () => {
 describe('the baseline is small, reasoned, and shrink-only', () => {
   const baseline = JSON.parse(read('scripts/ci/definer-exposure-baseline.json'));
 
-  it('holds only the one still exposed, read line by line', () => {
+  it('holds nothing: every browser-callable writer asks who is calling', () => {
     // get_current_settlement_period left on 2026-09-22: retired to a refusal
     // that writes nothing on 2026-09-17 and closed to every browser role on
     // 2026-09-20. A list that may only shrink is pinned at its new size.
-    expect(Object.keys(baseline.reviewedExceptions).sort()).toEqual([
-      'recalculate_leaderboard_ranks',
-    ]);
+    // recalculate_leaderboard_ranks left on 2027-01-02: nothing called it and
+    // it was closed to signed-in players.
+    expect(Object.keys(baseline.reviewedExceptions)).toEqual([]);
   });
 
   it('gives each one a reason long enough to be a reason', () => {

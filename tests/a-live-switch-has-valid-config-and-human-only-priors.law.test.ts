@@ -170,6 +170,24 @@ describe('a live switch has valid config and human-only priors', () => {
       'missing_acted_receipts'
     );
 
+    // 4b. Declared input option with non-empty handReceipts.ruleReceipts + actedReceipts.none satisfies receipt law
+    expect(inputs.declaredInputRuleReceipts.holdemThinViewBandReadsThePlatformRecord).toMatchObject(
+      {
+        ruleReceipts: ['thin_view_band_read', 'thin_view_band_read_moved'],
+      }
+    );
+    const withoutInputRuleReceipt = auditLiveSwitchConfigAndPriors({
+      ...inputs,
+      declaredInputRuleReceipts: {},
+    });
+    expect(
+      withoutInputRuleReceipt.violations.some(
+        (v: { category: string; option?: string }) =>
+          v.category === 'missing_acted_receipts' &&
+          v.option === 'holdemThinViewBandReadsThePlatformRecord'
+      )
+    ).toBe(true);
+
     // 5. Required runtime row/setting list empty without intentional exemption
     const emptyListUnexempted = auditLiveSwitchConfigAndPriors({
       ...inputs,

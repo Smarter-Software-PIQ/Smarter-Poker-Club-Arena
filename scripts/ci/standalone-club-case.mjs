@@ -520,8 +520,29 @@ export async function runStandaloneClubCase({
       closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
     });
   };
-  if (only === ONLY_HORSES)
-    return { unknown: (await horses()) ?? 'this run was asked for the Horses alone' };
+  const horseEvents = async () => {
+    if (!open('seat', 'Horses in a Sit & Go')) return null;
+    const { runHorseEventsCase } = await import('./standalone-club-horse-events-case.mjs');
+    return await runHorseEventsCase({
+      clubId,
+      players,
+      svc,
+      rpc,
+      engine,
+      patch,
+      play,
+      part,
+      step,
+      one,
+      until,
+      createEvent,
+      closeGame: (kind, id) => closeEvent({ svc, rpc, ownerToken: players.owner.token, id, kind }),
+    });
+  };
+  if (only === ONLY_HORSES) {
+    const untried = [await horses(), await horseEvents(), partialReason(leftOut)].filter(Boolean);
+    return { unknown: untried.join('; ') || 'this run was asked for the Horses alone' };
+  }
 
   // First, while a table is open: somebody signed in who is in no club of this run.
   await part('another club', async () => {
@@ -772,8 +793,10 @@ export async function runStandaloneClubCase({
     await runMessengerChipsCase({ clubId, players, svc, rpc, step });
   });
 
-  const untried = await horses();
-  unknown ??= untried;
+  for (const run of [horses, horseEvents]) {
+    const untried = await run();
+    unknown ??= untried;
+  }
 
   await part('owner screens', async () => {
     await inABrowser(async (browser) => {
@@ -850,38 +873,68 @@ export async function closeEvent({ svc, rpc, ownerToken, id, kind = 'tournament'
   });
 }
 
+/** A player leaves an event before it starts, by the app's own door, which pays the entry back. */
+export const leaveEvent = (rpc, who, id) =>
+  rpc(who.token, 'fn_unregister_from_tournament', {
+    p_tournament_id: id,
+    p_request_id: randomUUID(),
+  });
+
 /**
- * Before the club is emptied: an event nobody could finish is closed by its
- * owner (which refunds its entries), a running one is given time to end, and
- * the finished event's chairs are given time to empty.
+ * An event that has not started is called off: an owner may close only an empty one
+ * (fn_close_managed_game answers players_registered), so whoever of `players` is in it leaves first.
+ * Null when it is closed, or what each door answered.
+ */
+export async function callOffEvent({ svc, rpc, ownerToken, players, id }) {
+  const inside = await svc(
+    `tournament_players?tournament_id=eq.${id}&status=in.(registered,playing)&select=user_id`
+  );
+  if (!Array.isArray(inside)) return 'could not read who is in it';
+  const refused = [];
+  for (const { user_id: user } of inside) {
+    const who = players.find((player) => player.userId === user);
+    const answer = who && (await leaveEvent(rpc, who, id));
+    if (answer?.body?.ok !== true)
+      refused.push(`${user}: ${answer ? (answer.body?.reason ?? answer.status) : 'not ours'}`);
+  }
+  const { body, status } = await closeEvent({ svc, rpc, ownerToken, id });
+  return body?.ok === true ? null : [body?.reason ?? status, ...refused].join('; ');
+}
+
+/**
+ * Before the club is emptied: an event that never started is called off, a running one is given time
+ * to end, and the finished event's chairs are given time to empty. One that can be neither called off
+ * nor started is named after two minutes, not after ten.
  */
 export async function endStandaloneTournament({
   svc,
   rpc,
   ownerToken,
   tournamentId,
-  memberIds,
+  players,
   sleep,
   note,
   timeoutMs = 10 * 60_000,
+  callOffMs = 2 * 60_000,
 }) {
-  const end = Date.now() + timeoutMs;
-  let closed = false;
+  const began = Date.now();
+  let refused;
   for (;;) {
     const status = String(
       (await svc(`tournaments?id=eq.${tournamentId}&select=status`))?.[0]?.status
     ).toUpperCase();
     if (['COMPLETED', 'CANCELLED', 'CANCELED'].includes(status)) {
       const open = await svc(
-        `table_seats?left_at=is.null&user_id=in.(${memberIds.join(',')})&select=table_id`
+        `table_seats?left_at=is.null&user_id=in.(${players.map((who) => who.userId).join(',')})&select=table_id`
       );
       if (Array.isArray(open) && !open.length) return note('the tournament is over', true, status);
-    } else if (!closed && ['REGISTERING', 'ANNOUNCED'].includes(status)) {
-      closed = true;
-      const answer = await closeEvent({ svc, rpc, ownerToken, id: tournamentId });
-      note('close the unfinished tournament', answer.body?.ok === true, answer.body?.reason);
+    } else if (refused !== null && ['REGISTERING', 'ANNOUNCED'].includes(status)) {
+      refused = await callOffEvent({ svc, rpc, ownerToken, players, id: tournamentId });
+      if (refused === null) note('call off the unfinished tournament', true);
+      else if (Date.now() - began >= callOffMs)
+        return note('call off the unfinished tournament', false, refused);
     }
-    if (Date.now() >= end) return note('the tournament is over', false, status);
+    if (Date.now() - began >= timeoutMs) return note('the tournament is over', false, status);
     await sleep(3000);
   }
 }

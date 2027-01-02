@@ -107,7 +107,10 @@ vi.mock('../../src/utils/errorReporter', () => ({
   reportError: mocks.report,
   reportWarning: mocks.warn,
 }));
-vi.mock('../../src/core/MasterBus', () => ({ busToast: mocks.toast }));
+vi.mock('../../src/core/MasterBus', () => ({
+  busToast: mocks.toast,
+  masterBus: { emit: mocks.toast },
+}));
 vi.mock('../../src/hooks/useTableSettings', () => ({
   useTableSettings: () => ({ settings: { showTicker: true } }),
 }));
@@ -245,7 +248,7 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 
-  it.each(['club_members', 'tournaments', 'tournament_players'])(
+  it.each(['club_members', 'tournaments'])(
     'releases an unanswered %s read before the next ordinary poll',
     async (table) => {
       const old = deferred<Reply>();
@@ -327,19 +330,20 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     expect(screen.queryByText('Already Started')).toBeNull();
   });
 
-  it('clears a departing account immediately and stops its registration toasts', async () => {
-    mocks.read.mockImplementation((query: Query) =>
-      query.table === 'tournament_players'
-        ? ok([{ tournament_id: 'Confirmed Event' }])
-        : answer(query)
-    );
+  it('clears a departing account immediately', async () => {
     await mount();
     expect(screen.getByText('Confirmed Event')).toBeTruthy();
     mocks.userId = null;
     await emit('AUTH_STATE_CHANGED');
     expect(screen.queryByText('Confirmed Event')).toBeNull();
-    await tick(1000);
+  });
+
+  it('says an event is starting on the bar alone, from five minutes out to the start', async () => {
+    await mount();
+    expect(screen.getByText('Confirmed Event')).toBeTruthy();
+    for (let second = 0; second < 300; second += 1) await tick(1000);
     expect(mocks.toast).not.toHaveBeenCalled();
+    expect(calls('tournament_players')).toHaveLength(0);
   });
 
   it('retires a previous account membership read before it can cache or paint', async () => {
@@ -477,20 +481,11 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     expect(mocks.settings).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps confirmed content and toast history on same-account token rotation', async () => {
-    mocks.read.mockImplementation((query: Query) =>
-      query.table === 'tournament_players'
-        ? ok([{ tournament_id: 'Confirmed Event' }])
-        : answer(query)
-    );
+  it('keeps confirmed content on same-account token rotation', async () => {
     await mount();
-    await tick(1000);
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
     const reads = mocks.read.mock.calls.length;
     await emit('AUTH_STATE_CHANGED');
     expect(screen.getByText('Confirmed Event')).toBeTruthy();
-    await tick(1000);
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
     expect(mocks.read).toHaveBeenCalledTimes(reads);
     expect(mocks.resetSettings).not.toHaveBeenCalled();
   });
@@ -515,32 +510,13 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     expect(screen.queryByText('Confirmed Event')).toBeNull();
   });
 
-  it('keeps a confirmed registration when its read fails instead of announcing it twice', async () => {
-    mocks.read.mockImplementation((query: Query) =>
-      query.table === 'tournament_players'
-        ? ok([{ tournament_id: 'Confirmed Event' }])
-        : answer(query)
-    );
-    await mount();
-    await tick(1000);
-    mocks.read.mockImplementation((query: Query) =>
-      query.table === 'tournament_players' ? failed : answer(query)
-    );
-    await tick();
-    expect(screen.getByText('Confirmed Event')).toBeTruthy();
-    expect(mocks.toast).toHaveBeenCalledTimes(1);
-    expect(mocks.report).toHaveBeenCalledWith(
-      failed.error,
-      'TournamentStartingTicker.fetchRegistrations'
-    );
-  });
   it('suppresses error reporting when an in-flight ticker request is aborted on unmount', async () => {
     const abortedErr = Object.assign(new Error('The Request Was Cancelled.'), {
       name: 'AbortError',
       code: '20',
     });
     mocks.read.mockImplementation((query: Query) =>
-      query.table === 'tournament_players'
+      query.table === 'tournaments'
         ? Promise.resolve({ data: null, error: abortedErr })
         : answer(query)
     );
@@ -549,7 +525,7 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     expect(
       mocks.report.mock.calls.filter(
         ([, source]) =>
-          source === 'TournamentStartingTicker.fetchRegistrations' ||
+          source === 'TournamentStartingTicker.fetchUpcoming' ||
           source === 'TournamentStartingTicker.fetchFeed' ||
           source === 'TournamentStartingTicker.loadManagedSettings'
       )

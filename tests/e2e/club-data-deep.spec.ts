@@ -698,6 +698,12 @@ test('keeps Cashier, Players and Club Data realtime connected with tools open an
             'false',
             { timeout: 60_000 }
           );
+          // Not busy is also how the directory looks before its first read starts. Counting Columns
+          // then read "no tools", and the tools arriving later failed the run (2027-01-02).
+          await expect(page.getByRole('status', { name: 'Roster Operations' })).toHaveText(
+            /Loaded Of [\d,]+ Matching Players/,
+            { timeout: 60_000 }
+          );
           hasTools = (await surfaceTools(page, surface.root).count()) > 0;
         }
         if (!isReport && hasTools) await closeTools(page, surface.root);

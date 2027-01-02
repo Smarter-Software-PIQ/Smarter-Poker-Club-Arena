@@ -68,7 +68,10 @@ import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { peopleAverageOf } from './HorseOpponentPeopleAverages.js';
 import { actsAfterOnLaterStreets, postedBlindSeatsOf } from './HorseSeatRoles.js';
 import { isW4cOptionActive } from './HorseSmallProbeValueRaise.js';
-import { decisionOpponentKnowledge } from './opponentKnowledge/decisionOpponentKnowledge.js';
+import {
+  decisionOpponentKnowledge,
+  nlhFormatSharedExploitCountersOf,
+} from './opponentKnowledge/decisionOpponentKnowledge.js';
 
 /** Token-call protection ceiling (`potOdds <= 0.15`): standing calls at or below this price never fold. */
 export const HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS = 0.15;
@@ -80,8 +83,8 @@ export const HOLDEM_LIGHT_3BET_STATION_MIN_VPIP = 0.38;
 export const HOLDEM_LIGHT_3BET_STATION_MAX_FOLD_TO_BET = 0.4;
 /** Maximum call cost as a fraction of effective stack (`< 8%`) for IP suited-connector / pair implied-odds peel. */
 export const HOLDEM_LIGHT_3BET_IP_IMPLIED_MAX_STACK_SHARE = 0.08;
-/** Minimum OOP single-open size in big blinds (`>= 4.5x bb`) folding dominated offsuit hands. */
-export const HOLDEM_OUTSIZED_OPEN_OOP_MIN_BB = 4.5;
+/** Minimum OOP single-open size in big blinds (`>= 3.5x bb`) folding dominated offsuit hands. */
+export const HOLDEM_OUTSIZED_OPEN_OOP_MIN_BB = 3.5;
 /** Minimum IP single-open size in big blinds (`>= 6.0x bb`) closing the `> 6x bb` V72 cliff. */
 export const HOLDEM_OUTSIZED_OPEN_IP_MIN_BB = 6.0;
 /** Shared-memory nit opener `preflopRaise` ceiling (`< 12%`) folding dominated offsuit cold-calls at `>= 2.5x bb`. */
@@ -156,6 +159,10 @@ export const HOLDEM_OOP_3BET_MANIAC_MIN_RATE = 0.14;
 export const HOLDEM_DEEP_OOP_3BET_OFFSUIT_MIN_POT_ODDS = 0.22;
 /** Call cost share of effective stack (`>= 7%`) folding `<= 6`-high connectors/gappers OOP at `110bb+`. */
 export const HOLDEM_DEEP_OOP_3BET_LOW_CONN_MIN_STACK_SHARE = 0.07;
+/** Set-15/20 maximum call cost share of effective stack (`<= 6.5%`) for `22-77` OOP vs 3-bets. */
+export const HOLDEM_OOP_3BET_SET_MINE_MAX_STACK_SHARE = 0.065;
+/** Maximum call cost share of effective stack (`<= 5%`) for multiway (`callers >= 1`) raked cash SB flats. */
+export const HOLDEM_SB_MULTIWAY_FLAT_MAX_STACK_SHARE = 0.05;
 
 const RANK_VAL: Readonly<Record<string, number>> = Object.freeze({
   '2': 2,
@@ -215,25 +222,61 @@ export interface NlhVpipTrashWaitInput {
   readonly active?: boolean;
   readonly isOmaha?: boolean;
   readonly cards?: readonly Card[];
-  /** Active non-folded players yet to act behind Hero preflop (`>= 4` = UTG..HJ in 5+ handed). */
+  /** Active non-folded players yet to act behind Hero preflop (`>= 1` = all non-BB seats `UTG..SB`). */
   readonly playersBehind?: number | null;
   /** Remaining floor cushion slack before dropping below the VPIP floor (`>= 2` = cushion; `<= 1` = cliff). */
   readonly nlhFloorCushionSlack?: number | null;
 }
 
 /**
- * True when Hero is in EP/MP (`UTG` / `HJ`, `playersBehind >= 4`) in 2-card NLH with worst unplayable
- * offsuit trash (`highRank <= 9 && gap >= 3 && !suited`) and still holds `>= 2` slack units of floor cushion
- * before dropping below the VPIP floor. When within `1` unit (`nlhFloorCushionSlack < 2`), returns `false`
- * so the Horse always limps 100% in compliance with the VPIP-floor rule.
+ * Unplayable offsuit trash eligible to fold and wait on a VPIP-floor table/pool while Hero still has
+ * `>= 2` hands of floor cushion (`UTG..SB`, `playersBehind >= 1`):
+ *  - Any non-BB seat (`behind >= 1`): `isWorstUnplayableNlhOffsuitTrash` (`hi <= 9 && gap >= 3`, e.g.
+ *    `72o, 83o, 92o, 93o, 95o`) and disconnected low-kicker offsuit trash (`T2o-T6o, J2o-J6o, Q2o-Q5o, K2o-K4o`).
+ *  - Outside SB (`behind >= 2`, `UTG..BTN` incl. Lightning CO/MP): also `J7o, Q6o, K5o, T7o` (`gap >= 3`)
+ *    and at `behind >= 3` (`UTG..CO`) `A2o-A4o`.
+ */
+export function isVpipCushionUnplayableNlhOffsuitTrash(
+  cards: readonly Card[] | null | undefined,
+  playersBehind: number
+): boolean {
+  if (isWorstUnplayableNlhOffsuitTrash(cards)) return true;
+  const h = parseNlhHole(cards);
+  if (!h || h.pair || h.suited) return false;
+  if (
+    h.gap >= 4 &&
+    ((h.hi === 10 && h.lo <= 6) ||
+      (h.hi === 11 && h.lo <= 6) ||
+      (h.hi === 12 && h.lo <= 5) ||
+      (h.hi === 13 && h.lo <= 4))
+  ) {
+    return true;
+  }
+  if (playersBehind >= 2) {
+    if (h.hi === 10 && h.lo <= 6 && h.gap >= 3) return true;
+    if (h.hi === 11 && h.lo <= 7 && h.gap >= 4) return true;
+    if (h.hi === 12 && h.lo <= 6 && h.gap >= 5) return true;
+    if (h.hi === 13 && h.lo <= 5 && h.gap >= 6) return true;
+  }
+  if (playersBehind >= 3 && h.hi === 14 && h.lo <= 4) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when Hero is in a non-BB seat (`UTG..SB`, `playersBehind >= 1`) in 2-card NLH with unplayable
+ * offsuit disconnected trash and still holds `>= 2` slack units of floor cushion before dropping below
+ * the VPIP floor. When within `1` unit (`nlhFloorCushionSlack < 2`), returns `false` so the Horse always
+ * limps 100% in compliance with the VPIP-floor rule.
  */
 export function vpipVoluntaryEarlyPositionNlhTrashWait(
   ctx?: NlhVpipTrashWaitInput | null
 ): boolean {
   if (!ctx || ctx.active !== true || ctx.isOmaha === true) return false;
-  if (!isWorstUnplayableNlhOffsuitTrash(ctx.cards)) return false;
   const behind = ctx.playersBehind;
-  if (!fin(behind) || behind < 4) return false;
+  if (!fin(behind) || behind < 1) return false;
+  if (!isVpipCushionUnplayableNlhOffsuitTrash(ctx.cards, behind)) return false;
   const cushion = ctx.nlhFloorCushionSlack;
   return fin(cushion) && cushion >= 2 - 1e-9;
 }
@@ -258,6 +301,58 @@ export function isTopValueIsoHand(h: NlhHoleInfo): boolean {
   if (h.suited && h.hi === 14 && h.lo >= 11) return true; // AJs
   if (h.suited && h.hi === 13 && h.lo === 12) return true; // KQs
   return false;
+}
+
+/** Early-position (`playersBehind >= 5`, `UTG/EP`) NLH cash iso-raise range: `77+, ATs+, KQs, AQo+`. */
+export function isEpDisciplinedCashIsoHand(h: NlhHoleInfo): boolean {
+  if (h.pair && h.hi >= 7) return true;
+  if (h.suited && h.hi === 14 && h.lo >= 10) return true;
+  if (h.suited && h.hi === 13 && h.lo === 12) return true;
+  if (h.hi === 14 && h.lo >= 12) return true;
+  return false;
+}
+
+/** Linear raked-cash Small Blind 3-bet-or-fold hands (`callers === 0`): `99+, AQo+, ATs+, KQs`. */
+export function isRakedSbLinearThreeBetHand(h: NlhHoleInfo): boolean {
+  if (h.pair && h.hi >= 9) return true;
+  if (h.suited && h.hi === 14 && h.lo >= 10) return true;
+  if (h.suited && h.hi === 13 && h.lo === 12) return true;
+  if (h.hi === 14 && h.lo >= 12) return true;
+  return false;
+}
+
+/** True for `QQ+` (`QQ`, `KK`, `AA`) and `AKo` / `AKs`. */
+export function isQqPlusOrAk(h: NlhHoleInfo): boolean {
+  if (h.pair && h.hi >= 12) return true;
+  return h.hi === 14 && h.lo === 13;
+}
+
+/** Low suited trash and weak Kx/Qx suited rags folded in raked cash BB facing `>= 3.6x` single opens. */
+function isRakedBbWeakSuitedVsSizedOpen(h: NlhHoleInfo): boolean {
+  if (!h.suited || h.pair || h.hi === 14) return false;
+  if ((h.hi === 13 || h.hi === 12) && h.lo <= 6) return true; // K2s-K6s, Q2s-Q6s
+  if (h.hi <= 11 && h.gap >= 3 && h.lo <= 5) return true; // 84s, 73s, 95s, J5s, T5s
+  if (h.hi <= 8 && h.gap >= 2 && h.lo <= 4) return true; // 62s, 63s, 74s, 52s
+  return false;
+}
+
+/** Deterministic midpoint OOP cash 3-bet raise-to target (0 PRNG draws, card-blind). */
+function deterministicCashOopThreeBetTo(
+  openTo: number,
+  unit: number,
+  depthBB: number,
+  callers: number,
+  chipUnit: number
+): number {
+  const short = depthBB <= 40;
+  const deep = depthBB > 150 ? 0.5 : 0;
+  const baseLo = short ? 3.2 : 4.0;
+  const baseHi = short ? 3.8 : 4.5;
+  const floorBB = short ? 8 : 10;
+  const lo = Math.max((baseLo + deep) * openTo, floorBB * unit);
+  const hi = Math.max((baseHi + deep) * openTo, lo + 0.5 * unit);
+  const mid = 0.5 * (lo + hi) + Math.max(0, Math.floor(callers)) * openTo;
+  return roundToUnit(Math.max(lo, mid), chipUnit);
 }
 
 /** Value 3-bet hands untouched by light-3-bet / bluff-squeeze vetoes: `TT+`, `AJs+`, `AQo+`. */
@@ -285,6 +380,42 @@ export function isOffsuitOrWeakSuitedOopSqueezeHand(h: NlhHoleInfo): boolean {
 export function isIpImpliedOddsPeelHand(h: NlhHoleInfo): boolean {
   if (h.pair) return true;
   return h.suited && h.gap === 1 && h.lo >= 4;
+}
+
+/**
+ * Playable Big-Blind defenders converted from a vetoed light 3-bet / squeeze into `call` (never `fold`)
+ * when `potOdds <= 0.28` (`openSizeBb <= 4.5`, `#64170407` `54s`, `#64169562` `KQo`, `#64166864` `AJo`):
+ * any pocket pair `22+`, suited connector/1-gapper `54s+`/`64s+`, suited Ace `A2s+`, suited King `K2s+`,
+ * suited `QTs+`/`JTs`, and offsuit broadways `AJo+`, `KQo`, `KJo`, `QJo`.
+ */
+export function isPlayableBbVetoedSqueezeDefendHand(h: NlhHoleInfo): boolean {
+  if (h.pair) return true;
+  if (h.suited) {
+    if (h.hi === 14 || h.hi === 13) return true;
+    if (h.hi >= 11 && h.lo >= 10) return true; // QTs+, JTs
+    if (h.gap === 1 && h.lo >= 4) return true; // 54s+
+    if (h.gap === 2 && h.lo >= 4) return true; // 64s+
+    return false;
+  }
+  if (h.hi === 14 && h.lo >= 11) return true; // AJo+
+  if (h.hi === 13 && h.lo >= 11) return true; // KQo, KJo
+  if (h.hi === 12 && h.lo === 11) return true; // QJo
+  return false;
+}
+
+/**
+ * Sticky-limper MP/LJ/HJ (`playersBehind >= 3`) iso-raise floor (`66+, A9s+, KTs+, QTs+, JTs, ATo+, KQo`):
+ * prevents iso-raising `22-55`, `54s`, `K6s`, `T9s` with 3+ players behind into a loose-passive limp-caller.
+ */
+export function isStickyLimperMpIsoHand(h: NlhHoleInfo): boolean {
+  if (h.pair) return h.hi >= 6;
+  if (h.suited) {
+    if (h.hi === 14) return h.lo >= 9; // A9s+
+    if (h.hi === 13 || h.hi === 12) return h.lo >= 10; // KTs+, QTs+
+    return h.hi === 11 && h.lo === 10; // JTs
+  }
+  if (h.hi === 14) return h.lo >= 10; // ATo+
+  return h.hi === 13 && h.lo === 12; // KQo
 }
 
 /**
@@ -422,12 +553,15 @@ interface ParsedPreflopHistory {
   readonly raises: number;
   readonly limpers: number;
   readonly callers: number;
+  readonly openCallers: number;
+  readonly limperSeatList: readonly number[];
   readonly firstRaiserSeat: number;
   readonly secondRaiserSeat: number;
   readonly thirdRaiserSeat: number;
   readonly lastRaiserSeat: number;
   readonly lastRaiserLimped: boolean;
   readonly heroRaised: boolean;
+  readonly heroLastRaiseAmount: number;
   readonly heroCalled: boolean;
 }
 
@@ -440,11 +574,13 @@ function parsePreflopHistory(
   let raises = 0;
   let limpers = 0;
   let callers = 0;
+  let openCallers = 0;
   let firstRaiserSeat = -1;
   let secondRaiserSeat = -1;
   let thirdRaiserSeat = -1;
   let lastRaiserSeat = -1;
   let heroRaised = false;
+  let heroLastRaiseAmount = 0;
   let heroCalled = false;
   const limperSeats = new Set<number>();
 
@@ -464,13 +600,17 @@ function parsePreflopHistory(
       if (raises === 2 && secondRaiserSeat < 0) secondRaiserSeat = a.seat;
       if (raises === 3 && thirdRaiserSeat < 0) thirdRaiserSeat = a.seat;
       lastRaiserSeat = a.seat;
-      if (a.seat === heroSeat) heroRaised = true;
+      if (a.seat === heroSeat) {
+        heroRaised = true;
+        if (amt > 0) heroLastRaiseAmount = amt;
+      }
     } else if (act === 'call' || (act === 'all_in' && a.isFullRaise === false)) {
       if (raises === 0) {
         limpers++;
         limperSeats.add(a.seat);
       } else {
         callers++;
+        if (raises === 1) openCallers++;
       }
       if (a.seat === heroSeat) heroCalled = true;
     }
@@ -480,12 +620,15 @@ function parsePreflopHistory(
     raises,
     limpers,
     callers,
+    openCallers,
+    limperSeatList: [...limperSeats],
     firstRaiserSeat,
     secondRaiserSeat,
     thirdRaiserSeat,
     lastRaiserSeat,
     lastRaiserLimped: lastRaiserSeat >= 0 && limperSeats.has(lastRaiserSeat),
     heroRaised,
+    heroLastRaiseAmount,
     heroCalled,
   };
 }
@@ -570,7 +713,6 @@ export function applyHoldemPreflopCashDiscipline(
   legalize: (d: HorseDecision) => HorseDecision
 ): HorseDecision {
   if (!isW4cOptionActive(opts)) return decision;
-  if (hasOpponentReadPricedExit) return decision;
   if (gs.stage !== 'preflop') return decision;
 
   const variant = String(gs.gameVariant ?? 'nlh').toLowerCase();
@@ -637,12 +779,71 @@ export function applyHoldemPreflopCashDiscipline(
 
   // ── 1. DEFECT A: NLH Cash Iso-Raise Over Limpers (raises === 0 && limpers >= 1) ──
   if (hist.raises === 0 && hist.limpers >= 1) {
+    if (hasOpponentReadPricedExit) return decision;
     const isRaising =
       decision.action === 'raise' ||
       (decision.action === 'all_in' && heroTotal > currentBet + 0.005);
     if (isRaising) {
-      // A1. Ban trash offsuit iso-raises (< KTo offsuit non-pair with gap >= 2 or lo < 9):
-      if (isTrashOffsuitIsoHand(hole)) {
+      const heroBehind = topo.playersBehindOf(player.seat);
+      const sizeBucketIso =
+        topo.dealtSeats.length <= 2 ? 'hu' : topo.dealtSeats.length <= 4 ? 'short' : 'full';
+      const vpipPriorIso =
+        peopleAverageOf('nlh', 'cash', sizeBucketIso, 'vpip') ?? HOLDEM_CASH_DEFAULT_VPIP_PRIOR;
+      const pfrPriorIso =
+        peopleAverageOf('nlh', 'cash', sizeBucketIso, 'pfr') ?? HOLDEM_CASH_DEFAULT_PFR_PRIOR;
+
+      let hasStickyLoosePassiveLimper = false;
+      if (opts.mind !== false) {
+        for (const lSeat of hist.limperSeatList) {
+          const limper = (gs.players ?? []).find((p) => p.seat === lSeat && !p.is_folded);
+          if (!limper?.user_id) continue;
+          const lVpip = decisionOpponentKnowledge(limper.user_id, 'holdem.cash.vpip', {
+            prior: vpipPriorIso,
+            atMs,
+          });
+          const lPfr = decisionOpponentKnowledge(limper.user_id, 'holdem.cash.preflopRaise', {
+            prior: pfrPriorIso,
+            atMs,
+          });
+          if (
+            lVpip !== null &&
+            lVpip.tier !== 'prior' &&
+            lVpip.p >= 0.25 &&
+            lVpip.p - (lPfr !== null ? lPfr.p : pfrPriorIso) >= 0.18
+          ) {
+            hasStickyLoosePassiveLimper = true;
+            break;
+          }
+        }
+      }
+
+      // Single-limp late-position (BTN = 2 behind, CO = 3 behind) IP isolation allowance (#64165163 BTN A8o, #64166131 BTN A7o):
+      const isLateIpSingleLimpAxKxIso =
+        hist.limpers === 1 &&
+        !hole.pair &&
+        !hole.suited &&
+        ((heroBehind === 2 &&
+          ((hole.hi === 14 && hole.lo >= 7) || (hole.hi === 13 && hole.lo === 9))) ||
+          (heroBehind === 3 &&
+            !hasStickyLoosePassiveLimper &&
+            ((hole.hi === 14 && hole.lo >= 8) || (hole.hi === 13 && hole.lo === 9))));
+
+      const violatesEpIsoDiscipline =
+        heroBehind !== null && heroBehind >= 5 && !isEpDisciplinedCashIsoHand(hole);
+      const violatesStickyLimperMpIsoFloor =
+        hasStickyLoosePassiveLimper &&
+        heroBehind !== null &&
+        heroBehind >= 3 &&
+        !isStickyLimperMpIsoHand(hole);
+
+      // A1. Ban trash offsuit iso-raises (< KTo offsuit non-pair with gap >= 2 or lo < 9, except single-limp BTN/CO A7o-A9o/K9o),
+      // tighten UTG/EP (playersBehind >= 5) cash iso-raises to 77+, ATs+, KQs, AQo+,
+      // and require 66+, A9s+, KTs+, QTs+, JTs, ATo+, KQo from MP/LJ/HJ (playersBehind >= 3) vs verified sticky limpers:
+      if (
+        (!isLateIpSingleLimpAxKxIso && isTrashOffsuitIsoHand(hole)) ||
+        violatesEpIsoDiscipline ||
+        violatesStickyLimperMpIsoFloor
+      ) {
         if (toCall <= 0.005 && canAction('check')) {
           return legalize(decisionWithoutAmount(decision, 'check'));
         }
@@ -650,8 +851,13 @@ export function applyHoldemPreflopCashDiscipline(
           return legalize(decisionWithoutAmount(decision, 'fold'));
         }
       }
-      // A2. Upsize undersized top-value iso-raises (JJ+, AQ+, AJs+, KQs) to (4 + min(3, limpers)) * bb:
-      if (decision.action === 'raise' && fin(decision.amount) && isTopValueIsoHand(hole)) {
+      // A2. Upsize undersized top-value (and EP disciplined) iso-raises to (4 + min(3, limpers)) * bb:
+      if (
+        decision.action === 'raise' &&
+        fin(decision.amount) &&
+        (isTopValueIsoHand(hole) ||
+          (heroBehind !== null && heroBehind >= 5 && isEpDisciplinedCashIsoHand(hole)))
+      ) {
         const cappedLimpers = Math.min(3, hist.limpers);
         const minGoodIso = (3.5 + hist.limpers) * straddleUnit;
         if (decision.amount < minGoodIso - 1e-6) {
@@ -738,12 +944,99 @@ export function applyHoldemPreflopCashDiscipline(
       }
     }
 
+    const isRakedCash = !(fin(gs.ante) && gs.ante > 0);
+    // Preserve opponent-read-priced exits everywhere except >= 40bb massive-open discipline above
+    // and raked 3+-handed Cash SB single-open 3-bet-or-fold below (#64165065 SB A8s, #64166432 SB A3s).
+    if (
+      hasOpponentReadPricedExit &&
+      !(
+        decision.action === 'call' &&
+        !hist.heroRaised &&
+        topo.isSmallBlind &&
+        topo.dealtSeats.length >= 3 &&
+        isRakedCash &&
+        hist.callers === 0
+      )
+    ) {
+      return decision;
+    }
+
+    const openerFormatCounters =
+      openerId !== null ? nlhFormatSharedExploitCountersOf(openerId, 'cash') : undefined;
+    const openerF3bOpps = openerFormatCounters?.foldTo3BetOpp ?? 0;
+    const openerShrunkF3b =
+      openerF3bOpps > 0 ? openerFormatCounters!.foldTo3Bet / openerF3bOpps : null;
+    const openerEstRawF3b =
+      openerShrunkF3b !== null && openerF3bOpps >= 3
+        ? Math.max(0, (openerShrunkF3b * (openerF3bOpps + 12) - 12 * 0.55) / openerF3bOpps)
+        : null;
+    const openerRfiOpps = openerFormatCounters?.rfiOpp ?? 0;
+    const openerShrunkRfi = openerRfiOpps > 0 ? openerFormatCounters!.rfi / openerRfiOpps : null;
+    const openerEstRawRfi =
+      openerShrunkRfi !== null && openerRfiOpps >= 6
+        ? Math.max(
+            0,
+            (openerShrunkRfi * (openerRfiOpps + 12) - 12 * Math.min(0.6, pfrPrior * 1.15)) /
+              openerRfiOpps
+          )
+        : null;
+
+    // ── NLH-B2: Block AJo / < AQo offsuit 3-bets vs UTG..UTG+2 (openerBehind >= 6)
+    // and dominated offsuit (< AJo/KQo) OOP 3-bets vs >= 3.5x raked cash opens ──
+    if (
+      decision.action === 'raise' &&
+      !hist.heroRaised &&
+      ((openerBehind !== null && openerBehind >= 6 && isOffsuitBelowAqo(hole)) ||
+        (!inPosition &&
+          openSizeBb >= HOLDEM_OUTSIZED_OPEN_OOP_MIN_BB - 1e-6 &&
+          isDominatedOffsuitVsBigOrNitOpen(hole)))
+    ) {
+      const isLimpTrapValueEp =
+        decision.preflopAuthority?.events.some((e) => e.branch === 'v87_ep_limp_reraise_value') ===
+        true;
+      const isVerifiedManiacEp =
+        pfrRead !== null && pfrRead.tier !== 'prior' && pfrRead.p >= HOLDEM_MANIAC_OPENER_MIN_PFR;
+      if (!isLimpTrapValueEp && !isVerifiedManiacEp) {
+        if (
+          topo.isBigBlind &&
+          potOdds <= 0.28 + 1e-9 &&
+          openSizeBb <= 4.5 + 1e-6 &&
+          heroStack > toCall + 0.005 &&
+          isPlayableBbVetoedSqueezeDefendHand(hole) &&
+          canAction('call')
+        ) {
+          return legalize({
+            ...decision,
+            action: 'call',
+            amount: roundToUnit(callAmt, chipUnit),
+          });
+        }
+        if (toCall > 0.005 && canAction('fold')) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+        if (toCall <= 0.005 && canAction('check')) {
+          return legalize(decisionWithoutAmount(decision, 'check'));
+        }
+      }
+    }
+
     // ── DEFECT B: Light 3-Bet & OOP Squeeze Veto (non-premium below TT / AJs / AQo) ──
     if (decision.action === 'raise' && !hist.heroRaised && !isValueThreeBetHand(hole)) {
       const isLimpTrapValue =
         decision.preflopAuthority?.events.some((e) => e.branch === 'v87_ep_limp_reraise_value') ===
         true;
       if (!isLimpTrapValue) {
+        const proposedRaiseTo = fin(decision.amount) ? decision.amount : currentBet * 3;
+        const isOopHighStackCommitLightThreeBet =
+          !inPosition &&
+          !isRakedSbLinearThreeBetHand(hole) &&
+          effectiveStack > 0 &&
+          proposedRaiseTo / effectiveStack >= 0.24 - 1e-9;
+        const isLowFoldToThreeBetOpener =
+          !inPosition &&
+          !isRakedSbLinearThreeBetHand(hole) &&
+          openerEstRawF3b !== null &&
+          openerEstRawF3b <= 0.25 + 1e-9;
         const isMultiwayFourPlusPot = hist.callers >= 2;
         const isOopSqueezeVsEpMp =
           !inPosition &&
@@ -761,7 +1054,14 @@ export function applyHoldemPreflopCashDiscipline(
           vpipRead.p >= HOLDEM_LIGHT_3BET_STATION_MIN_VPIP &&
           foldRead.p <= HOLDEM_LIGHT_3BET_STATION_MAX_FOLD_TO_BET;
 
-        if (isMultiwayFourPlusPot || isOopSqueezeVsEpMp || isTightOpener || isStickyStation) {
+        if (
+          isMultiwayFourPlusPot ||
+          isOopSqueezeVsEpMp ||
+          isTightOpener ||
+          isStickyStation ||
+          isOopHighStackCommitLightThreeBet ||
+          isLowFoldToThreeBetOpener
+        ) {
           const canPeelImpliedIp =
             inPosition &&
             isIpImpliedOddsPeelHand(hole) &&
@@ -771,7 +1071,16 @@ export function applyHoldemPreflopCashDiscipline(
             heroStack > toCall + 0.005 &&
             canAction('call');
 
-          if (canPeelImpliedIp) {
+          const canDefendPlayableBb =
+            topo.isBigBlind &&
+            potOdds <= 0.28 + 1e-9 &&
+            openSizeBb <= 4.5 + 1e-6 &&
+            toCall > 0.005 &&
+            heroStack > toCall + 0.005 &&
+            isPlayableBbVetoedSqueezeDefendHand(hole) &&
+            canAction('call');
+
+          if (canPeelImpliedIp || canDefendPlayableBb) {
             return legalize({
               ...decision,
               action: 'call',
@@ -788,6 +1097,61 @@ export function applyHoldemPreflopCashDiscipline(
       }
     }
 
+    // ── NLH-B6: IP (CO / BTN) Deep >= 20:1 Implied-Odds Set-Mining Rescue After cashDefenceTrimColdCalls (#64165173 66, #64166987 55) ──
+    const heroBehindVsOpen = topo.playersBehindOf(player.seat);
+    if (
+      decision.action === 'fold' &&
+      !hist.heroRaised &&
+      inPosition &&
+      !topo.isSmallBlind &&
+      !topo.isBigBlind &&
+      heroBehindVsOpen !== null &&
+      heroBehindVsOpen <= 3 &&
+      hist.callers === 0 &&
+      hole.pair &&
+      hole.hi <= 8 &&
+      toCall > 0.005 &&
+      heroStack > toCall + 0.005 &&
+      effectiveStack >= 20 * toCall - 1e-6 &&
+      openSizeBb <= 5.5 + 1e-6 &&
+      canAction('call')
+    ) {
+      return legalize({
+        ...decision,
+        action: 'call',
+        amount: roundToUnit(callAmt, chipUnit),
+      });
+    }
+
+    // ── NLH-B6: IP (CO / BTN) Linear Value 3-Bet Upgrade With 99+ Facing Wide Opener With Low Fold-To-3-Bet (#64166201, #64166914) ──
+    if (
+      decision.action === 'call' &&
+      !hist.heroRaised &&
+      inPosition &&
+      !topo.isSmallBlind &&
+      !topo.isBigBlind &&
+      heroBehindVsOpen !== null &&
+      heroBehindVsOpen <= 3 &&
+      hist.callers === 0 &&
+      isRakedSbLinearThreeBetHand(hole) &&
+      openerEstRawF3b !== null &&
+      openerEstRawF3b <= 0.3 + 1e-9 &&
+      ((openerEstRawRfi !== null && openerEstRawRfi >= 0.3 - 1e-9) ||
+        (pfrRead !== null && pfrRead.tier !== 'prior' && pfrRead.p >= 0.24 - 1e-9)) &&
+      effectiveStack / straddleUnit >= 35 - 1e-6 &&
+      canAction('raise')
+    ) {
+      const minTo = fin(gs.minRaiseTo) ? gs.minRaiseTo : currentBet * 2;
+      const maxTo = fin(gs.maxRaiseTo) ? Math.min(gs.maxRaiseTo, heroTotal) : heroTotal;
+      const ipTarget = Math.min(
+        maxTo,
+        Math.max(minTo, roundToUnit(Math.max(3.2 * currentBet, 9 * straddleUnit), chipUnit))
+      );
+      if (ipTarget > currentBet + 0.005 && ipTarget < heroTotal - 0.005) {
+        return legalize({ ...decision, action: 'raise', amount: ipTarget });
+      }
+    }
+
     // ── DEFECT C1 & W8D Fix 2d: Outsized Open, Nit Opener, SB Cold-Call (#63933996) & Multiway Non-BB Cold-Call ──
     if (
       decision.action === 'call' &&
@@ -799,6 +1163,47 @@ export function applyHoldemPreflopCashDiscipline(
       const isVerifiedManiac =
         pfrRead !== null && pfrRead.tier !== 'prior' && pfrRead.p >= HOLDEM_MANIAC_OPENER_MIN_PFR;
       if (!isVerifiedManiac) {
+        const isVerifiedNitOpener =
+          openSizeBb >= HOLDEM_NIT_OPENER_MIN_OPEN_BB - 1e-6 &&
+          pfrRead !== null &&
+          pfrRead.tier !== 'prior' &&
+          pfrRead.p < HOLDEM_NIT_OPENER_COLD_CALL_MAX_PFR;
+
+        // NLH-B2 Trap #2: 3-bet-or-fold in raked 3+-handed Cash SB when callers === 0,
+        // and <= 5% effective-stack cap on multiway (callers >= 1) SB flats.
+        if (topo.isSmallBlind && topo.dealtSeats.length >= 3 && isRakedCash) {
+          if (hist.callers === 0) {
+            if (isRakedSbLinearThreeBetHand(hole) && (!isVerifiedNitOpener || isJjPlusOrAk(hole))) {
+              const effDepthBb = effectiveStack > 0 ? effectiveStack / straddleUnit : 100;
+              const minTo = fin(gs.minRaiseTo) ? gs.minRaiseTo : currentBet * 2;
+              const maxTo = fin(gs.maxRaiseTo) ? Math.min(gs.maxRaiseTo, heroTotal) : heroTotal;
+              const target = Math.min(
+                maxTo,
+                Math.max(
+                  minTo,
+                  deterministicCashOopThreeBetTo(currentBet, straddleUnit, effDepthBb, 0, chipUnit)
+                )
+              );
+              if (target >= heroTotal - 0.005 && canAction('all_in')) {
+                return legalize(decisionWithoutAmount(decision, 'all_in'));
+              }
+              if (target > currentBet + 0.005 && canAction('raise')) {
+                return legalize({ ...decision, action: 'raise', amount: target });
+              }
+            }
+            return legalize(decisionWithoutAmount(decision, 'fold'));
+          }
+          // Multiway SB (callers >= 1): allow flats ONLY at <= 5% of effective stack with non-weak hands
+          const sbCallShare = effectiveStack > 0 ? callAmt / effectiveStack : 1;
+          if (
+            isWeakSbOrMultiwayNonBbColdCallHand(hole) ||
+            (sbCallShare > HOLDEM_SB_MULTIWAY_FLAT_MAX_STACK_SHARE + 1e-9 &&
+              !isRakedSbLinearThreeBetHand(hole))
+          ) {
+            return legalize(decisionWithoutAmount(decision, 'fold'));
+          }
+        }
+
         if (
           (topo.isSmallBlind || (!topo.isBigBlind && hist.callers >= 1)) &&
           isWeakSbOrMultiwayNonBbColdCallHand(hole)
@@ -806,16 +1211,25 @@ export function applyHoldemPreflopCashDiscipline(
           return legalize(decisionWithoutAmount(decision, 'fold'));
         }
 
+        // NLH-B2 Trap #1: Raked Cash BB vs >= 3.6x single opens folds low suited trash & weak Kx/Qx rags
+        if (
+          topo.isBigBlind &&
+          topo.dealtSeats.length >= 3 &&
+          isRakedCash &&
+          hist.callers === 0 &&
+          openSizeBb >= 3.6 - 1e-6 &&
+          isRakedBbWeakSuitedVsSizedOpen(hole)
+        ) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+
         if (isDominatedOffsuitVsBigOrNitOpen(hole)) {
           const isOutsizedOop = !inPosition && openSizeBb >= HOLDEM_OUTSIZED_OPEN_OOP_MIN_BB - 1e-6;
           const isOutsizedIp = inPosition && openSizeBb >= HOLDEM_OUTSIZED_OPEN_IP_MIN_BB - 1e-6;
-          const isVerifiedNitOpener =
-            openSizeBb >= HOLDEM_NIT_OPENER_MIN_OPEN_BB - 1e-6 &&
-            pfrRead !== null &&
-            pfrRead.tier !== 'prior' &&
-            pfrRead.p < HOLDEM_NIT_OPENER_COLD_CALL_MAX_PFR;
+          const isColdCallVsNineMaxEp =
+            !topo.isBigBlind && hist.callers === 0 && openerBehind !== null && openerBehind >= 6;
 
-          if (isOutsizedOop || isOutsizedIp || isVerifiedNitOpener) {
+          if (isOutsizedOop || isOutsizedIp || isVerifiedNitOpener || isColdCallVsNineMaxEp) {
             return legalize(decisionWithoutAmount(decision, 'fold'));
           }
         }
@@ -824,6 +1238,8 @@ export function applyHoldemPreflopCashDiscipline(
 
     return decision;
   }
+
+  if (hasOpponentReadPricedExit) return decision;
 
   // ── 3. DEFECT C2: 2-Handed (HU) NLH Cash BTN Opener Facing 3-Bet Over-Fold Relief ──
   if (
@@ -980,7 +1396,55 @@ export function applyHoldemPreflopCashDiscipline(
       }
     }
 
-    // ── W6B Repair 3: Deep (effBB >= 110) & Verified-Tight OOP 3-Bet Call Contraction ──
+    // ── NLH-B2 Trap #3a: Cold-3-Bet Flatting Discipline (!hist.heroRaised && raises === 2) ──
+    const isVerifiedManiacThreeBettorForTrap3 =
+      threeBetRead !== null &&
+      threeBetRead.tier !== 'prior' &&
+      threeBetRead.p >= HOLDEM_OOP_3BET_MANIAC_MIN_RATE;
+    const originalOpener =
+      hist.firstRaiserSeat >= 0 &&
+      hist.firstRaiserSeat !== player.seat &&
+      hist.firstRaiserSeat !== hist.lastRaiserSeat
+        ? (gs.players ?? []).find((p) => p.seat === hist.firstRaiserSeat && !p.is_folded)
+        : undefined;
+    const originalOpenerUncappedBehind = Boolean(
+      originalOpener &&
+      !originalOpener.is_all_in &&
+      fin(originalOpener.stack) &&
+      originalOpener.stack > 0.005
+    );
+
+    if (
+      !hist.heroRaised &&
+      (decision.action === 'call' || isCallingAllIn) &&
+      toCall > 0.005 &&
+      potOdds > HOLDEM_PREFLOP_TOKEN_CALL_MAX_POT_ODDS + 1e-9 &&
+      canAction('fold') &&
+      !isVerifiedManiacThreeBettorForTrap3
+    ) {
+      if (!inPosition && originalOpenerUncappedBehind && !isQqPlusOrAk(hole)) {
+        return legalize(decisionWithoutAmount(decision, 'fold'));
+      }
+      if (
+        !inPosition &&
+        !originalOpenerUncappedBehind &&
+        !isJjPlusOrAk(hole) &&
+        !(hole.suited && hole.hi === 14 && hole.lo === 12)
+      ) {
+        return legalize(decisionWithoutAmount(decision, 'fold'));
+      }
+      if (inPosition && originalOpenerUncappedBehind) {
+        const allowIpCold3BetPeel =
+          isQqPlusOrAk(hole) ||
+          (callStackShare <= HOLDEM_OOP_3BET_SET_MINE_MAX_STACK_SHARE + 1e-9 &&
+            ((hole.pair && hole.hi >= 10) || (hole.suited && hole.hi === 14 && hole.lo === 12)));
+        if (!allowIpCold3BetPeel) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+      }
+    }
+
+    // ── W6B Repair 3 & NLH-B2 Trap #3b: OOP 3-Bet Call Contraction (Set-15/20, <120bb >=3.2x Suited, Deep & Tight) ──
     if (
       hist.heroRaised &&
       hist.firstRaiserSeat === player.seat &&
@@ -994,10 +1458,71 @@ export function applyHoldemPreflopCashDiscipline(
         threeBetRead !== null &&
         threeBetRead.tier !== 'prior' &&
         threeBetRead.p <= HOLDEM_OOP_3BET_TIGHT_MAX_RATE;
-      const isVerifiedManiacThreeBettor =
-        threeBetRead !== null &&
-        threeBetRead.tier !== 'prior' &&
-        threeBetRead.p >= HOLDEM_OOP_3BET_MANIAC_MIN_RATE;
+      const isVerifiedManiacThreeBettor = isVerifiedManiacThreeBettorForTrap3;
+      const isRakedCash = !(fin(gs.ante) && gs.ante > 0);
+      const heroOpenBet = hist.heroLastRaiseAmount > 0 ? hist.heroLastRaiseAmount : heroBet;
+      const threeBetMultiple = heroOpenBet > 0 ? currentBet / heroOpenBet : 0;
+
+      if (!isVerifiedManiacThreeBettor) {
+        // Set-15/20 implied-odds gate for 22-77 OOP vs 3-bets (fold when toCall > 6.5% of effective stack):
+        if (
+          hole.pair &&
+          hole.hi <= 7 &&
+          callStackShare > HOLDEM_OOP_3BET_SET_MINE_MAX_STACK_SHARE + 1e-9
+        ) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+
+        // Dominated offsuit broadways (KJo, QJo, JTo, KTo, QTo, ATo, A9o-A2o) OOP vs >= 2.0x 3-bets:
+        if (
+          isDominatedOffsuitVsBigOrNitOpen(hole) &&
+          threeBetMultiple >= 2.0 - 1e-6 &&
+          potOdds > 0.24 + 1e-9
+        ) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+
+        // OOP Multiway Squeeze Defense (callers >= 1 || openCallers >= 1 || toCall >= 16 * bb) at >= 80bb (#64168663 ATs UTG vs $55 squeeze):
+        // Folds < JJ and < AQs (including ATs/AJs/KQs/AQo unconditionally, and 22-TT when toCall / effStack > 6.5%) OOP!
+        const isMultiwayOrOutsizedOopSqueeze =
+          hist.callers >= 1 || hist.openCallers >= 1 || toCall >= 16 * straddleUnit - 1e-6;
+        if (isMultiwayOrOutsizedOopSqueeze && effBB >= 80 - 1e-6) {
+          const isJjPlusOrAqsPlus =
+            isJjPlusOrAk(hole) || (hole.suited && hole.hi === 14 && hole.lo >= 12);
+          const allowCheapPairSetMine =
+            hole.pair && callStackShare <= HOLDEM_OOP_3BET_SET_MINE_MAX_STACK_SHARE + 1e-9;
+          if (!isJjPlusOrAqsPlus && !allowCheapPairSetMine) {
+            return legalize(decisionWithoutAmount(decision, 'fold'));
+          }
+        }
+
+        // Raked NLH cash OOP facing >= 3.0x 3-bets: fold dominated suited wheel/rag Aces A2s-A9s at any depth (#64169000),
+        // and at < 120bb facing >= 3.2x 3-bets also fold KTs/QTs/QJs/JTs:
+        if (
+          isRakedCash &&
+          hole.suited &&
+          !hole.pair &&
+          hole.hi === 14 &&
+          hole.lo <= 9 &&
+          threeBetMultiple >= 3.0 - 1e-6 &&
+          callStackShare >= 0.055 - 1e-9 &&
+          potOdds > 0.22 + 1e-9
+        ) {
+          return legalize(decisionWithoutAmount(decision, 'fold'));
+        }
+        if (isRakedCash && effBB < 120 - 1e-6 && threeBetMultiple >= 3.2 - 1e-6) {
+          const isOopReverseImpliedSuited =
+            hole.suited &&
+            !hole.pair &&
+            ((hole.hi === 14 && hole.lo <= 9) ||
+              (hole.hi === 13 && hole.lo <= 10) ||
+              (hole.hi === 12 && hole.lo <= 11) ||
+              (hole.hi === 11 && hole.lo <= 10));
+          if (isOopReverseImpliedSuited) {
+            return legalize(decisionWithoutAmount(decision, 'fold'));
+          }
+        }
+      }
 
       // (3a) Against a verified tight 3-bettor (threeBet <= 5.5%):
       if (isVerifiedTightThreeBettor) {

@@ -92,6 +92,8 @@ const WAVE1_EXPECTED_POST_IMAGES: ReadonlyArray<readonly [string, string]> = [
     '9076ac41b24afb562ce4f17074f32331',
   ],
   ['public.fn_cash_session_set_blind_off(uuid,uuid,boolean)', '40e87bbe416879987558db61ae9bc22f'],
+  // The body production held when these were installed: the table is taken before the seat (20261123024034).
+  ['public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)', 'bc2872837ed14e560495c3e39c7af454'],
   ['public.fn_cash_session_evaluate(uuid,jsonb)', 'c7739019f40ed86358ff4b4c60b7231e'],
   ['public.fn_lightning_alert_sweep(timestamp with time zone)', 'cc9429ddf1ce4d9c79f5fca5ce3df039'],
   ['public.fn_cash_game_lobby(uuid)', 'a75d5fa328a88ca04c906075919962cb'],
@@ -793,6 +795,8 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
     return async () => {
       await Promise.all(detached);
       expect(writes).toBe(1);
+      // A refused write is kept to be asked again on the next pass, so a count of one does not say it was saved.
+      expect([...(engine.lightningBlindOffDbSyncPending ?? [])], 'blind-off refused').toEqual([]);
     };
   }
 
@@ -1032,6 +1036,58 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
       [HERO, CLUB]
     );
     expect(Number(memberRow[0].chip_balance)).toBe(174.86);
+  });
+
+  it('(d2) a sit-out still being saved and the blind-off after it never deadlock, whichever came first', async () => {
+    // 2027-01-02: case (d) failed twice in two hours with "deadlock detected". Blind-off takes the table, then the seat.
+    // A sit-out that took the seat first and the table second closed the circle. The order is forced here, not awaited.
+    const args = (on: string, value: boolean) => ({
+      p_table_id: TABLE,
+      p_user_id: HERO,
+      [on]: value,
+    });
+    for (const first of ['blind-off', 'sit-out']) {
+      await sql(`TRUNCATE clubs, cash_games, cash_cluster_epoch, tables, table_seats, cash_player_session,
+        lightning_pool_session, lightning_pool_slot, club_members`);
+      const { heroOccupancyId } = await seedMustMoveAndConvertToLightning();
+      const blindOff = () => pgSupabase.rpc('fn_cash_session_set_blind_off', args('p_on', true));
+      const sitOut = () =>
+        pgSupabase.rpc('fn_cash_seat_sitout', {
+          ...args('p_sitting_out', true),
+          p_occupancy_id: heroOccupancyId,
+        });
+      const waiting = async (n: number) => {
+        for (;;) {
+          const [{ c }] = await sql<{ c: string }>(
+            `SELECT count(*) AS c FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`
+          );
+          if (Number(c) >= n) return;
+          await new Promise((done) => setImmediate(done));
+        }
+      };
+      const hand = await pool!.connect();
+      const answers: Promise<{ error: { message: string } | null }>[] = [];
+      try {
+        // A hand lane holds the table while both arrive.
+        await hand.query('BEGIN');
+        await hand.query('SELECT 1 FROM public.tables WHERE id = $1 FOR NO KEY UPDATE', [TABLE]);
+        for (const ask of first === 'blind-off' ? [blindOff, sitOut] : [sitOut, blindOff]) {
+          answers.push(ask());
+          await waiting(answers.length);
+        }
+      } finally {
+        await hand.query('COMMIT');
+        hand.release();
+      }
+      for (const { error } of await Promise.all(answers)) expect(error, first).toBeNull();
+      const [after] = await sql<{ hr_blind_off: boolean; is_sitting_out: boolean }>(
+        `SELECT cs.hr_blind_off, ts.is_sitting_out FROM public.table_seats ts
+           JOIN public.cash_player_session cs ON cs.table_id = ts.table_id AND cs.player_id = ts.user_id AND cs.closed_at IS NULL
+          WHERE ts.occupancy_id = $1`,
+        [heroOccupancyId]
+      );
+      expect(after, first).toEqual({ hr_blind_off: true, is_sitting_out: false });
+    }
   });
 
   it('(e) POST /admin/kick-occupancy executes immediate forced cashout AND mid-Lightning-hand deferral -> cashout', async () => {

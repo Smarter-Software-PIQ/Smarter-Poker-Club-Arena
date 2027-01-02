@@ -63,6 +63,7 @@ describe('a tall avatar passes under the name frame above it', () => {
     const scaler = document.createElement('div');
     const above = seat(9, box(0, 0, 100, 60), box(0, 60, 100, 40));
     const tall = seat(30, box(0, 80, 100, 150), box(0, 230, 100, 40));
+    tall.wrapper.classList.add('seat-wrapper--showing');
     scaler.append(above.wrapper, tall.wrapper);
     document.body.append(scaler);
 
@@ -73,6 +74,7 @@ describe('a tall avatar passes under the name frame above it', () => {
     expect(above.avatar.dataset.underFrame).toBeUndefined();
 
     tall.wrapper.style.zIndex = '8';
+    tall.wrapper.classList.remove('seat-wrapper--showing');
     recessLiftedAvatars(scaler);
     expect(tall.avatar.dataset.underFrame).toBeUndefined();
   });

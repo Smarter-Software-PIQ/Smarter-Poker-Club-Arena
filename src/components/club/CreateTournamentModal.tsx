@@ -21,9 +21,12 @@ import { titleCase } from '../../utils/titleCase';
 import { capPaidPlaces, fieldCapFor, minPlayersFor } from '../../lib/tournamentFieldRules';
 import {
   TOURNAMENT_CREATE_ERRORS,
+  TournamentConfigRefusedError,
+  nextDailyOpenStartMs,
   payoutTotalIsValid,
   rebuyWindowIsOpen,
   startTimeIsPast,
+  startsInDailyHours,
 } from '../../lib/tournamentCreationRules';
 import styles from './CreateTournamentModal.module.css';
 import { useToast } from '../common/Toast';
@@ -104,7 +107,11 @@ import {
   type MttCreationProfileId,
 } from '../../../server/src/tournament/mttCreationProfiles';
 import { manualMttCreationProfile, selectedManualMttProfile } from '../../lib/mttCreationProfile';
-import { joinLocalStart, upcomingDateOptions } from '../../lib/quarterHourStartSelect';
+import {
+  joinLocalStart,
+  localDateValue,
+  upcomingDateOptions,
+} from '../../lib/quarterHourStartSelect';
 import {
   describeStoredMttStructure,
   mttClockDescription,
@@ -1537,7 +1544,9 @@ export default function CreateTournamentModal({
       savedSchedule.current = null;
       onSuccess();
     } catch (error: any) {
-      reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
+      if (!(error instanceof TournamentConfigRefusedError)) {
+        reportError(error, 'CreateTournamentModal.Failed_to_create_tournament');
+      }
       const frozen = await freezeRefusalText(error);
       if (!isCurrent()) return;
       if (frozen) toast.warning(frozen);
@@ -1651,6 +1660,16 @@ export default function CreateTournamentModal({
     buyIn: Number(buyIn) || 0,
     type: format,
   });
+
+  const startOutsideDailyHours = (() => {
+    if (isSngOrSpin || repeatsWeekly || startTimeMode === 'schedule_only') return false;
+    if (startTimeMode === 'scheduled') {
+      if (!scheduledDate || !scheduledTime) return false;
+      const ms = new Date(joinLocalStart(scheduledDate, scheduledTime)).getTime();
+      return Number.isFinite(ms) && !startsInDailyHours(ms);
+    }
+    return !startsInDailyHours(Date.now() + 60 * 1000);
+  })();
 
   const coreValid = (() => {
     if (!name.trim()) return false;
@@ -2439,6 +2458,34 @@ export default function CreateTournamentModal({
                     </>
                   )}
                 </div>
+                {startOutsideDailyHours && (
+                  <p className={styles.errorText} role="alert">
+                    {TOURNAMENT_CREATE_ERRORS.tournament_start_outside_daily_hours}{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = new Date(nextDailyOpenStartMs());
+                        setStartTimeMode('scheduled');
+                        setScheduledDate(localDateValue(next));
+                        setScheduledTime(
+                          `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`
+                        );
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: '1px solid #86daff',
+                        borderRadius: 6,
+                        color: '#86daff',
+                        cursor: 'pointer',
+                        fontSize: '0.8rem',
+                        marginLeft: 6,
+                        padding: '2px 8px',
+                      }}
+                    >
+                      Schedule For 6:00 AM Chicago
+                    </button>
+                  </p>
+                )}
               </div>
             )}
 

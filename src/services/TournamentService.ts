@@ -2977,9 +2977,12 @@ class TournamentService {
   async processAddOn(
     tournamentId: string,
     userId: string,
-    expectedTotal?: number
+    expectedTotal?: number,
+    /** The offer the player is looking at, when this page holds one. */
+    offer?: { chips: number; endsAtMs?: number | null }
   ): Promise<{ success: true; newStack: number }> {
-    const clickedAtMs = Date.now();
+    // The add-on's end is a server instant, so the tap is timed on the same clock.
+    const clickedAtMs = serverNow();
     let addOnEndsAt: string | null | undefined;
     // The quote is built only for a first request. A saved one may still commit.
     let everyRequestWasAnswered = false;
@@ -2991,6 +2994,34 @@ class TournamentService {
         // reach the immutable receipt even though the window is now closed or
         // the add-on is now used. The RPC owns all eligibility under one lock;
         // canAddOn remains display guidance only.
+        //
+        // THE TAP GOES STRAIGHT TO THE PURCHASE (2027-01-02, 3 Chip Turbo). The
+        // event was read again first. On a slow phone that read came back and
+        // the purchase left nine seconds later, ten seconds after the one
+        // minute break had closed. The offer on the screen already carries the
+        // price the player agreed to and the chips, and the money core refuses
+        // any other price, so the read decided nothing.
+        if (
+          offer &&
+          expectedTotal !== undefined &&
+          Number.isInteger(expectedTotal) &&
+          expectedTotal > 0 &&
+          Number.isFinite(offer.chips) &&
+          offer.chips > 0
+        ) {
+          addOnEndsAt = offer.endsAtMs ? new Date(offer.endsAtMs).toISOString() : null;
+          everyRequestWasAnswered = true;
+          return {
+            p_tournament_id: tournamentId,
+            p_user_id: userId,
+            p_rebuy_type: 'addon',
+            p_cost: expectedTotal,
+            p_chips: offer.chips,
+            // The database charges at the event's own level and never reads this.
+            p_current_level: 0,
+            p_client_token: null,
+          };
+        }
         const tournament = await runWithRequestDeadline((signal) =>
           this.getTournament(tournamentId, { throwOnError: true, signal })
         );
