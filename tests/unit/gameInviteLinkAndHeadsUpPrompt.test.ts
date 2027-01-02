@@ -172,12 +172,12 @@ describe('game invite URL builders', () => {
 });
 
 describe('lobby and table invite wiring', () => {
-  it('GameLobbyPanel offers Invite To Game via lobbyEntryInviteTarget, shareLink, and ShareLinkFallback', () => {
+  it('GameLobbyPanel offers Invite To Game through the one invite popup', () => {
     const panel = read('src/components/lobby/GameLobbyPanel.tsx');
     expect(panel).toContain('Invite To Game');
-    expect(panel).toContain('gameInviteUrl(lobbyEntryInviteTarget(entry, { inviteCode }))');
+    expect(panel).toContain('target: lobbyEntryInviteTarget(entry, { inviteCode })');
+    expect(panel).toContain('{privateInvite.element}');
     expect(panel).toContain("source: 'GameLobbyPanel.inviteToGame'");
-    expect(panel).toContain('<ShareLinkFallback');
     expect(panel).toContain("entry.status !== 'completed' && entry.status !== 'closed'");
   });
 
@@ -192,12 +192,14 @@ describe('lobby and table invite wiring', () => {
     expect(lobbyTable).toContain(
       "if (entry.kind === 'cash' || entry.kind === 'mtt') return false;"
     );
-    expect(lobbyTable).toMatch(
-      /<InviteRowButton\s+entry=\{e\}\s+inviteCode=\{ctx\.inviteCode\}\s+clubId=\{ctx\.clubId\}\s+onFailed=\{ctx\.onInviteFailed\}\s+\/>/
+    expect(lobbyTable).toContain('<InviteRowButton entry={e} onInvite={ctx.onInvite} />');
+    expect(lobbyTable).toContain(
+      'target: lobbyEntryInviteTarget(entry, { inviteCode: lobbyInviteCode })'
     );
-    expect(lobbyTable).toContain('gameInviteUrl(lobbyEntryInviteTarget(entry, { inviteCode }))');
+    // One popup for the lobby: a row that leaves the list does not close it.
+    expect(lobbyTable.match(/usePrivateGameInviteLauncher\(/g)).toHaveLength(1);
+    expect(lobbyTable).toContain('{invitePopup}');
     expect(lobbyTable).toContain("source: 'LobbyTable.inviteToGame'");
-    expect(lobbyTable).toContain('<ShareLinkFallback');
     expect(lobbyTable).toContain("if (entry.status === 'completed' || entry.status === 'closed')");
     expect(lobbyTableCss.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/:hover\b/);
 
@@ -238,14 +240,8 @@ describe('lobby and table invite wiring', () => {
     // (tableInviteTarget), Lightning clusters included.
     expect(page).toContain('tableInviteTarget({');
     expect(page).toContain('lightningClusterId: lightningRoomRef.current?.clusterId ?? null');
-    expect(page).toContain('gameInviteUrl(target)');
+    expect(page).toContain('gameInviteUrl(currentInviteTarget())');
     expect(page).toContain('useSenderInviteCode(');
-    expect(page).toContain('tableInviteFallbackUrl');
-    expect(bus).toContain("| 'INVITE_ONLINE_FRIEND'");
-    expect(menu).toContain("id: 'invite-online-friend'");
-    expect(menu).toContain("label: 'Invite Online Friend'");
-    expect(bar).toContain("action: 'INVITE_ONLINE_FRIEND'");
-    expect(page).toContain("case 'INVITE_ONLINE_FRIEND':");
     expect(page).toContain('<OnlineFriendInvitePicker');
   });
 

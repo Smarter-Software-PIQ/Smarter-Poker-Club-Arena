@@ -75,6 +75,7 @@ import { ArenaReadings, ArenaRow, ArenaState } from '../components/ops/ArenaOps'
 import './AgentDashboardPage.css';
 import AgentScoreCard from '../components/agent/AgentScoreCard';
 import { AgentFollowUpCase } from '../components/agent/AgentFollowUpCase';
+import { GameInviteResultsCase } from '../components/agent/GameInviteResultsCase';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useToast } from '../components/common/Toast';
@@ -1642,6 +1643,7 @@ function AgentDashboardContent() {
 
       {/* ══════ TAB: OVERVIEW ══════ */}
       {tab === 'overview' && clubId && <AgentFollowUpCase clubId={clubId} />}
+      {tab === 'overview' && clubId && <GameInviteResultsCase key={user?.id} clubId={clubId} />}
       {tab === 'overview' && (
         <section className="arena-case arena-ops-case" aria-label="Overview">
           <ArenaReadings
