@@ -9,6 +9,7 @@ import LiveWaitlistWarmupStrip from '../src/components/common/LiveWaitlistWarmup
 import HostClockBountyCard from '../src/components/home/HostClockBountyCard';
 import { useUserStore } from '../src/stores/useUserStore';
 import {
+  VALID_TABLE_CODE_RE,
   hasExplicitArrivalIntent,
   parseRainoutRescueParams,
   stripRainoutRescueParams,
@@ -23,6 +24,7 @@ import {
   buildPlayerToHostClockShareMessage,
   clearLiveWaitlistWarmupSession,
   dismissLiveWaitlistWarmupSession,
+  hasHostRescueQueryContext,
   isPlaceholderPlayerBountyHandle,
   parseLiveWaitlistWarmupParams,
   readLiveWaitlistWarmupSession,
@@ -85,26 +87,28 @@ function RouteHarness() {
 }
 
 describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
-  it('accepts valid 3..24 char alphanumeric/underscore/hyphen codes (including 17..21 char World Hub table codes) and constructs https://smarter.poker/table-scan/<CODE>', () => {
-    expect(VALID_RETURN_CLOCK_CODE_RE.source).toBe('^[A-Z0-9_-]{3,24}$');
+  it('accepts valid 4..24 char alphanumeric/hyphen codes in 1:1 parity with VALID_TABLE_CODE_RE and World Hub /table-scan/[code] & /tv/[code]', () => {
+    expect(VALID_RETURN_CLOCK_CODE_RE.source).toBe('^[A-Z0-9-]{4,24}$');
     expect(VALID_RETURN_CLOCK_CODE_RE.flags).toContain('i');
+    expect(VALID_TABLE_CODE_RE.source).toBe(VALID_RETURN_CLOCK_CODE_RE.source);
+    expect(VALID_TABLE_CODE_RE.flags).toBe(VALID_RETURN_CLOCK_CODE_RE.flags);
     expect(buildLiveWaitlistReturnUrl('HG-WAIT01')).toBe(
       'https://smarter.poker/table-scan/HG-WAIT01'
     );
     expect(buildLiveWaitlistReturnUrl('HG-WAIT01')).not.toContain('/join/');
 
     const validCases: Array<[string, string]> = [
-      ['ATX', 'ATX'],
+      ['ATX9', 'ATX9'], // exact 4-char lower bound
       ['atx99', 'ATX99'],
       ['hg-wait01', 'HG-WAIT01'],
       ['pc-849201', 'PC-849201'],
       ['hg-849201', 'HG-849201'],
-      ['BL_ATX_01', 'BL_ATX_01'],
-      ['  room-42_b  ', 'ROOM-42_B'],
+      ['BL-ATX-01', 'BL-ATX-01'],
+      ['  room-42-b  ', 'ROOM-42-B'],
       ['ABCDEFGHIJKLMNOP', 'ABCDEFGHIJKLMNOP'], // 16 chars
       ['ABCDEFGHIJKLMNOPQ', 'ABCDEFGHIJKLMNOPQ'], // 17 chars
       ['hg-1234567890123456', 'HG-1234567890123456'], // 19-char World Hub table code
-      ['abcd-1234567890123456', 'ABCD-1234567890123456'], // 21-char max TABLE_CODE_RE
+      ['abcd-1234567890123456', 'ABCD-1234567890123456'], // 21-char World Hub table code
       ['ABCDEFGHIJKLMNOPQRSTUVWX', 'ABCDEFGHIJKLMNOPQRSTUVWX'], // exact 24-char upper bound
     ];
 
@@ -116,12 +120,19 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
     }
   });
 
-  it('rejects <3 char, >24 char, javascript:, https:, protocol-relative, path traversal, and XSS payloads cleanly', () => {
+  it('rejects <4 char, underscore, >24 char, javascript:, https:, protocol-relative, path traversal, and XSS payloads cleanly', () => {
     const attacks = [
       '',
       '  ',
       'A',
       'AB',
+      'ABC', // < 4 chars rejected so World Hub never silently falls back to HG-LIVE01
+      'ATX', // 3-char code rejected
+      'H-1', // 3-char hyphenated code rejected
+      'BL_ATX_01', // underscore rejected
+      'HG_104', // underscore rejected
+      'ROOM_42', // underscore rejected
+      'A_BC', // underscore rejected
       'ABCDEFGHIJKLMNOPQRSTUVWXY', // 25 chars
       'ABCD-12345678901234567890', // 25 chars
       'javascript:alert(1)',
@@ -164,28 +175,33 @@ describe('Phase 19 return_clock XSS & Open-Redirect sanitization', () => {
     expect(sanitizeReturnClockCode(undefined)).toBeNull();
   });
 
-  it('requires warmup=1 or warmup=true alongside valid return_clock and registers arrival intent only for valid codes', () => {
+  it('requires warmup=1 or warmup=true alongside valid return_clock and registers arrival intent only for valid {4,24} alphanumeric/hyphen codes', () => {
     expect(parseLiveWaitlistWarmupParams('?warmup=1&return_clock=bl-atx-01')).toEqual({
       active: true,
       clockCode: 'BL-ATX-01',
       returnUrl: 'https://smarter.poker/table-scan/BL-ATX-01',
     });
-    expect(parseLiveWaitlistWarmupParams('?warmup=true&return_clock=HG_104')).toEqual({
+    expect(parseLiveWaitlistWarmupParams('?warmup=true&return_clock=HG-104')).toEqual({
       active: true,
-      clockCode: 'HG_104',
-      returnUrl: 'https://smarter.poker/table-scan/HG_104',
+      clockCode: 'HG-104',
+      returnUrl: 'https://smarter.poker/table-scan/HG-104',
     });
+    expect(parseLiveWaitlistWarmupParams('?warmup=true&return_clock=HG_104').active).toBe(false);
+    expect(parseLiveWaitlistWarmupParams('?warmup=1&return_clock=ATX').active).toBe(false);
     expect(parseLiveWaitlistWarmupParams('?warmup=0&return_clock=BL-ATX-01').active).toBe(false);
     expect(parseLiveWaitlistWarmupParams('?return_clock=BL-ATX-01').active).toBe(false);
     expect(parseLiveWaitlistWarmupParams('?warmup=1').active).toBe(false);
 
     expect(hasExplicitArrivalIntent('?warmup=1&return_clock=BL-ATX-01')).toBe(true);
     expect(hasExplicitArrivalIntent('?return_clock=BL-ATX-01')).toBe(true);
+    expect(hasExplicitArrivalIntent('?return_clock=ATX9')).toBe(true);
     expect(hasExplicitArrivalIntent('?return_clock=ABCD-1234567890123456')).toBe(true);
     expect(hasExplicitArrivalIntent('?return_clock=ABCDEFGHIJKLMNOPQRSTUVWX')).toBe(true);
     expect(hasExplicitArrivalIntent('?return_clock=ABCDEFGHIJKLMNOPQRSTUVWXY')).toBe(false);
     expect(hasExplicitArrivalIntent('?return_clock=javascript:alert(1)')).toBe(false);
     expect(hasExplicitArrivalIntent('?return_clock=AB')).toBe(false);
+    expect(hasExplicitArrivalIntent('?return_clock=ATX')).toBe(false);
+    expect(hasExplicitArrivalIntent('?return_clock=BL_ATX_01')).toBe(false);
   });
 
   it('supports ?rainout=1 and ?rainout=true as a rescue arrival alias alongside org title fallback', () => {
@@ -245,7 +261,17 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
     sessionStorage.setItem(LIVE_WAITLIST_WARMUP_STORAGE_KEY, '{not-valid-json');
     expect(readLiveWaitlistWarmupSession()).toBeNull();
 
-    // stripLiveWaitlistWarmupParams strips warmup + return_clock for player arrival, but keeps host rescue params
+    // stripLiveWaitlistWarmupParams strips warmup + return_clock + player-only title/org, but keeps real host rescue context (auto/rescue/rainout/table)
+    expect(
+      hasHostRescueQueryContext(
+        new URLSearchParams('warmup=1&return_clock=HG-849201&title=Friday%20Poker&org=Austin')
+      )
+    ).toBe(false);
+    expect(
+      hasHostRescueQueryContext(
+        new URLSearchParams('warmup=1&return_clock=HG-849201&table=BL-ATX-01')
+      )
+    ).toBe(true);
     expect(
       stripLiveWaitlistWarmupParams(
         new URLSearchParams('warmup=1&return_clock=HG-8492&keep=1')
@@ -253,9 +279,21 @@ describe('Phase 19 sessionStorage persistence & LiveWaitlistWarmupStrip runtime 
     ).toBe('keep=1');
     expect(
       stripLiveWaitlistWarmupParams(
-        new URLSearchParams('warmup=1&return_clock=HG-8492&table=BL-ATX-01&auto=1')
+        new URLSearchParams('warmup=1&return_clock=HG-849201&title=Friday%20Poker')
       ).toString()
-    ).toBe('warmup=1&table=BL-ATX-01&auto=1');
+    ).toBe('');
+    expect(
+      stripLiveWaitlistWarmupParams(
+        new URLSearchParams('warmup=1&return_clock=HG-849201&org=Austin%20League&keep=1')
+      ).toString()
+    ).toBe('keep=1');
+    expect(
+      stripLiveWaitlistWarmupParams(
+        new URLSearchParams(
+          'warmup=1&return_clock=HG-8492&table=BL-ATX-01&auto=1&title=Friday%20Poker'
+        )
+      ).toString()
+    ).toBe('warmup=1&table=BL-ATX-01&auto=1&title=Friday+Poker');
   });
 
   it('renders LiveWaitlistWarmupStrip, survives internal SPA route transitions via sessionStorage, and dismisses cleanly', () => {
@@ -449,11 +487,45 @@ describe('Phase 19 buildPlayerToHostClockInviteUrl & HostClockBountyCard share/c
       'https://smarter.poker/start/home-game?ref_player=Shark%2099&utm_source=club_arena_bounty'
     );
     expect(buildPlayerToHostBountyUrl('ace+high@club_1')).toBe(
-      'https://smarter.poker/start/home-game?ref_player=ace%2Bhigh%40club_1&utm_source=club_arena_bounty'
+      'https://smarter.poker/start/home-game?ref_player=acehighclub_1&utm_source=club_arena_bounty'
     );
     expect(buildPlayerToHostBountyUrl(54321)).toBe(
       'https://smarter.poker/start/home-game?ref_player=54321&utm_source=club_arena_bounty'
     );
+
+    // Phase 25: diacritic folding & punctuation stripping (@, ', #, (, )) for 100% parity with World Hub cleanRefPlayerToken
+    const worldHubCleanRefRe = /^[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)*$/;
+    const hardenedHandleCases: Array<[string, string]> = [
+      ['@KingFish', 'KingFish'],
+      ["José 'El Toro' #1 (ATX)", 'Jose El Toro 1 ATX'],
+      ["O'Malley's #7 (VIP)", 'OMalleys 7 VIP'],
+      ['O\u2019Malley (#99)', 'OMalley 99'],
+      ['René_99', 'Rene_99'],
+      ['Łukasz-Müller', 'Lukasz-Muller'],
+      ['François.Øst', 'Francois.Ost'],
+    ];
+    for (const [rawHandle, expectedToken] of hardenedHandleCases) {
+      const sanitized = sanitizePlayerBountyRef(rawHandle);
+      expect(sanitized).toBe(expectedToken);
+      expect(sanitized!.length).toBeGreaterThanOrEqual(2);
+      expect(sanitized!.length).toBeLessThanOrEqual(64);
+      expect(worldHubCleanRefRe.test(sanitized!)).toBe(true);
+    }
+
+    for (const wrappedPlaceholder of [
+      '@Player',
+      '(Guest)',
+      '#Anonymous',
+      "'user'",
+      'null',
+      'undefined',
+      'none',
+      'A',
+      '@x',
+      '#@()',
+    ]) {
+      expect(sanitizePlayerBountyRef(wrappedPlaceholder)).toBeNull();
+    }
 
     for (const unsafe of [
       '',
@@ -540,6 +612,15 @@ describe('Phase 19 buildPlayerToHostClockInviteUrl & HostClockBountyCard share/c
     expect(screen.getByTestId('host-clock-bounty-card')).toHaveAttribute(
       'data-invite-url',
       'https://smarter.poker/start/home-game?ref_player=account-uuid-9&utm_source=club_arena_bounty'
+    );
+
+    // Diacritic and @/'/#/(/) handle emitted by HostClockBountyCard is normalized for World Hub cleanRefPlayerToken
+    view.rerender(
+      <HostClockBountyCard userId="account-uuid-9" playerHandle="José '@King' #1 (ATX)" />
+    );
+    expect(screen.getByTestId('host-clock-bounty-card')).toHaveAttribute(
+      'data-invite-url',
+      'https://smarter.poker/start/home-game?ref_player=account-uuid-9&ref_handle=Jose%20King%201%20ATX&utm_source=club_arena_bounty'
     );
   });
 
