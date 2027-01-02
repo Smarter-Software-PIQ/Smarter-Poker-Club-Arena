@@ -78,6 +78,15 @@ export const NOT_THE_OWNERS = Object.freeze({
   'admin/clubs/:clubId/jackpot': 'platform staff',
 });
 
+/**
+ * Answers that are not a fault on any page, only what the app expects to be told.
+ * The HUD is open to a list of people, and the engine answers everybody else who
+ * is seated with a plain 404, on purpose, so that nothing is learned from it
+ * (server/src/handlers/playerHud.ts). The app then stays quiet. A player whose
+ * table was still open was told so on 31 pages in a row (2027-01-02).
+ */
+export const EXPECTED_ANSWERS = Object.freeze(['404 POST /hud/table']);
+
 const ERROR_TEXT =
   /[^\n]*(?:Could Not Be|Could Not Load|Couldn't|Something Went Wrong|Failed To|Try Again|Access Denied|Not Found|Not Authorized|Do Not Have Access)[^\n]*/gi;
 
@@ -105,7 +114,7 @@ export function pageProblems({
   if (!headings.length && !drawn && text.length < 200) problems.push('it is empty');
   for (const line of text.match(ERROR_TEXT) ?? [])
     problems.push(`it says: ${line.trim().slice(0, 160)}`);
-  for (const request of failed.filter((one) => !refused.includes(one)))
+  for (const request of failed.filter((one) => ![...EXPECTED_ANSWERS, ...refused].includes(one)))
     problems.push(`a request failed: ${request}`);
   for (const crash of crashes) problems.push(`it crashed: ${crash}`);
   return [...new Set(problems)];
@@ -219,6 +228,56 @@ async function acceptTerms(page, press) {
   await press(page.getByRole('button', { name: 'Accept & Continue', exact: true }));
 }
 
+const NOT_ALLOWED = / due to access control checks\.$/;
+
+/**
+ * Every error a page threw, without the requests it lost because it was being
+ * left. Once another page is on its way, WebKit sends nothing more for the old
+ * one: it drops the request at once and calls it "... due to access control
+ * checks.", the very words it has for a server that refuses. Club Arena's
+ * Messenger page is left for the Messenger, and was called crashed twice in a row
+ * for it (run 53249405767, 2027-01-02).
+ *
+ * The two are told apart by what really happened. A request that was refused was
+ * SENT, and fails with the server's reason. One that was dropped is never seen at
+ * all, or fails as cancelled. So a page that stays is never excused, nor is a page
+ * that leaves when one of its requests was refused first, or on the next page.
+ */
+export function crashWatch(page) {
+  let leaving = false;
+  let crashes = [];
+  let dropped = [];
+  let refused = [];
+  page.on('request', (request) => {
+    if (request.isNavigationRequest?.() && !request.frame().parentFrame()) leaving = true;
+  });
+  // Not "navigated": a page that only changes its own address says that too.
+  page.on('domcontentloaded', () => (leaving = false));
+  page.on('requestfailed', (request) => {
+    if (!/cancell?ed/i.test(request.failure()?.errorText ?? '')) refused.push(request.url());
+  });
+  page.on('pageerror', (error) => {
+    const message = String(error?.message ?? error);
+    (leaving && NOT_ALLOWED.test(message) ? dropped : crashes).push(message);
+  });
+  return {
+    reset: () => {
+      crashes = [];
+      dropped = [];
+      refused = [];
+    },
+    add: (message) => crashes.push(message),
+    // The address in the message has lost its "https:/".
+    all: () =>
+      [
+        ...crashes,
+        ...dropped.filter((message) =>
+          refused.some((url) => url.endsWith(message.replace(NOT_ALLOWED, '')))
+        ),
+      ].map((message) => message.slice(0, 200)),
+  };
+}
+
 /** How a page says, properly, that it is not this person's. */
 const NOT_YOURS =
   /(?:Access Denied|Not Authorized|Do Not Have Access|Staff Only|Owners? Only|Only The Club Owner|Club Staff|Not Available To You)/i;
@@ -257,7 +316,7 @@ export async function openOwnerPages({
   const base = `${origin}/hub/club-arena`;
   const seen = [];
   let failed = [];
-  let crashes = [];
+  const crashes = crashWatch(page);
   page.on('response', (response) => {
     if (response.status() < 400) return;
     const url = new URL(response.url());
@@ -273,7 +332,6 @@ export async function openOwnerPages({
     if (url.host.endsWith('supabase.co') || url.host.endsWith('smarter.poker'))
       failed.push(`blocked ${request.method()} ${url.pathname}`);
   });
-  page.on('pageerror', (error) => crashes.push(String(error?.message ?? error).slice(0, 200)));
   // The app puts the club's own short name in the address. Whatever it chose on
   // the first page is this club for all of them; any other club is a fault.
   const names = [clubId];
@@ -294,7 +352,7 @@ export async function openOwnerPages({
     // a local page that asked for nothing was called crashed (2027-01-01).
     await page.goto('about:blank').catch(() => {});
     failed = [];
-    crashes = [];
+    crashes.reset();
     const path = fill(entry.path ?? entry.full);
     const club = `${base}/clubs/${clubId}`;
     let result;
@@ -310,7 +368,7 @@ export async function openOwnerPages({
         if (!/Timeout \d+ms exceeded/.test(String(error?.message ?? error))) throw error;
         log(`${path || '/'} did not answer in a minute and was asked again`, {});
         failed = [];
-        crashes = [];
+        crashes.reset();
         return open();
       });
       // Settled: nothing says it is loading and the page has stopped changing.
@@ -347,14 +405,14 @@ export async function openOwnerPages({
       };
     } catch (error) {
       result = { landed: path, headings: [], text: '', loading: null };
-      crashes.push(String(error?.message ?? error).split('\n')[0]);
+      crashes.add(String(error?.message ?? error).split('\n')[0]);
     }
     const problems = judge({
       path,
       ...result,
       elsewhere: entry.elsewhere,
       failed: [...failed],
-      crashes: [...crashes],
+      crashes: crashes.all(),
     });
     const name = entry.path ?? entry.full;
     log(name || '/', {

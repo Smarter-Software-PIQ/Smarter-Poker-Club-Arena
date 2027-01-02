@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaReadings } from '../ops/ArenaOps';
+import ClubHorsesGuide from './ClubHorsesGuide';
 import { useToast } from '../common/Toast';
 import { exactChips, winLossChips } from '../../utils/format';
 import { readClubHorses, readLimits, saveClubHorses, type ClubHorses } from '../../lib/clubHorses';
@@ -16,6 +17,9 @@ const STOPPED: Record<string, string> = {
   union: 'Turned Off Because Your Club Asked To Join A Union.',
   club: 'Turned Off Because This Club Could Not Have Horses.',
   closing: 'Turned Off Because The Club Is Closing.',
+  platform: 'Turned Off By Smarter.Poker.',
+  owner_changed: 'Turned Off Because The Club Has A New Owner. Turn Them On If You Want Them.',
+  staff_changed: 'Turned Off Because The Person Who Turned Them On No Longer Runs This Club.',
 };
 
 function statusLine(state: ClubHorses): string | null {
@@ -124,6 +128,7 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
         Horses Sit Down At A Cash Table When A Member Is There And Needs Players. Your Club Bank
         Pays Their Buy-Ins. Chips They Win Go To The Bank, And Chips They Lose Are Gone From It.
       </p>
+      <ClubHorsesGuide limitDays={state.lostLately === null ? null : state.limitDays} />
       <div className="toggle-row">
         <div className="toggle-info">
           <span className="toggle-label">Horses In This Club</span>
@@ -169,9 +174,17 @@ export default function ClubHorsesPanel({ clubId }: { clubId: string }) {
         </div>
       </div>
       <small className="form-hint">
-        Chips At Risk Are The Chips Out, Plus Anything Horses Have Lost Since You Turned Them On.
+        {state.lostLately === null
+          ? 'Chips At Risk Are The Chips Out, Plus Anything Horses Have Lost Since You Turned Them On.'
+          : `Chips At Risk Are The Chips Out, Plus What Horses Lost In The Last ${state.limitDays} Days. Turning Them Off And On Does Not Start It Again.`}
         {state.enabled && state.maxChips !== null
           ? ` Now: ${exactChips(state.atRisk)} Of ${exactChips(state.maxChips)}.`
+          : ''}
+        {state.lostLately !== null && state.lostLately > 0
+          ? ` Lost In The Last ${state.limitDays} Days: ${exactChips(state.lostLately)}.`
+          : ''}
+        {!state.mayRaise && state.ownerMaxChips !== null
+          ? ` Only The Owner Can Set More Than ${exactChips(state.ownerMaxChips)}.`
           : ''}
       </small>
       {problem && (

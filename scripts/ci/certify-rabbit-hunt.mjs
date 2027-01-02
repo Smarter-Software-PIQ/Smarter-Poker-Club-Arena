@@ -196,7 +196,7 @@ export async function engineGate({ health, isAncestor }) {
  * 'Cert RH' club (ownerRetainedAsRecord below), exactly the disposition the
  * stale sweep records for the same identity.
  */
-export function verdict({ gate, steps, error, cleanup, threeWay, unknown }) {
+export function verdict({ gate, steps, error, cleanup, threeWay, unknown, partial }) {
   if (!gate.carries) return { conclusion: 'unknown', reason: gate.reason };
   const failed = steps.filter((s) => !s.ok).map((s) => s.name);
   const cleanupFailed = (cleanup || []).filter((c) => c.ok !== true).map((c) => c.step);
@@ -205,6 +205,8 @@ export function verdict({ gate, steps, error, cleanup, threeWay, unknown }) {
   if (!steps.length && !error) failed.push('no case ran');
   if (!failed.length && unknown)
     return { conclusion: 'unknown', reason: `every part that ran passed; ${unknown}` };
+  // Green, and never a pass: the workflow keeps nothing as passed and closes no alert.
+  if (!failed.length && partial) return { conclusion: 'partial', reason: partial };
   if (!failed.length && threeWay === false)
     return {
       conclusion: 'unknown',
@@ -810,7 +812,7 @@ async function main() {
     }
     const answer = await engineGate({ health, isAncestor: gitIsAncestor(repoRoot) });
     if (standalone && answer.carries) {
-      const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc, new Date(), only);
+      const refusal = await standaloneRefusal(clients({ SUPA, SR, ANON }).svcRpc);
       if (refusal) Object.assign(answer, { carries: false, outcome: 'unknown', reason: refusal });
     }
     return answer;
@@ -872,7 +874,7 @@ async function main() {
     RUNNER_TEMP: scratch,
   });
   const S = { accounts: {} };
-  let stop, preparing, threeWay, unknown;
+  let stop, preparing, threeWay, unknown, partial;
   let retiring = false;
   function assertRunning() {
     if (retiring) throw Error('Certification interrupted during setup');
@@ -1154,7 +1156,7 @@ async function main() {
       return;
     }
     if (standalone) {
-      ({ unknown } = await runStandaloneClubCase({
+      ({ unknown, partial } = await runStandaloneClubCase({
         tableId: T, clubId: S.clubId, clubName: S.clubName, players: P, stop,
         // The owner of the club each run opens and closes: kept, like the others.
         closer: async () => {
@@ -1550,8 +1552,10 @@ async function main() {
     }
   }
 
-  const v = verdict({ gate, steps, error, cleanup, threeWay, unknown });
+  const v = verdict({ gate, steps, error, cleanup, threeWay, unknown, partial });
   if (unknown) console.log(`::warning title=${title} certification is incomplete::${unknown}`);
+  if (v.conclusion === 'partial')
+    console.log(`::notice title=${title} certification at this hour::${v.reason}`);
   summary(
     [
       `### ${title} Certification`,
