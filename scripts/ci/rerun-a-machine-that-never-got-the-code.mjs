@@ -86,6 +86,12 @@ export async function main({
     return method === 'GET' ? response.json() : null;
   };
   const run = await call(`/actions/runs/${runId}`, readToken);
+  // Somebody asked before this did: GitHub lists no jobs yet for the new try (53294841152).
+  if (run.run_attempt > 1) {
+    const answer = { rerun: false, why: 'it already ran twice' };
+    log(`Nothing to do: ${answer.why}`);
+    return answer;
+  }
   const jobs = [];
   for (let page = 1; ; page += 1) {
     const read = await call(
@@ -95,7 +101,14 @@ export async function main({
     jobs.push(...read.jobs);
     if (read.jobs.length < 100) break;
   }
-  if (jobs.length === 0) throw new Error('GitHub listed no jobs for this run');
+  if (jobs.length === 0) {
+    // Ended while it still waited for its first machine (a newer push, or somebody's Cancel), it
+    // lost none (53191343206, 53191801450). A run that FAILED without a job is not understood.
+    if (run.conclusion !== 'cancelled') throw new Error('GitHub listed no jobs for this run');
+    const answer = { rerun: false, why: 'it was cancelled before any machine started' };
+    log(`Nothing to do: ${answer.why}`);
+    return answer;
+  }
   const pulls = await call(`/commits/${run.head_sha}/pulls`, readToken);
   const answer = decide(run, jobs, pulls);
   if (answer.rerun)

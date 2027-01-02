@@ -18,7 +18,7 @@
  * The cards now simply arrive: a short rise and fade, no rotation, no
  * overshoot, and no per-card stagger.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
 
@@ -360,10 +360,14 @@ test.describe('decoded card artwork', () => {
     }
   });
 
-  test('first-visible observer correlates real board and public hole artwork with compositor crops', async ({
-    page,
-  }) => {
-    test.setTimeout(60_000);
+  /**
+   * One observation, or 'too slow' when the machine drew the frames further apart
+   * than the observer accepts. It then says "unknown", rightly: nothing was seen.
+   * That was called a failure, and a busy machine refused a change that touches no
+   * card twice in a row (job CSS Beat 2/5, 2027-01-02). Anything else it reports is
+   * asserted here, at once.
+   */
+  const observe = async (page: Page): Promise<'observed' | 'too slow'> => {
     const startedAt = Date.now();
     await page.addInitScript(installCardArtworkFrames, {
       tableId: 'fixture',
@@ -397,6 +401,16 @@ test.describe('decoded card artwork', () => {
         .toBe(7);
       const snapshot = await page.evaluate(() => window.__cardArtworkFrames!.stop());
       const readiness = cardArtworkFramesEvidence(snapshot);
+      if (readiness.verdict === 'unknown') {
+        // With any distance between frames allowed, the same evidence must be whole.
+        const onTime = cardArtworkFramesEvidence({
+          ...snapshot,
+          maxFrameGapMs: Number.MAX_SAFE_INTEGER,
+        });
+        expect(onTime.verdict, JSON.stringify(readiness)).toBe('qualified');
+        passed = true;
+        return 'too slow';
+      }
       expect(readiness.verdict, JSON.stringify(readiness)).toBe('qualified');
       const captures = await raster.capture(
         snapshot.exposures
@@ -409,16 +423,32 @@ test.describe('decoded card artwork', () => {
           }))
       );
       expect(captures).toHaveLength(7);
-      for (const capture of captures) {
+      const late = captures.filter((capture) => capture.reason === 'compositor-frame-gap');
+      for (const capture of captures.filter((one) => !late.includes(one))) {
         expect(capture.verdict, capture.reason).toBe('captured');
         expect(capture.image!.subarray(1, 4).toString()).toBe('PNG');
       }
       passed = true;
+      return late.length ? 'too slow' : 'observed';
     } finally {
       await page.evaluate(() => window.__cardArtworkFrames?.stop()).catch(() => undefined);
       await raster.stop().catch((error) => {
         if (passed) throw error; // Preserve the original failure if Playwright already closed the page.
       });
     }
+  };
+
+  test('first-visible observer correlates real board and public hole artwork with compositor crops', async ({
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    const looks: string[] = [];
+    while (looks.length < 5 && looks.at(-1) !== 'observed') {
+      const page = await context.newPage();
+      looks.push(await observe(page));
+      await page.close();
+    }
+    // A machine that is never fast enough proves nothing, and that is still a failure.
+    expect(looks.at(-1), `every look was too slow: ${looks.length}`).toBe('observed');
   });
 });

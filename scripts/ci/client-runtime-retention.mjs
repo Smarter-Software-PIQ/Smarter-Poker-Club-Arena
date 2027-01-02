@@ -265,7 +265,20 @@ export function assertReceiptOrigins(receipt, info, manifests) {
    caller that opted in can stand down; anything else (one origin moved, the
    origins disagree, an unrelated or off-main revision, any other receipt
    failure) returns null and still fails. */
-export function retainedRuntimeSupersededBy(error, receipt, isMainDescendant) {
+/* ... AND THE NEWER PUBLISH NEED NOT CONTAIN THE SOURCE (2027-01-02). Run
+   53275397811 certified a8b4cf8d, a change with nothing for the client in it,
+   which had therefore retained 939a4953. Publish 53274567336 had chosen its
+   commit, 75cabd32, six minutes before a8b4cf8d was merged, and landed
+   meanwhile: newer than the app under test, without a commit the app does not
+   carry anyway. A certificate looks at the app, and that publish has its own, so
+   a CERTIFICATE passes sourceRequired: false. finalizeRetention still requires
+   the source: it must record the runtime its own commit ends on. */
+export function retainedRuntimeSupersededBy(
+  error,
+  receipt,
+  isMainDescendant,
+  { sourceRequired = true } = {}
+) {
   if (!(error instanceof RetainedOriginMovedError)) return null;
   const observed = error.observed;
   if (!Array.isArray(observed) || observed.length !== 2) return null;
@@ -273,7 +286,7 @@ export function retainedRuntimeSupersededBy(error, receipt, isMainDescendant) {
   if (typeof first !== 'string' || !SHA.test(first) || first !== second) return null;
   if (first === receipt.runtimeSha) return null;
   if (!isMainDescendant(receipt.runtimeSha, first)) return null;
-  if (!isMainDescendant(receipt.verificationSha, first)) return null;
+  if (sourceRequired && !isMainDescendant(receipt.verificationSha, first)) return null;
   return first;
 }
 
@@ -352,7 +365,9 @@ async function requireCurrentOrSuperseded(receipt) {
     return null;
   } catch (error) {
     if (!standDown) throw error;
-    const by = retainedRuntimeSupersededBy(error, receipt, gitIsMainDescendant);
+    const by = retainedRuntimeSupersededBy(error, receipt, gitIsMainDescendant, {
+      sourceRequired: false,
+    });
     if (!by) throw error;
     appendFileSync(process.env.GITHUB_OUTPUT, `superseded=true\nsuperseded_by=${by}\n`);
     const line =

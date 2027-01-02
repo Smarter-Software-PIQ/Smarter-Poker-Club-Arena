@@ -28,6 +28,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { secondsOf } from './client-test-seconds.mjs';
 
 const DAY = 86_400_000;
 /** Changing one of these runs every clock test. */
@@ -122,6 +123,29 @@ export function chooseClockTests(root, changed) {
     .sort();
 }
 
+/**
+ * THE MACHINES SHARE THE TIME, NOT THE NAMES (2027-01-02). Files were dealt by
+ * their place in the alphabet and every hour ran the same ones, so one machine
+ * ran the 3 minute Cashier file at all six hours beside 130 others: 22 minutes
+ * of work in a step that ends at 20, and a red daily run with no failing test
+ * (run 53307236786). Now the longest go first, each to the machine with the
+ * least, and a machine takes another share at each hour. Every file still runs
+ * at every hour, once.
+ */
+export function dealByTime(files, machines, seconds = secondsOf) {
+  const shares = Array.from({ length: machines }, () => ({ files: [], seconds: 0 }));
+  const longestFirst = [...files].sort((a, b) => seconds(b) - seconds(a) || (a < b ? -1 : 1));
+  for (const file of longestFirst) {
+    const least = shares.reduce((low, share) => (share.seconds < low.seconds ? share : low));
+    least.files.push(file);
+    least.seconds += seconds(file);
+  }
+  return shares.map((share) => share.files.sort());
+}
+
+/** The share of machine `machine` (from 1) at the hour numbered `hour` (from 0). */
+export const shareAt = (shares, machine, hour) => shares[(machine - 1 + hour) % shares.length];
+
 function changedPaths(root, env) {
   if (env.GITHUB_EVENT_NAME === 'schedule') return null;
   const [base, head] = [env.CI_BASE_SHA, env.CI_HEAD_SHA];
@@ -174,8 +198,12 @@ export function main(root, argv, env = process.env) {
     console.error(`::error::clock tests COULD NOT TELL: ${error.message}`);
     return 3;
   }
-  if (shard) files = files.filter((_, i) => i % Number(shard[2]) === Number(shard[1]) - 1);
-  if (!files.length) {
+  const [machine, machines] = shard ? [Number(shard[1]), Number(shard[2])] : [1, 1];
+  const shares = dealByTime(files, machines);
+  const due = moments(new Date())
+    .map((moment, hour) => ({ ...moment, files: shareAt(shares, machine, hour) }))
+    .filter((moment) => moment.files.length);
+  if (!due.length) {
     console.log('No test that reads the clock is due here.');
     return 0;
   }
@@ -187,7 +215,8 @@ export function main(root, argv, env = process.env) {
     return 3;
   }
   let failed = 0;
-  for (const moment of moments(new Date())) {
+  for (const moment of due) {
+    const { files } = moment;
     const when = moment.at.toISOString();
     console.log(`\n${files.length} test files as if it were ${when}: ${moment.name}`);
     const run = spawnSync(resolve(root, 'node_modules/.bin/vitest'), ['run', ...files], {

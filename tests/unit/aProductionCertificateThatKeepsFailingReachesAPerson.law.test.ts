@@ -561,6 +561,27 @@ describe('a retained runtime replaced by a newer main publish stands down as sup
     ).toBeNull();
   });
 
+  // 2027-01-02, run 53275397811: the newer publish had chosen its commit before the source was merged.
+  it('a certificate stands down for a newer app that lacks only the source, and for nothing less', () => {
+    const error = movedTo(info(newer, '1'), info(newer, '1'));
+    const certificate = { sourceRequired: false };
+    const above =
+      (...known: string[]) =>
+      (a: string) =>
+        known.includes(a);
+    expect(
+      retainedRuntimeSupersededBy(error, receipt, above(receipt.runtimeSha), certificate)
+    ).toBe(newer);
+    expect(
+      retainedRuntimeSupersededBy(error, receipt, above(receipt.verificationSha), certificate)
+    ).toBeNull();
+    // Only the certificate's own caller says so; the publisher still requires the source.
+    const source = readFileSync('scripts/ci/client-runtime-retention.mjs', 'utf8');
+    const at = source.indexOf('async function requireCurrentOrSuperseded');
+    expect(source.slice(at, source.indexOf('\n}\n', at))).toContain('sourceRequired: false');
+    expect(source.split('sourceRequired: false,').length - 1).toBe(1);
+  });
+
   it('any other receipt failure is never called superseded', () => {
     expect(
       retainedRuntimeSupersededBy(

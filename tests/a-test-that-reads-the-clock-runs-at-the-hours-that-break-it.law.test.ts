@@ -15,11 +15,14 @@ import { parse } from 'yaml';
 import {
   buildClock,
   chooseClockTests,
+  dealByTime,
   main,
   moments,
   movedClock,
   readsTheClock,
+  shareAt,
 } from '../scripts/ci/clock-tests.mjs';
+import { secondsOf } from '../scripts/ci/client-test-seconds.mjs';
 
 const day = (at: Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone, dateStyle: 'short' }).format(at);
@@ -132,6 +135,33 @@ describe('the tests', () => {
       'tests/the-promo-limit-is-one-number.law.test.ts',
     ])
       expect(chosen).toContain(file);
+  });
+
+  /**
+   * January 2, 2027: one machine had the 3 minute Cashier file at all six hours
+   * and 130 others with it, and its step ended at 20 minutes. No test had failed.
+   */
+  it('every file runs at every hour once, and no machine has more than its time', () => {
+    const files = chooseClockTests(process.cwd(), null);
+    const hours = moments(new Date());
+    const machines = 8;
+    const shares = dealByTime(files, machines);
+    for (let hour = 0; hour < hours.length; hour += 1) {
+      const ran = Array.from({ length: machines }, (_, i) => shareAt(shares, i + 1, hour)).flat();
+      expect(ran.sort()).toEqual(files);
+    }
+    // Four files run side by side, and the longest of them holds its hour.
+    const minutes = Array.from({ length: machines }, (_, i) =>
+      hours.reduce((sum, _hour, hour) => {
+        const each = shareAt(shares, i + 1, hour).map((file: string) => secondsOf(file));
+        return sum + Math.max(...each, each.reduce((a, b) => a + b, 0) / 3);
+      }, 0)
+    ).map((seconds) => seconds / 60);
+    const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    const step = ci.jobs.unit_shards.steps.find((one: { run?: string }) =>
+      one.run?.includes('clock-tests.mjs')
+    );
+    expect(Math.max(...minutes)).toBeLessThan(step['timeout-minutes'] * 0.85);
   });
 
   it('a change it cannot read is never a pass', () => {

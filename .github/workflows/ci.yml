@@ -2669,6 +2669,16 @@ jobs:
         if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/operations/heavy-queue.test.mjs
 
+      # Of the `node --test` files no other step, script or test runs, the ones this
+      # change can break; on the daily run of main, all. A new one needs no line here.
+      - name: Tests that nothing else runs
+        if: steps.tier.outputs.tier != 'simple'
+        timeout-minutes: 10
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: node scripts/ci/tests-nobody-runs.mjs
+
       - name: Money-trigger CI caller preserves independent authority
         if: steps.tier.outputs.tier != 'simple'
         run: node --test tests/money-trigger-ci-caller.test.mjs
