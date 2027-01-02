@@ -1,0 +1,8 @@
+{
+  "branch": "agent/engine-loop-hold-attribution-20270102",
+  "feature": "Engine event loop hold attribution",
+  "holder": "sweep2-pauses",
+  "claimedAt": "2027-01-02T17:03:59.107Z",
+  "renewedAt": "2027-01-02T17:03:59.107Z",
+  "expiresAt": "2027-01-03T01:03:59.107Z"
+}
